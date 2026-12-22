@@ -38,7 +38,7 @@ func buildOperation(doc *openapi3.T, svc *semantic.ServiceInfo, s opShape, pkg *
 	}
 	markDeprecated(op, svc, s.decs)
 	requestSide(doc, op, s, pkg, registry, names)
-	successResponse(doc, op, s, pkg, registry, names)
+	successResponse(doc, op, s, registry, names)
 	addErrorResponses(op, s, pkg, registry)
 	return op
 }
@@ -78,14 +78,14 @@ func requestSide(doc *openapi3.T, op *openapi3.Operation, s opShape, pkg *semant
 		}
 		return
 	}
-	op.Parameters = paramsFromBins(s.req, pkg, registry)
+	op.Parameters = paramsFromBins(s.req, registry)
 	op.Description = appendDescription(op.Description, parameterGroups(s, registry))
 	if !wire.IsBodyVerb(s.m.Verb) {
 		return
 	}
 	switch {
 	case len(s.files) > 0:
-		op.RequestBody = multipartRequestBody(s, pkg, registry)
+		op.RequestBody = multipartRequestBody(s, registry)
 	case len(s.req.body) > 0:
 		names.put(doc, s.stem+"ReqBody", requestBodySchema(s, pkg, registry))
 		op.RequestBody = &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{
@@ -102,7 +102,7 @@ func requestSide(doc *openapi3.T, op *openapi3.Operation, s opShape, pkg *semant
 // successResponse adds op's success response, and the `<stem>RespBody`
 // component it refs: a raw response without a block has no schema, since
 // logic writes it in any format, and a HEAD response has headers alone.
-func successResponse(doc *openapi3.T, op *openapi3.Operation, s opShape, pkg *semantic.Package, registry *genericRegistry, names *schemaNames) {
+func successResponse(doc *openapi3.T, op *openapi3.Operation, s opShape, registry *genericRegistry, names *schemaNames) {
 	_, rawResp := wire.RawSides(s.decs)
 	code := strconv.Itoa(wire.SuccessStatus(s.m, s.decs))
 	if rawResp {
@@ -113,9 +113,9 @@ func successResponse(doc *openapi3.T, op *openapi3.Operation, s opShape, pkg *se
 	head := isHead(s.m)
 	switch {
 	case s.m.Response != nil && s.m.Response.Type != nil:
-		resp.Headers = buildResponseHeaders([]headerSet{{s.resp.header, s.resp.cookie}}, pkg, registry)
+		resp.Headers = buildResponseHeaders([]headerSet{{s.resp.header, s.resp.cookie}}, registry)
 		if !head {
-			names.put(doc, s.stem+"RespBody", responseBodySchema(s, pkg, registry))
+			names.put(doc, s.stem+"RespBody", responseBodySchema(s, registry))
 			resp.Content = openapi3.Content{
 				mimeApplicationJSON: &openapi3.MediaType{
 					Schema: &openapi3.SchemaRef{Ref: "#/components/schemas/" + s.stem + "RespBody"},
@@ -212,7 +212,7 @@ func addErrorResponses(op *openapi3.Operation, s opShape, pkg *semantic.Package,
 		}
 		resp := &openapi3.Response{
 			Description: &desc,
-			Headers:     buildResponseHeaders(sets, pkg, registry),
+			Headers:     buildResponseHeaders(sets, registry),
 		}
 		if isHead(s.m) {
 			schema = nil
@@ -289,14 +289,14 @@ func rawPathParams(full string) openapi3.Parameters {
 
 // multipartRequestBody renders the multipart/form-data body of the form and
 // file fields; a file's `@mimeTypes` becomes its `encoding` contentType.
-func multipartRequestBody(s opShape, pkg *semantic.Package, registry *genericRegistry) *openapi3.RequestBodyRef {
+func multipartRequestBody(s opShape, registry *genericRegistry) *openapi3.RequestBodyRef {
 	props := openapi3.Schemas{}
 	keys := map[string]string{}
 	text := map[string]bool{}
 	var required []string
 	for _, f := range s.form {
-		ref := schemaForTypeRef(nonNullType(f.Field), pkg, registry)
-		applyFieldMetadata(f.Field, ref, pkg, false)
+		ref := schemaForTypeRef(nonNullType(f.Field), registry)
+		applyFieldMetadata(f.Field, ref, registry.resolver, false)
 		props[f.WireName] = ref
 		keys[f.Field.Name] = f.WireName
 		text[f.WireName] = true
@@ -306,7 +306,7 @@ func multipartRequestBody(s opShape, pkg *semantic.Package, registry *genericReg
 	}
 	encoding := map[string]*openapi3.Encoding{}
 	for _, f := range s.files {
-		ref := schemaForTypeRef(nonNullType(f.Field), pkg, registry)
+		ref := schemaForTypeRef(nonNullType(f.Field), registry)
 		if ref.Value != nil {
 			applyConstraintFamilies(f.Field.Decorators, ref.Value, semantic.ConstraintItems, "file")
 			applyMaxSize(f.Field.Decorators, ref.Value)
@@ -397,7 +397,7 @@ func parameterGroups(s opShape, registry *genericRegistry) string {
 
 // paramsFromBins turns the path, query, header and cookie bins into
 // parameters with inline schemas; a path parameter is always required.
-func paramsFromBins(bins fieldBins, pkg *semantic.Package, registry *genericRegistry) openapi3.Parameters {
+func paramsFromBins(bins fieldBins, registry *genericRegistry) openapi3.Parameters {
 	var params openapi3.Parameters
 	add := func(in wire.Binding, fields []semantic.ResolvedField, alwaysRequired bool) {
 		for _, rf := range fields {
@@ -406,9 +406,9 @@ func paramsFromBins(bins fieldBins, pkg *semantic.Package, registry *genericRegi
 				Name:     wire.WireName(f, in),
 				In:       in.String(),
 				Required: alwaysRequired || rf.SpecRequired,
-				Schema:   paramSchema(f, pkg, registry),
+				Schema:   paramSchema(f, registry),
 			}
-			docOf(f, pkg).apply(p)
+			docOf(f, registry.resolver).apply(p)
 			params = append(params, &openapi3.ParameterRef{Value: p})
 		}
 	}

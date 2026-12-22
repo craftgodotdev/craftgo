@@ -53,7 +53,7 @@ func addErrorBody(s *openapi3.Schema, ed *ast.ErrorDecl, pkg *semantic.Package, 
 	for _, m := range ed.Body {
 		switch v := m.(type) {
 		case *ast.Field:
-			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), v.Type, pkg, registry)
+			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), v.Type, registry)
 		case *ast.Mixin:
 			if v == nil || v.Ref == nil || v.Ref.Name == nil {
 				continue
@@ -219,7 +219,7 @@ func schemaFromTypeDecl(td *ast.TypeDecl, subst map[string]*ast.TypeRef, pkg *se
 			if subst != nil {
 				ft = semantic.SubstituteTypeRef(v.Type, subst)
 			}
-			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), ft, pkg, registry)
+			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), ft, registry)
 		case *ast.Mixin:
 			if v == nil || v.Ref == nil || v.Ref.Name == nil {
 				continue
@@ -263,12 +263,12 @@ func schemaFromTypeDecl(td *ast.TypeDecl, subst map[string]*ast.TypeRef, pkg *se
 
 // addBodyProperty puts rf's field, typed ft, in s under its JSON name,
 // required when rf.SpecRequired; a field off the body is left out.
-func addBodyProperty(s *openapi3.Schema, rf semantic.ResolvedField, ft *ast.TypeRef, pkg *semantic.Package, registry *genericRegistry) {
+func addBodyProperty(s *openapi3.Schema, rf semantic.ResolvedField, ft *ast.TypeRef, registry *genericRegistry) {
 	if !rf.OnWireBody {
 		return
 	}
-	ref := schemaForTypeRef(ft, pkg, registry)
-	applyFieldMetadata(rf.Field, ref, pkg, semantic.FieldIsOptional(rf.Field))
+	ref := schemaForTypeRef(ft, registry)
+	applyFieldMetadata(rf.Field, ref, registry.resolver, semantic.FieldIsOptional(rf.Field))
 	key := wire.JSONName(rf.Field)
 	s.Properties[key] = ref
 	if rf.SpecRequired {

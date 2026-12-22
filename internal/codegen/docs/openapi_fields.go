@@ -55,20 +55,21 @@ func stampDeprecated(s *openapi3.Schema, decs []*ast.Decorator) {
 }
 
 // applyFieldMetadata stamps f's docs, default, example and constraints onto
-// ref, the schema of its value, which admits null when nullable.
-func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, pkg *semantic.Package, nullable bool) {
+// ref, the schema of its value, which admits null when nullable; r resolves
+// the names f's type spells.
+func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, r *semantic.Resolver, nullable bool) {
 	if ref == nil {
 		return
 	}
-	prim := semantic.ResolveField(f, pkg, nil).ResolvedPrim
+	prim := r.ResolveTypeRef(f.Type).ResolvedPrim
 	// A bare $ref takes no sibling keywords, so field metadata wraps it: in
 	// `anyOf: [{$ref}, {type: null}]` when nullable, else in an `allOf`.
 	if ref.Ref != "" {
 		extra := fieldConstraintSchema(f, prim)
-		def, hasDef := semantic.ResolveDefaultValue(f, pkg)
+		def, hasDef := semantic.ResolveDefaultValue(f, r)
 		deprecated := semantic.IsDeprecated(f.Decorators)
 		desc := semantic.Description(f.Decorators, f.Doc)
-		ex, hasEx := semantic.ExampleValue(f, pkg)
+		ex, hasEx := semantic.ExampleValue(f, r)
 		if !nullable && extra == nil && !hasDef && !deprecated && desc == "" && !hasEx {
 			return
 		}
@@ -107,10 +108,10 @@ func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, pkg *semantic.Pac
 		if desc := semantic.Description(f.Decorators, f.Doc); desc != "" {
 			ref.Value.Description = desc
 		}
-		if ex, ok := semantic.ExampleValue(f, pkg); ok {
+		if ex, ok := semantic.ExampleValue(f, r); ok {
 			setExample(ref.Value, ex)
 		}
-		if def, ok := semantic.ResolveDefaultValue(f, pkg); ok {
+		if def, ok := semantic.ResolveDefaultValue(f, r); ok {
 			ref.Value.Default = def
 		}
 		stampDeprecated(ref.Value, f.Decorators)
@@ -129,10 +130,10 @@ func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, pkg *semantic.Pac
 	if nullable {
 		applyNullable(ref.Value)
 	}
-	if ex, ok := semantic.ExampleValue(f, pkg); ok {
+	if ex, ok := semantic.ExampleValue(f, r); ok {
 		setExample(ref.Value, ex)
 	}
-	if def, ok := semantic.ResolveDefaultValue(f, pkg); ok {
+	if def, ok := semantic.ResolveDefaultValue(f, r); ok {
 		ref.Value.Default = def
 	}
 	applyFieldConstraints(f.Decorators, ref.Value, prim)
@@ -154,14 +155,14 @@ func setExample(s *openapi3.Schema, v any) {
 // paramSchema returns the schema of f's value as a parameter or a header
 // carries it: never null, with f's constraints and default. The parameter
 // holds f's description, deprecation and example: see [docOf].
-func paramSchema(f *ast.Field, pkg *semantic.Package, registry *genericRegistry) *openapi3.SchemaRef {
-	ref := schemaForTypeRef(nonNullType(f), pkg, registry)
+func paramSchema(f *ast.Field, registry *genericRegistry) *openapi3.SchemaRef {
+	ref := schemaForTypeRef(nonNullType(f), registry)
 	bare := *f
 	bare.Doc = nil
 	bare.Decorators = slices.DeleteFunc(slices.Clone(f.Decorators), func(d *ast.Decorator) bool {
 		return d != nil && (d.Name == "doc" || d.Name == "deprecated" || d.Name == "example")
 	})
-	applyFieldMetadata(&bare, ref, pkg, false)
+	applyFieldMetadata(&bare, ref, registry.resolver, false)
 	return ref
 }
 
@@ -173,14 +174,15 @@ type paramDoc struct {
 	hasExample   bool
 }
 
-// docOf returns the description, deprecation and example of field f.
-func docOf(f *ast.Field, pkg *semantic.Package) paramDoc {
+// docOf returns the description, deprecation and example of field f, whose
+// type's name resolves through r.
+func docOf(f *ast.Field, r *semantic.Resolver) paramDoc {
 	d := paramDoc{
 		desc:       semantic.Description(f.Decorators, f.Doc),
 		reason:     semantic.DeprecatedReason(f.Decorators),
 		deprecated: semantic.IsDeprecated(f.Decorators),
 	}
-	d.example, d.hasExample = semantic.ExampleValue(f, pkg)
+	d.example, d.hasExample = semantic.ExampleValue(f, r)
 	return d
 }
 

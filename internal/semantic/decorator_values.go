@@ -73,20 +73,21 @@ func FieldIsRequired(f *ast.Field) bool {
 	return !ast.HasDecorator(f.Decorators, "default")
 }
 
-// ResolveDefaultValue returns the literal of f's `@default`, with enum
-// member names, alone or in an array, resolved to their wire values.
-func ResolveDefaultValue(f *ast.Field, pkg *Package) (any, bool) {
-	return resolveDecoratorLiteral(f, pkg, "default")
+// ResolveDefaultValue returns the literal of f's `@default`, with the member
+// names of the enum f's type names through r, alone or in an array, resolved to
+// their wire values.
+func ResolveDefaultValue(f *ast.Field, r *Resolver) (any, bool) {
+	return resolveDecoratorLiteral(f, r, "default")
 }
 
 // ExampleValue is [ResolveDefaultValue] for `@example`.
-func ExampleValue(f *ast.Field, pkg *Package) (any, bool) {
-	return resolveDecoratorLiteral(f, pkg, "example")
+func ExampleValue(f *ast.Field, r *Resolver) (any, bool) {
+	return resolveDecoratorLiteral(f, r, "example")
 }
 
 // resolveDecoratorLiteral returns the literal of f's decName decorator, with
 // enum member names, alone or in an array, resolved to their wire values.
-func resolveDecoratorLiteral(f *ast.Field, pkg *Package, decName string) (any, bool) {
+func resolveDecoratorLiteral(f *ast.Field, r *Resolver, decName string) (any, bool) {
 	if f == nil {
 		return nil, false
 	}
@@ -100,7 +101,7 @@ func resolveDecoratorLiteral(f *ast.Field, pkg *Package, decName string) (any, b
 			enumName = f.Type.Named.Name.String()
 		}
 		return literalValue(d.Args[0].Value, func(name string) any {
-			if wire, ok := resolveEnumMember(pkg, enumName, name); ok {
+			if wire, ok := resolveEnumMember(r, enumName, name); ok {
 				return wire
 			}
 			return name
@@ -142,14 +143,11 @@ func literalValue(e ast.Expr, ident func(name string) any) (any, bool) {
 	return nil, false
 }
 
-// resolveEnumMember returns the wire value of member in enum enumName, or
-// false when pkg has no such enum or member.
-func resolveEnumMember(pkg *Package, enumName, member string) (any, bool) {
-	if pkg == nil || enumName == "" {
-		return nil, false
-	}
-	ed, ok := pkg.Enums[enumName]
-	if !ok {
+// resolveEnumMember returns the wire value of member in the enum enumName
+// names through r, or false when there is no such enum or member.
+func resolveEnumMember(r *Resolver, enumName, member string) (any, bool) {
+	ed := r.LookupEnum(enumName)
+	if ed == nil {
 		return nil, false
 	}
 	if ev := enumMember(ed, member); ev != nil {

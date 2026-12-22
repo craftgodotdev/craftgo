@@ -10,7 +10,7 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
 
-func schemaForTypeRef(t *ast.TypeRef, pkg *semantic.Package, registry *genericRegistry) *openapi3.SchemaRef {
+func schemaForTypeRef(t *ast.TypeRef, registry *genericRegistry) *openapi3.SchemaRef {
 	if t == nil {
 		return &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"object"}}}
 	}
@@ -20,15 +20,15 @@ func schemaForTypeRef(t *ast.TypeRef, pkg *semantic.Package, registry *genericRe
 		inner := t.ElemTypeRef()
 		return &openapi3.SchemaRef{Value: &openapi3.Schema{
 			Type:  &openapi3.Types{"array"},
-			Items: schemaForTypeRef(inner, pkg, registry),
+			Items: schemaForTypeRef(inner, registry),
 		}}
 	}
 	if t.Map != nil {
 		s := &openapi3.Schema{
 			Type:                 &openapi3.Types{"object"},
-			AdditionalProperties: openapi3.AdditionalProperties{Schema: schemaForTypeRef(t.Map.Value, pkg, registry)},
+			AdditionalProperties: openapi3.AdditionalProperties{Schema: schemaForTypeRef(t.Map.Value, registry)},
 		}
-		if pn := propertyNamesForMapKey(t.Map.Key, pkg); pn != nil {
+		if pn := propertyNamesForMapKey(t.Map.Key, registry.resolver); pn != nil {
 			s.PropertyNames = &openapi3.SchemaRef{Value: pn}
 		}
 		return &openapi3.SchemaRef{Value: s}
@@ -71,32 +71,30 @@ func nullableRef(refName string) *openapi3.SchemaRef {
 // enum's wire values, a string scalar's constraints, or for an integer key,
 // a scalar's too, the decimal digits it decodes from, signed unless the
 // integer is unsigned; nil for a string key.
-func propertyNamesForMapKey(t *ast.TypeRef, pkg *semantic.Package) *openapi3.Schema {
+func propertyNamesForMapKey(t *ast.TypeRef, r *semantic.Resolver) *openapi3.Schema {
 	if t == nil || t.Named == nil || t.Named.Name == nil {
 		return nil
 	}
 	prim := t.Named.Name.String()
-	if pkg != nil {
-		if ed := pkg.Enums[prim]; ed != nil {
-			values := enumWireStrings(ed)
-			out := make([]any, len(values))
-			for i, v := range values {
-				out[i] = v
-			}
-			return &openapi3.Schema{
-				Type: &openapi3.Types{"string"},
-				Enum: out,
-			}
+	if ed := r.LookupEnum(prim); ed != nil {
+		values := enumWireStrings(ed)
+		out := make([]any, len(values))
+		for i, v := range values {
+			out[i] = v
 		}
-		if sc := pkg.Scalars[prim]; sc != nil {
-			if sc.Primitive == "string" {
-				base := &openapi3.Schema{Type: &openapi3.Types{"string"}}
-				applyConstraintFamilies(sc.Decorators, base, semantic.ConstraintLength|semantic.ConstraintText, sc.Primitive)
-				return base
-			}
-			// A numeric scalar's bounds have no form that holds for a string key.
-			prim = sc.Primitive
+		return &openapi3.Schema{
+			Type: &openapi3.Types{"string"},
+			Enum: out,
 		}
+	}
+	if sc := r.LookupScalar(prim); sc != nil {
+		if sc.Primitive == "string" {
+			base := &openapi3.Schema{Type: &openapi3.Types{"string"}}
+			applyConstraintFamilies(sc.Decorators, base, semantic.ConstraintLength|semantic.ConstraintText, sc.Primitive)
+			return base
+		}
+		// A numeric scalar's bounds have no form that holds for a string key.
+		prim = sc.Primitive
 	}
 	switch sp, _ := prims.Lookup(prim); sp.Kind {
 	case prims.Int:

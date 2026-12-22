@@ -78,12 +78,12 @@ func serverPath(basePath string) string {
 // basePathServer returns the server at basePath, each variable as every
 // operation describes it, bare for one binding it to no field; an operation
 // describing it otherwise gets a server of its own.
-func basePathServer(basePath string, ops []boundOperation, pkg *semantic.Package) *openapi3.Server {
+func basePathServer(basePath string, ops []boundOperation, r *semantic.Resolver) *openapi3.Server {
 	own := make([]*openapi3.Server, len(ops))
 	for i, o := range ops {
-		own[i] = describedServer(basePath, o.fields, pkg)
+		own[i] = describedServer(basePath, o.fields, r)
 	}
-	root := describedServer(basePath, nil, pkg)
+	root := describedServer(basePath, nil, r)
 	for name := range root.Variables {
 		if len(own) > 0 && !slices.ContainsFunc(own[1:], func(s *openapi3.Server) bool {
 			return !reflect.DeepEqual(s.Variables[name], own[0].Variables[name])
@@ -101,13 +101,13 @@ func basePathServer(basePath string, ops []boundOperation, pkg *semantic.Package
 
 // describedServer returns the server at basePath, each `{name}` segment a
 // variable the one of fields bound to it describes.
-func describedServer(basePath string, fields []semantic.ResolvedField, pkg *semantic.Package) *openapi3.Server {
+func describedServer(basePath string, fields []semantic.ResolvedField, r *semantic.Resolver) *openapi3.Server {
 	server := &openapi3.Server{URL: basePath, Variables: map[string]*openapi3.ServerVariable{}}
 	for _, name := range route.Vars(basePath) {
 		v := &openapi3.ServerVariable{Default: name}
 		for _, rf := range fields {
 			if wire.WireName(rf.Field, wire.BindPath) == name {
-				v = serverVariable(name, rf, pkg)
+				v = serverVariable(name, rf, r)
 				break
 			}
 		}
@@ -118,12 +118,12 @@ func describedServer(basePath string, fields []semantic.ResolvedField, pkg *sema
 
 // serverVariable describes basePath variable name from rf, the request field
 // bound to it: its doc, its enum's values and a default its type takes.
-func serverVariable(name string, rf semantic.ResolvedField, pkg *semantic.Package) *openapi3.ServerVariable {
+func serverVariable(name string, rf semantic.ResolvedField, r *semantic.Resolver) *openapi3.ServerVariable {
 	v := &openapi3.ServerVariable{Default: name, Description: semantic.Description(rf.Field.Decorators, rf.Field.Doc)}
 	sp, _ := prims.Lookup(rf.ResolvedPrim)
 	switch {
 	case rf.Category == semantic.CatEnum:
-		if ed := pkg.Enums[rf.Field.Type.Named.Name.String()]; ed != nil && len(ed.EnumValues()) > 0 {
+		if ed := r.LookupEnum(rf.Field.Type.Named.Name.String()); ed != nil && len(ed.EnumValues()) > 0 {
 			v.Enum = enumWireStrings(ed)
 			v.Default = v.Enum[0]
 		}
@@ -132,7 +132,7 @@ func serverVariable(name string, rf semantic.ResolvedField, pkg *semantic.Packag
 	case sp.Kind == prims.Bool:
 		v.Default = "false"
 	}
-	if ex, ok := semantic.ExampleValue(rf.Field, pkg); ok {
+	if ex, ok := semantic.ExampleValue(rf.Field, r); ok {
 		v.Default = fmt.Sprint(ex)
 	}
 	return v
@@ -290,23 +290,23 @@ func requestBodySchema(s opShape, pkg *semantic.Package, registry *genericRegist
 		}
 		return &openapi3.SchemaRef{Value: schemaFromTypeDecl(td, nil, pkg, registry)}
 	}
-	return inlineBody(s.req.body, td, pkg, registry)
+	return inlineBody(s.req.body, td, registry)
 }
 
 // responseBodySchema is the `<stem>RespBody` component: a $ref to the
 // response type, or [inlineBody] when it sends headers or cookies.
-func responseBodySchema(s opShape, pkg *semantic.Package, registry *genericRegistry) *openapi3.SchemaRef {
+func responseBodySchema(s opShape, registry *genericRegistry) *openapi3.SchemaRef {
 	if len(s.resp.header) == 0 && len(s.resp.cookie) == 0 {
 		// A generic response refs its instance: the declaration has no schema.
 		return &openapi3.SchemaRef{Ref: "#/components/schemas/" + registry.refName(s.m.Response.Type)}
 	}
-	return inlineBody(s.resp.body, s.respType, pkg, registry)
+	return inlineBody(s.resp.body, s.respType, registry)
 }
 
 // inlineBody lists fields, the body fields of type td, in place, with the
 // cross-field fragments of td and of the mixins it embeds.
-func inlineBody(fields []semantic.ResolvedField, td *ast.TypeDecl, pkg *semantic.Package, registry *genericRegistry) *openapi3.SchemaRef {
-	body := schemaFromFields(fields, pkg, registry)
+func inlineBody(fields []semantic.ResolvedField, td *ast.TypeDecl, registry *genericRegistry) *openapi3.SchemaRef {
+	body := schemaFromFields(fields, registry)
 	if frags := inlineFragments(td, jsonKeys(td, registry), presentNonNull, registry); len(frags) > 0 {
 		body = &openapi3.Schema{AllOf: append(openapi3.SchemaRefs{{Value: body}}, frags...)}
 	}
@@ -329,7 +329,7 @@ type headerSet struct {
 // is deprecated when every field is, and is required when every set sends it
 // whatever the body holds: from a field neither optional nor an array, nor a
 // `cookie`, which the logic may leave nil.
-func buildResponseHeaders(sets []headerSet, pkg *semantic.Package, registry *genericRegistry) openapi3.Headers {
+func buildResponseHeaders(sets []headerSet, registry *genericRegistry) openapi3.Headers {
 	var names []string
 	spelled := map[string]string{}
 	schemas := map[string]openapi3.SchemaRefs{}
@@ -356,7 +356,7 @@ func buildResponseHeaders(sets []headerSet, pkg *semantic.Package, registry *gen
 		sent[i] = map[string]bool{}
 		for _, rf := range set.headers {
 			f := rf.Field
-			key := add(wire.WireName(f, wire.BindHeader), paramSchema(f, pkg, registry), docOf(f, pkg))
+			key := add(wire.WireName(f, wire.BindHeader), paramSchema(f, registry), docOf(f, registry.resolver))
 			if !f.Type.Optional && !f.Type.Array {
 				sent[i][key] = true
 			}
@@ -431,13 +431,13 @@ func cookieDoc(rf semantic.ResolvedField, name string) string {
 
 // schemaFromFields builds an inline object schema of the fields that ride
 // the body.
-func schemaFromFields(fields []semantic.ResolvedField, pkg *semantic.Package, registry *genericRegistry) *openapi3.Schema {
+func schemaFromFields(fields []semantic.ResolvedField, registry *genericRegistry) *openapi3.Schema {
 	s := &openapi3.Schema{
 		Type:       &openapi3.Types{"object"},
 		Properties: openapi3.Schemas{},
 	}
 	for _, rf := range fields {
-		addBodyProperty(s, rf, rf.Field.Type, pkg, registry)
+		addBodyProperty(s, rf, rf.Field.Type, registry)
 	}
 	return s
 }

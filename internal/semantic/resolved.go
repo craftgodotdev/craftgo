@@ -125,7 +125,8 @@ func ResolveField(f *ast.Field, pkg *Package, proj *Project) ResolvedField {
 		_, offBody := wire.NonBodyBindingKind(f)
 		rf.OnWireBody = !offBody && !wire.HasSensitive(f.Decorators)
 		rf.NeedsNilGuard = FieldIsOptional(f)
-		_, rf.HasDefValue = ResolveDefaultValue(f, pkg)
+		// Whether there is a value does not depend on what an enum member resolves to.
+		_, rf.HasDefValue = ResolveDefaultValue(f, nil)
 		rf.SpecRequired = FieldIsRequired(f)
 		rf.RuntimeEnforced = f.Type != nil && !FieldIsOptional(f) && !wire.HasSensitive(f.Decorators)
 	}
