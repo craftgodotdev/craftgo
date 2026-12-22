@@ -113,14 +113,18 @@ type DefaultsWidth struct {
 	Wf32 *float32 `json:"wf32,omitempty"`
 }
 
-// KeywordFieldNames names fields after reserved words. Each lowers to an
-// exported Go field (`Type`, `Error`, `Map`, `Delete`) with the keyword
-// as its JSON tag; `map` as a field name coexists with `map<>` as a type.
+// KeywordFieldNames names fields after reserved words, and after `mcp` and
+// `tool`, which are keywords only where an mcp block or a tool starts. Each
+// lowers to an exported Go field (`Type`, `Error`, `Map`, `Delete`, `Mcp`,
+// `Tool`) with the keyword as its JSON tag; `map` as a field name coexists
+// with `map<>` as a type.
 type KeywordFieldNames struct {
 	Type   string         `json:"type"`
 	Error  *string        `json:"error,omitempty"`
 	Map    *string        `json:"map,omitempty"`
 	Delete bool           `json:"delete"`
+	Mcp    *string        `json:"mcp,omitempty"`
+	Tool   *string        `json:"tool,omitempty"`
 	Counts map[string]int `json:"counts"`
 	Kind   DiscKind       `json:"kind"`
 }
