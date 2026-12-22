@@ -252,9 +252,9 @@ func (p *Printer) ServiceDecl(d *ast.ServiceDecl) {
 	var last int
 	if d.Extend {
 		p.write("extend")
-		last = p.header(kw, "service", d.Name)
+		last = p.header(kw, d.Keyword(), d.Name)
 	} else {
-		p.write("service")
+		p.write(d.Keyword())
 		last = p.header(kw, d.Name)
 	}
 	p.openBrace(last, d.EndPos)

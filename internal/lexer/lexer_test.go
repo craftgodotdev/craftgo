@@ -142,6 +142,7 @@ func TestKeywords(t *testing.T) {
 		"true": KwTrue, "false": KwFalse, "null": KwNull,
 		"get": VerbGet, "post": VerbPost, "put": VerbPut, "patch": VerbPatch,
 		"delete": VerbDelete, "head": VerbHead, "options": VerbOptions,
+		"mcp": Ident, "tool": Ident,
 	}
 	for src, want := range cases {
 		if got := first(t, src).Kind; got != want {

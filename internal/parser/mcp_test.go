@@ -1,0 +1,141 @@
+package parser
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/craftgodotdev/craftgo/internal/ast"
+	"github.com/craftgodotdev/craftgo/internal/lexer"
+)
+
+func TestParseMCPBlock(t *testing.T) {
+	f := mustParse(t, `package assistant
+
+// The clinic's assistant.
+@prefix("/mcp")
+mcp Assistant {
+	// Finds a free slot.
+	@readOnly
+	tool FindSlots {
+		request  FindSlotsReq
+		response FindSlotsRes
+	}
+	tool Ping {}
+}
+
+extend mcp Assistant {
+	tool BookSlot { request BookSlotReq }
+}`)
+	if len(f.Decls) != 2 {
+		t.Fatalf("parsed %d declarations, want 2", len(f.Decls))
+	}
+	primary, extend := f.Decls[0].(*ast.ServiceDecl), f.Decls[1].(*ast.ServiceDecl)
+	if !primary.MCP || primary.Extend || primary.Name != "Assistant" || len(primary.Doc) != 1 || len(primary.Decorators) != 1 {
+		t.Errorf("primary = %+v", primary)
+	}
+	if !extend.MCP || !extend.Extend || extend.Name != "Assistant" {
+		t.Errorf("extend = %+v", extend)
+	}
+	if o := outline(f); !slices.Equal(o, []string{"Assistant{tool FindSlots,tool Ping}", "Assistant{tool BookSlot}"}) {
+		t.Errorf("declarations = %q", o)
+	}
+	find := primary.Methods()[0]
+	if find.Path != nil || find.Request.Name.String() != "FindSlotsReq" || find.Response.Type.Name.String() != "FindSlotsRes" ||
+		len(find.Doc) != 1 || len(find.Decorators) != 1 {
+		t.Errorf("tool = %+v", find)
+	}
+}
+
+func TestToolRejectsDuplicateClauses(t *testing.T) {
+	_, msgs := parseWithErrors(t, "mcp A {\n\ttool X {\n\t\trequest R\n\t\trequest R\n\t\tresponse R\n\t\tresponse R\n\t}\n}\n")
+	want := []string{`duplicate request clause in tool "X"`, `duplicate response clause in tool "X"`}
+	if !slices.Equal(msgs, want) {
+		t.Errorf("diagnostics = %q, want %q", msgs, want)
+	}
+}
+
+// `mcp` and `tool` are keywords only where a block or a tool starts; anywhere
+// else they are names.
+func TestMCPWordsStayNames(t *testing.T) {
+	for _, src := range []string{
+		"package mcp\n\ntype T { a string }\n",
+		"package tool\n\ntype T { a string }\n",
+		"scalar mcp string\nscalar tool string\n\ntype T {\n\ttool string\n}\n",
+		"middleware mcp\nmiddleware tool\nerror NotFound mcp\nerror NotFound tool { mcp string }\n",
+		"service mcp {\n\tget Tool /mcp/{tool} {}\n}\n\nextend service mcp {\n\tpost Mcp /tool {}\n}\n\nservice tool {}\n",
+		"event mcp { payload mcp.Tool }\nevent tool { payload tool.Mcp[] }\n",
+		"enum mcp {\n\tmcp\n\ttool\n}\nenum tool { mcp = 1 tool = 2 }\n",
+		"@requiresOneOf(mcp, tool)\n@example({mcp: 1, tool: [mcp, tool]})\n@mcp @tool(tool: mcp)\ntype T<mcp, tool> {\n\tmcp string?\n\ttool\n\ttool.Item\n\tmcp.Base\n\ttool.Page<mcp.Base>\n\tmcp mcp.Item[]\n\ttool map<string, tool.Item>\n}\n",
+		"service S {\n\tpost A /mcp/tool {\n\t\trequest\n\t\ttool.Item\n\t\tresponse mcp.Page<tool.Item>\n\t}\n}\n",
+		"type T { mcp Item tool Item }\n",
+	} {
+		p := New("t.craftgo", src)
+		p.Parse()
+		if d := p.Diagnostics(); len(d) > 0 {
+			t.Errorf("%q: %v", src, d)
+		}
+		if words := mcpKeywords(p); len(words) > 0 {
+			t.Errorf("%q: the names at %v read as keywords", src, words)
+		}
+	}
+}
+
+// A mistake beside a name spelt `mcp` or `tool` is reported as beside any other
+// name.
+func TestMistakeBesideMCPWords(t *testing.T) {
+	report := func(src, name string) string {
+		p := New("t.craftgo", strings.ReplaceAll(src, "NAME", name))
+		p.Parse()
+		return fmt.Sprint(p.Diagnostics())
+	}
+	for _, src := range []string{
+		"package NAME\n\nOrder {\n\tid string\n}\n",
+		"package p\n\ntype T {\n\tNAME Address {\n\t\tstreet string\n\t}\n}\n",
+		"package p\n\nservice S {\n\tget NAME items {}\n}\n",
+	} {
+		for word, other := range map[string]string{"mcp": "abc", "tool": "abcd"} {
+			if got, want := report(src, word), report(src, other); got != want || want == "[]" {
+				t.Errorf("%q with %s: %s, want %s", src, word, got, want)
+			}
+		}
+	}
+}
+
+// The token stream marks the words of an mcp block where they are keywords,
+// names spelt like them excepted, a declaration not finished yet included.
+func TestTokensMarkMCPKeywords(t *testing.T) {
+	for src, want := range map[string][]string{
+		"mcp mcp {\n\ttool tool {}\n}\nextend mcp A {}\n": {"1:1", "2:2", "4:8"},
+		"mcp ":                              {"1:1"},
+		"extend mcp ":                       {"1:8"},
+		"mcp A {\n\t@readOnly\n\ttool\n}\n": {"1:1", "3:2"},
+		"type T {\n\ta string\n\nmcp A {\n\ttool X {}\n}\n": {"4:1", "5:2"},
+	} {
+		p := New("t.craftgo", src)
+		p.Parse()
+		if got := mcpKeywords(p); !slices.Equal(got, want) {
+			t.Errorf("%q: keywords at %v, want %v", src, got, want)
+		}
+	}
+}
+
+// mcpKeywords returns where the tokens of p read as `mcp` or `tool` keywords.
+func mcpKeywords(p *Parser) []string {
+	var at []string
+	for _, tok := range p.Tokens() {
+		if tok.Kind == lexer.KwMCP || tok.Kind == lexer.KwTool {
+			at = append(at, fmt.Sprintf("%d:%d", tok.Pos.Line, tok.Pos.Column))
+		}
+	}
+	return at
+}
+
+// Decorators on the line a tool ends on belong to the tool after them there.
+func TestDecoratorsBetweenToolsOnOneLine(t *testing.T) {
+	sd := firstDecl[*ast.ServiceDecl](t, "mcp A { tool X {} @readOnly tool Y {} }")
+	if m := sd.Methods(); len(m) != 2 || len(m[0].Decorators) != 0 || len(m[1].Decorators) != 1 {
+		t.Errorf("tools = %+v", m)
+	}
+}

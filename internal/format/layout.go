@@ -262,10 +262,10 @@ func heads(f *ast.File, src *source) []head {
 		case *ast.ServiceDecl:
 			for _, m := range d.Methods() {
 				if m.Request != nil {
-					add(src.after(m.Request.Pos, -1).Pos, src.namedEnd(m.Request), "the request of method "+m.Name)
+					add(src.after(m.Request.Pos, -1).Pos, src.namedEnd(m.Request), "the request of "+m.Noun()+" "+m.Name)
 				}
 				if m.Response != nil {
-					add(src.after(m.Response.Pos, -1).Pos, src.namedEnd(m.Response.Type), "the response of method "+m.Name)
+					add(src.after(m.Response.Pos, -1).Pos, src.namedEnd(m.Response.Type), "the response of "+m.Noun()+" "+m.Name)
 				}
 			}
 		case *ast.EventDecl:

@@ -172,7 +172,7 @@ func (s *source) inArguments(line int) bool {
 }
 
 // keyword returns the position of d's first keyword: `extend` for an extend
-// block, which the AST places at its `service`.
+// block, which the AST places at the word after it.
 func (s *source) keyword(d ast.Decl) lexer.Position {
 	if sd, ok := d.(*ast.ServiceDecl); ok && sd.Extend {
 		return s.after(sd.Pos, -1).Pos

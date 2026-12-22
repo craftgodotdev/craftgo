@@ -59,6 +59,12 @@ const (
 	VerbHead
 	VerbOptions
 
+	// Words of an `mcp` block. They are not reserved: they lex as [Ident], and
+	// the parser gives them their kind where a block takes them.
+
+	KwMCP
+	KwTool
+
 	// Punctuation.
 
 	LBrace   // {
@@ -94,6 +100,8 @@ var kindNames = map[Kind]string{
 
 	VerbGet: "get", VerbPost: "post", VerbPut: "put", VerbPatch: "patch",
 	VerbDelete: "delete", VerbHead: "head", VerbOptions: "options",
+
+	KwMCP: "mcp", KwTool: "tool",
 
 	LBrace: "{", RBrace: "}", LParen: "(", RParen: ")",
 	LBracket: "[", RBracket: "]", LAngle: "<", RAngle: ">",

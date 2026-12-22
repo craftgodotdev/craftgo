@@ -42,6 +42,7 @@ func (p *Parser) docAbove() []string {
 func New(filename, src string) *Parser {
 	l := lexer.New(filename, src)
 	toks := l.Tokenize()
+	markWords(toks)
 	reported := map[lexer.Position]bool{}
 	for _, d := range l.Diagnostics() {
 		reported[d.Pos] = true

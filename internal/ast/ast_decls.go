@@ -174,8 +174,9 @@ func (d *MiddlewareDecl) DeclName() string { return d.Name }
 func (d *MiddlewareDecl) DeclPos() Pos     { return d.Pos }
 func (d *MiddlewareDecl) DeclNamePos() Pos { return d.NamePos }
 
-// ServiceDecl is `service Name { ... }`, or `extend service Name { ... }` when
-// Extend is set. Members holds [Method] and [FreeComment] entries in order.
+// ServiceDecl is `service Name { ... }`, or `mcp Name { ... }` when MCP is set,
+// each with `extend` before it when Extend is set. Members holds [Method] and
+// [FreeComment] entries in order.
 type ServiceDecl struct {
 	Pos        Pos
 	NamePos    Pos
@@ -184,6 +185,7 @@ type ServiceDecl struct {
 	Name       string
 	Members    []ServiceMember
 	Extend     bool
+	MCP        bool
 	EndPos     Pos // the closing brace
 }
 
@@ -191,6 +193,14 @@ func (*ServiceDecl) declNode()          { astMarker() }
 func (d *ServiceDecl) DeclName() string { return d.Name }
 func (d *ServiceDecl) DeclPos() Pos     { return d.Pos }
 func (d *ServiceDecl) DeclNamePos() Pos { return d.NamePos }
+
+// Keyword returns the word that declares d.
+func (d *ServiceDecl) Keyword() string {
+	if d.MCP {
+		return "mcp"
+	}
+	return "service"
+}
 
 // Methods returns the [Method] members in source order.
 func (d *ServiceDecl) Methods() []*Method {
@@ -213,7 +223,11 @@ type ServiceMember interface {
 	MemberPos() Pos
 }
 
-// Method is `verb Name /path { ... }`; Path is nil when omitted.
+// VerbTool is the Verb of a tool, the member of an `mcp` block.
+const VerbTool = "tool"
+
+// Method is `verb Name /path { ... }`; Path is nil when omitted, as it always
+// is on a tool.
 type Method struct {
 	Pos          Pos
 	NamePos      Pos
@@ -230,6 +244,14 @@ type Method struct {
 
 func (*Method) serviceMember()   { astMarker() }
 func (m *Method) MemberPos() Pos { return m.Pos }
+
+// Noun returns what m is called: a tool or a method.
+func (m *Method) Noun() string {
+	if m.Verb == VerbTool {
+		return "tool"
+	}
+	return "method"
+}
 
 // MethodResponse is a method's `response Type` clause.
 type MethodResponse struct {

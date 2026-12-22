@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
 
@@ -137,18 +138,19 @@ func endLine(t lexer.Token) int {
 }
 
 // opensDeclaration reports whether the current token starts its line and a
-// declaration with a body: `type`, `enum`, `service` or `event`, a name and a
-// `{` or `<`, or `extend service`. No body holds one.
+// declaration with a body: `type`, `enum`, `service`, `mcp` or `event`, a name
+// and a `{` or `<`, or `extend service` or `extend mcp`. No body holds one.
 func (p *Parser) opensDeclaration() bool {
 	if !p.startsLine() {
 		return false
 	}
 	switch p.peek().Kind {
-	case lexer.KwType, lexer.KwEnum, lexer.KwService, lexer.KwEvent:
+	case lexer.KwType, lexer.KwEnum, lexer.KwService, lexer.KwMCP, lexer.KwEvent:
 		next := p.peekAt(2).Kind
 		return p.peekAt(1).Kind == lexer.Ident && (next == lexer.LBrace || next == lexer.LAngle)
 	case lexer.KwExtend:
-		return p.peekAt(1).Kind == lexer.KwService
+		next := p.peekAt(1).Kind
+		return next == lexer.KwService || next == lexer.KwMCP
 	}
 	return false
 }
@@ -161,22 +163,43 @@ func (p *Parser) startsDeclaration() bool {
 	return k == lexer.KwPackage || startsDecl(k) || k == lexer.At && p.startsLine()
 }
 
-// startsMethod reports whether the current token starts its line and may
-// start a method: a verb, one spelt in upper case, or an `@`.
-func (p *Parser) startsMethod() bool {
+// startsMember reports whether the current token starts its line and may start
+// a member of a service, or of an mcp block when mcp: its keyword or an `@`.
+func (p *Parser) startsMember(mcp bool) bool {
 	t := p.peek()
-	_, upper := upperVerb(t)
-	return p.startsLine() && (t.Kind.IsVerb() || upper || t.Kind == lexer.At)
+	_, ok := memberKeyword(t, mcp)
+	return p.startsLine() && (ok || t.Kind == lexer.At)
 }
 
-// upperVerb returns the verb t spells in upper or mixed case, such as `GET`.
-func upperVerb(t lexer.Token) (string, bool) {
-	if t.Kind != lexer.Ident {
-		return "", false
-	}
+// memberKeyword returns the keyword t starts a member with, a verb or, when
+// mcp, `tool`; t may spell it in upper or mixed case, such as `GET`.
+func memberKeyword(t lexer.Token, mcp bool) (string, bool) {
 	lower := strings.ToLower(t.Text)
+	if mcp {
+		return lower, lower == ast.VerbTool
+	}
 	k, ok := lexer.LookupKeyword(lower)
 	return lower, ok && k.IsVerb()
+}
+
+// markWords gives `mcp` and `tool` their kinds where a name and a `{` follow.
+// After a keyword on their line they are its name, as in `package tool`, except
+// after `extend`.
+func markWords(toks []lexer.Token) {
+	for i := range max(len(toks)-2, 0) {
+		named := i > 0 && toks[i-1].Pos.Line == toks[i].Pos.Line && toks[i-1].Kind.IsKeyword() && toks[i-1].Kind != lexer.KwExtend
+		if !named && toks[i+1].Kind == lexer.Ident && toks[i+2].Kind == lexer.LBrace {
+			mark(&toks[i], lexer.KwMCP)
+			mark(&toks[i], lexer.KwTool)
+		}
+	}
+}
+
+// mark gives t the kind k when t is the name k is spelt as.
+func mark(t *lexer.Token, k lexer.Kind) {
+	if t.Kind == lexer.Ident && t.Text == k.String() {
+		t.Kind = k
+	}
 }
 
 // skipBalanced consumes the current token and, when it opens a `(`, `[` or
@@ -208,14 +231,14 @@ func (p *Parser) skipUntil(inBody bool, stop func() bool) {
 
 // declarationKeywords are the words a declaration or the package clause
 // starts with.
-var declarationKeywords = []string{"package", "type", "enum", "error", "scalar", "service", "extend", "middleware", "event"}
+var declarationKeywords = []string{"package", "type", "enum", "error", "scalar", "service", "mcp", "extend", "middleware", "event"}
 
 // unknownKeyword is the diagnostic for word, an identifier where a
 // declaration should start, naming the keyword it is a slip of, if any.
 func unknownKeyword(word string) string {
 	best, bestDist := "", 3
 	for _, kw := range declarationKeywords {
-		if d := editDistance(strings.ToLower(word), kw); d < bestDist {
+		if d := editDistance(strings.ToLower(word), kw); d < bestDist && 2*d <= len(kw) {
 			best, bestDist = kw, d
 		}
 	}

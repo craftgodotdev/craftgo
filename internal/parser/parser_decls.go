@@ -27,6 +27,7 @@ func (p *Parser) parseTopLevelWith(extra []*ast.Decorator) ast.Decl {
 	}
 	decs := append([]*ast.Decorator{}, extra...)
 	decs = append(decs, p.parseDecorators()...)
+	mark(&p.tokens[p.pos], lexer.KwMCP)
 	t := p.peek()
 	p.claimChain(decs, t.Pos.Line)
 	if len(decs) > 0 {
@@ -45,7 +46,7 @@ func (p *Parser) parseTopLevelWith(extra []*ast.Decorator) ast.Decl {
 		return p.parseMiddlewareDecl(decs, doc)
 	case lexer.KwEvent:
 		return p.parseEventDecl(decs, doc)
-	case lexer.KwService:
+	case lexer.KwService, lexer.KwMCP:
 		return p.parseServiceDecl(decs, doc, t.Pos.Line, false)
 	case lexer.KwExtend:
 		return p.parseExtendService(decs, doc)
@@ -62,6 +63,8 @@ func (p *Parser) parseTopLevelWith(extra []*ast.Decorator) ast.Decl {
 		return nil
 	case t.Kind == lexer.Ident && t.Text == "consume":
 		p.errorf(t.Pos, "there is no `consume` declaration - which events a deployable listens to is Go code, written where its bus is built")
+	case t.Text == ast.VerbTool:
+		p.errorf(t.Pos, "`tool` is a member of an `mcp` block - write it inside `mcp Name { ... }`")
 	case t.Kind == lexer.Ident:
 		p.errorf(t.Pos, "%s", unknownKeyword(t.Text))
 	default:
@@ -83,7 +86,7 @@ func (p *Parser) skipLine() {
 // a declaration from.
 func startsDecl(k lexer.Kind) bool {
 	switch k {
-	case lexer.KwType, lexer.KwEnum, lexer.KwError, lexer.KwScalar, lexer.KwMiddleware, lexer.KwEvent, lexer.KwService, lexer.KwExtend:
+	case lexer.KwType, lexer.KwEnum, lexer.KwError, lexer.KwScalar, lexer.KwMiddleware, lexer.KwEvent, lexer.KwService, lexer.KwMCP, lexer.KwExtend:
 		return true
 	}
 	return false

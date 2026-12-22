@@ -5,14 +5,15 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
 
-// parseServiceDecl parses `service Name { ... }`; extend marks the body of an
-// `extend service`. header is the line of the declaration's first keyword.
+// parseServiceDecl parses `service Name { ... }` or `mcp Name { ... }`; extend
+// marks the body of an extend block. header is the line of the declaration's
+// first keyword.
 func (p *Parser) parseServiceDecl(decs []*ast.Decorator, doc []string, header int, extend bool) *ast.ServiceDecl {
-	pos := p.advance().Pos
+	kw := p.advance()
 	name, _ := p.expect(lexer.Ident)
-	sd := &ast.ServiceDecl{Pos: pos, NamePos: name.Pos, Decorators: decs, Doc: doc, Name: name.Text, Extend: extend}
+	sd := &ast.ServiceDecl{Pos: kw.Pos, NamePos: name.Pos, Decorators: decs, Doc: doc, Name: name.Text, Extend: extend, MCP: kw.Kind == lexer.KwMCP}
 	rbrace := p.braced(nil, func() {
-		if m := p.parseServiceMember(); m != nil {
+		if m := p.parseServiceMember(sd.MCP); m != nil {
 			sd.Members = append(sd.Members, m)
 		}
 	})
@@ -24,12 +25,13 @@ func (p *Parser) parseServiceDecl(decs []*ast.Decorator, doc []string, header in
 	return sd
 }
 
-// parseExtendService parses `extend service Name { ... }`, returning nil when
-// `service` does not follow `extend`.
+// parseExtendService parses `extend service Name { ... }` or `extend mcp Name
+// { ... }`, returning nil when neither word follows `extend`.
 func (p *Parser) parseExtendService(decs []*ast.Decorator, doc []string) ast.Decl {
 	extend := p.advance()
-	if p.peek().Kind != lexer.KwService {
-		p.errorf(p.peek().Pos, "expected 'service' after 'extend'")
+	mark(&p.tokens[p.pos], lexer.KwMCP)
+	if k := p.peek().Kind; k != lexer.KwService && k != lexer.KwMCP {
+		p.errorf(p.peek().Pos, "expected 'service' or 'mcp' after 'extend'")
 		if !p.peekIs(lexer.EOF) && !p.startsDeclaration() {
 			p.skipUntil(false, p.startsDeclaration)
 		}
@@ -78,35 +80,49 @@ func (p *Parser) parseEventPayloadSuffix(pl *ast.EventPayload) {
 	p.rejectOptionalSuffix("payload")
 }
 
-// parseServiceMember parses one method with its doc and decorators. A verb in
-// upper case is reported and read as the verb.
-func (p *Parser) parseServiceMember() ast.ServiceMember {
+// parseServiceMember parses one method, or one tool when mcp, with its doc and
+// decorators. Its keyword in upper case is reported and read as the keyword.
+func (p *Parser) parseServiceMember(mcp bool) ast.ServiceMember {
 	doc := p.docAbove()
 	decs := p.parseDecorators()
+	starts := lexer.Kind.IsVerb
+	if mcp {
+		mark(&p.tokens[p.pos], lexer.KwTool)
+		starts = func(k lexer.Kind) bool { return k == lexer.KwTool }
+	}
 	t := p.peek()
-	verb, upper := upperVerb(t)
-	switch {
-	case t.Kind.IsVerb():
-		verb = t.Text
-	case upper:
-		p.errorf(t.Pos, "HTTP verbs are lower case - write `%s`", verb)
-	default:
-		p.errorf(t.Pos, "%s", serviceMemberError(t))
+	verb, ok := memberKeyword(t, mcp)
+	if !ok {
+		p.errorf(t.Pos, "%s", serviceMemberError(t, mcp))
 		if t.Kind != lexer.RBrace && t.Kind != lexer.EOF {
-			p.skipUntil(true, func() bool { return p.startsMethod() || p.opensDeclaration() })
+			p.skipUntil(true, func() bool { return p.startsMember(mcp) || p.opensDeclaration() })
 		}
 		return nil
 	}
+	if t.Text != verb {
+		what := "HTTP verbs are"
+		if mcp {
+			what = "`tool` is"
+		}
+		p.errorf(t.Pos, "%s lower case - write `%s`", what, verb)
+	}
 	p.claimChain(decs, t.Pos.Line)
 	m := p.parseMethod(decs, doc, verb)
-	p.rejectDecoratorsAfter("method", lexer.Kind.IsVerb)
+	p.rejectDecoratorsAfter(m.Noun(), starts)
 	return m
 }
 
-// serviceMemberError is the diagnostic for a service member that is not a
-// method; `event` and `consume` get their own.
-func serviceMemberError(t lexer.Token) string {
+// serviceMemberError is the diagnostic for a member of a service that is not a
+// method, or of an mcp block that is not a tool; the words a user may take for
+// one get their own.
+func serviceMemberError(t lexer.Token, mcp bool) string {
 	switch {
+	case mcp && t.Kind.IsVerb():
+		return "an mcp block holds tools only - move the HTTP method to a `service`"
+	case mcp:
+		return "expected `tool`, got " + t.Kind.String()
+	case t.Text == ast.VerbTool:
+		return "`tool` is a member of an `mcp` block; a service holds HTTP methods only"
 	case t.Kind == lexer.KwEvent:
 		return "`event` is a file-level declaration - move `event ... { payload ... }` out of the service body; a service holds HTTP methods only"
 	case t.Kind == lexer.Ident && t.Text == "consume":
@@ -139,29 +155,34 @@ func (p *Parser) parseMemberBody(header int, stop func() bool, fn func(lexer.Tok
 	}
 }
 
-// parseMethod parses `verb Name /path { ... }`, where the path is optional;
-// verb is the verb the first token spells. A verb starting a line ends a body
-// nothing closes.
+// parseMethod parses `verb Name /path { ... }`, where the path is optional and
+// a tool has none; verb is the keyword the first token spells. One starting a
+// line ends a body nothing closes.
 func (p *Parser) parseMethod(decs []*ast.Decorator, doc []string, verb string) *ast.Method {
 	verbTok := p.advance()
 	name, _ := p.expect(lexer.Ident)
 	m := &ast.Method{Pos: verbTok.Pos, NamePos: name.Pos, Decorators: decs, Doc: doc, Verb: verb, Name: name.Text}
-	if p.peek().Kind == lexer.Slash {
+	mcp := verb == ast.VerbTool
+	if slash := p.peek(); slash.Kind == lexer.Slash {
 		m.Path = p.parsePath()
+		if mcp {
+			m.Path = nil
+			p.errorf(slash.Pos, "a tool has no path - a client calls it by its name")
+		}
 	}
-	body := p.parseMemberBody(verbTok.Pos.Line, p.startsMethod, func(tok lexer.Token) bool {
+	body := p.parseMemberBody(verbTok.Pos.Line, func() bool { return p.startsMember(mcp) }, func(tok lexer.Token) bool {
 		switch tok.Kind {
 		case lexer.KwRequest:
 			kw := p.advance()
 			if m.Request != nil {
-				p.errorf(kw.Pos, "duplicate request clause in method %q", m.Name)
+				p.errorf(kw.Pos, "duplicate request clause in %s %q", m.Noun(), m.Name)
 			}
 			m.Request = p.parseNamedTypeRef()
 			p.rejectMethodTypeSuffix("request")
 		case lexer.KwResponse:
 			kw := p.advance()
 			if m.Response != nil {
-				p.errorf(kw.Pos, "duplicate response clause in method %q", m.Name)
+				p.errorf(kw.Pos, "duplicate response clause in %s %q", m.Noun(), m.Name)
 			}
 			mr := &ast.MethodResponse{Pos: p.peek().Pos}
 			mr.Type = p.parseNamedTypeRef()
@@ -171,7 +192,7 @@ func (p *Parser) parseMethod(decs []*ast.Decorator, doc []string, verb string) *
 			return false
 		}
 		return true
-	}, "request or response in method body")
+	}, "request or response in "+m.Noun()+" body")
 	m.BodyComments, m.EndPos = body.Comments, body.EndPos
 	return m
 }
