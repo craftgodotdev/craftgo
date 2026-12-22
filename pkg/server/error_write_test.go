@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +214,56 @@ func TestWriteErrorJoinTakesOneErrorsHeaders(t *testing.T) {
 		len(h.Values("Set-Cookie")) != 1 || h.Get("Set-Cookie") != "err=missing" ||
 		!strings.Contains(rec.Body.String(), `"code":"missing"`) {
 		t.Errorf("got %d %v %q, want the 404's header, cookie and code alone", rec.Code, h, rec.Body.String())
+	}
+}
+
+// failedWriter keeps the errors its Failed method receives while the head is open.
+type failedWriter struct {
+	trackingWriter
+	failed []StatusError
+}
+
+func (w *failedWriter) Failed(err StatusError) {
+	if !w.Committed() {
+		w.failed = append(w.failed, err)
+	}
+}
+
+// The StatusError WriteError renders reaches the writer's Failed method, through writers that
+// unwrap, before the head is written; no other error does, nor one that is not rendered.
+func TestWriteErrorHandsTheWriterItsStatusError(t *testing.T) {
+	dup, missing := headedError{http.StatusConflict, "dup"}, headedError{http.StatusNotFound, "missing"}
+	itself := func(w http.ResponseWriter) http.ResponseWriter { return w }
+	for name, tc := range map[string]struct {
+		wrap   func(http.ResponseWriter) http.ResponseWriter
+		err    error
+		want   []StatusError
+		status int
+	}{
+		"a wrapped error": {itself, fmt.Errorf("order: %w", dup), []StatusError{dup}, http.StatusConflict},
+		"one of a join":   {itself, errors.Join(errDBDown, missing, dup), []StatusError{missing}, http.StatusNotFound},
+		"through two writers": {func(w http.ResponseWriter) http.ResponseWriter {
+			return &trackingWriter{ResponseWriter: &trackingWriter{ResponseWriter: w}}
+		}, dup, []StatusError{dup}, http.StatusConflict},
+		"behind a writer without Unwrap": {func(w http.ResponseWriter) http.ResponseWriter {
+			return struct{ http.ResponseWriter }{w}
+		}, dup, nil, http.StatusConflict},
+		"after the response is committed": {func(w http.ResponseWriter) http.ResponseWriter {
+			w.WriteHeader(http.StatusAccepted)
+			return w
+		}, dup, nil, http.StatusAccepted},
+		"no status":  {itself, errDBDown, nil, http.StatusInternalServerError},
+		"a deadline": {itself, context.DeadlineExceeded, nil, http.StatusGatewayTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			observeLogs(t)
+			rec := httptest.NewRecorder()
+			w := &failedWriter{trackingWriter: trackingWriter{ResponseWriter: rec}}
+			WriteError(tc.wrap(w), reqWithTrace(), tc.err)
+			if !slices.Equal(w.failed, tc.want) || rec.Code != tc.status {
+				t.Errorf("the writer received %v and answered %d, want %v and %d", w.failed, rec.Code, tc.want, tc.status)
+			}
+		})
 	}
 }
 
