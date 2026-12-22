@@ -130,4 +130,4 @@ The LSP analyses every design file under the design root - the folder holding `c
 
 ### Errors on a syntactically valid file
 
-The LSP and the `craftgo` CLI use the same semantic analyzer. Run `craftgo fmt -l <design-dir>` to reproduce: it lists every file with errors under `<file>: not formatted, fix these first:` and writes nothing (`craftgo gen` stops on the same errors). Warnings such as `decorator/default-needs-optional` show only in the editor. If the message is unclear, file a bug.
+The LSP and the `craftgo` CLI use the same semantic analyzer. Run `craftgo fmt -l <design-dir>` to reproduce: it lists every file with errors under `<file>: not formatted, fix these first:` and writes nothing. `craftgo gen` stops on the same errors; it prints warnings such as `decorator/default-needs-optional` on stderr and goes on. If the message is unclear, file a bug.

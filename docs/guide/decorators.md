@@ -79,7 +79,7 @@ Here `@minLength(1)` is `x`'s and `@maxLength(5)` is `y`'s. Decorators on lines 
 
 ### `@doc(text)`
 
-Free-form documentation; `text` is a string. It becomes the Go doc comment of what craftgo generates for the declaration - types, fields, scalars, enums and enum values, errors, middlewares, events, and a method's handler and service stub - set apart from the line craftgo writes itself by an empty `//` line (`// Get user.` / `//` / `// GetUser returns the GET GetUser handler.`). It is also the OpenAPI `description` of a file (`info.description`), type, field, error field, scalar, enum and method; a service's `@doc` reaches no generated output. The editor hover shows the `//` comment above a declaration, not its `@doc`.
+Free-form documentation; `text` is a string. It becomes the Go doc comment of what craftgo generates for the declaration - types, fields, scalars, enums and enum values, errors, middlewares, events, and a method's handler and service stub - set apart from the line craftgo writes itself by an empty `//` line (`// Get user.` / `//` / `// GetUser returns the GET GetUser handler.`). It is also the OpenAPI `description` of a file (`info.description`), type, field, error field, scalar, enum and method; a service's describes its [tag](/guide/openapi#tags). The editor hover shows the `//` comment above a declaration, not its `@doc`.
 
 | Sites    | file, type, field, service, method, enum, enumValue, error, errorField, scalar, middleware, event |
 | -------- | -------- |
@@ -101,7 +101,7 @@ When a declaration has both, `@doc` wins in the generated output, and the hover 
 
 ### `@deprecated` / `@deprecated("reason")`
 
-Marks the construct as deprecated. OpenAPI sets `deprecated: true` on a type's schema, on a field's property or parameter (the reason appended to its description), and on a method's operation; a service's `@deprecated` marks each of its operations. In Go, a type or a field (error-body fields included) gains a `// Deprecated: <reason>` paragraph, which staticcheck and gopls recognise. On a file, an enum value, a middleware or an event it changes no generated output.
+Marks the construct as deprecated. OpenAPI sets `deprecated: true` on a type's schema, on a field's property or parameter (the reason appended to its description), and on a method's operation; a service's `@deprecated` marks each of its operations. In Go, a type or a field (error-body fields included) gains a `// Deprecated: <reason>` paragraph, which staticcheck and gopls recognise. An enum value's reason joins its description in the schema's `x-enum-descriptions`. On a file, a middleware or an event it changes no generated output.
 
 | Sites | file, type, field, service, method, enumValue, errorField, middleware, event |
 | -------- | -------- |

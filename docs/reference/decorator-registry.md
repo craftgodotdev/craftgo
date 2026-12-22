@@ -21,8 +21,8 @@ A decorator's **level** is where it may be written. Applying one at the wrong le
 
 | Decorator | Levels | Args | Effect |
 |---|---|---|---|
-| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum or method. The editor hover shows a declaration's `//` comment, not `@doc`. |
-| `@deprecated` / `@deprecated("why")` | file, type, field, service, method, enum-value, middleware, event, error-field | `(string?)` | Marks the construct deprecated: OpenAPI's `deprecated` flag on a type, field or operation (a service's marks each of its operations), and a Go `// Deprecated:` paragraph on a type or field. No generated effect on a file, enum value, middleware or event. |
+| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum, method or a service's tag. The editor hover shows a declaration's `//` comment, not `@doc`. |
+| `@deprecated` / `@deprecated("why")` | file, type, field, service, method, enum-value, middleware, event, error-field | `(string?)` | Marks the construct deprecated: OpenAPI's `deprecated` flag on a type, field or operation (a service's marks each of its operations), and a Go `// Deprecated:` paragraph on a type or field. An enum value's reason joins its description in the schema's `x-enum-descriptions`. No generated effect on a file, middleware or event. |
 | `@example(v)` | field, error-field | `(literal \| [literals])` | Example value rendered in the field's OpenAPI schema; an object literal is refused. |
 | `@version("1.2.3")` | file | `(string)` | OpenAPI document version (overrides `openapi.version` in the manifest); the first file in path order that carries one wins. |
 
