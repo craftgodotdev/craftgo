@@ -29,6 +29,8 @@ scalar id string`, []string{`scalar name "id"`, `"Id"`}},
 type object { id string }`, []string{`type name "object"`, `"Object"`}},
 		{"method", `package x
 service S { get listUsers /u {} }`, []string{`method name "listUsers"`, `"ListUsers"`}},
+		{"tool", `package x
+mcp A { @doc("x") tool listUsers {} }`, []string{`tool name "listUsers"`, `"ListUsers"`}},
 		{"middleware", `package x
 middleware auth
 service S { @middlewares(auth) get A /a {} }`, []string{`middleware name "auth"`, `"Auth"`}},
@@ -50,6 +52,19 @@ func TestServiceNameCaseWarns(t *testing.T) {
 	d := expectWarning(t, `package x
 service userService { }`, CodeDeclNameCase)
 	expectMessage(t, d, `service name "userService"`)
+}
+
+// A lower-case service or mcp name warns at the block, in the words of its kind
+// and its members.
+func TestBlockNameCaseWarns(t *testing.T) {
+	for src, want := range map[string]string{
+		"service orders {}": `test0.craftgo:1:1: service name "orders" should start with an uppercase letter, as the names of its methods must`,
+		"mcp assistant {}":  `test0.craftgo:1:1: mcp name "assistant" should start with an uppercase letter, as the names of its tools must`,
+	} {
+		if d := expectWarning(t, src, CodeDeclNameCase); d.Error() != want {
+			t.Errorf("got %q, want %q", d.Error(), want)
+		}
+	}
 }
 
 // PascalCase names pass.

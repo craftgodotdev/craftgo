@@ -66,8 +66,8 @@ const (
 	CodeDuplicateDecl = "decl/duplicate"
 	// CodeDeclBuiltinName fires when a type, enum, scalar or error is named after a built-in type.
 	CodeDeclBuiltinName = "decl/builtin-name"
-	// CodeDeclNameCase fires when a declaration or method name would make a generated Go
-	// identifier unexported; a lower-case service name warns.
+	// CodeDeclNameCase fires when a declaration, method or tool name would make a generated Go
+	// identifier unexported; a lower-case service or mcp name warns.
 	CodeDeclNameCase = "decl/name-case"
 	// CodeFieldNameCollision fires when two fields of one body share a Go name (warning) or a JSON key.
 	CodeFieldNameCollision = "field/name-collision"
@@ -92,20 +92,21 @@ const (
 	// CodeEnumEmpty fires when an enum declares no values.
 	CodeEnumEmpty = "enum/empty-values"
 
-	// CodeServiceDuplicate fires when two primary `service` declarations share a name.
+	// CodeServiceDuplicate fires when two primary `service` or `mcp` declarations share a name.
 	CodeServiceDuplicate = "service/duplicate"
-	// CodeServiceExtendOrphan fires when an `extend service` has no primary declaration in its package.
+	// CodeServiceExtendOrphan fires when an `extend` has no primary declaration of its kind in its package.
 	CodeServiceExtendOrphan = "service/extend-orphan"
 	// CodeExtendDecoratorNotMethod fires when an `extend service` carries a non-method decorator (`@prefix`) or `@operationId`.
 	CodeExtendDecoratorNotMethod = "service/extend-decorator-not-method"
-	// CodeServiceDuplicateMethod fires when one service declares two methods of the same name.
+	// CodeServiceDuplicateMethod fires when one service declares two methods, or one mcp block two
+	// tools, of the same name.
 	CodeServiceDuplicateMethod = "service/duplicate-method"
-	// CodeMethodNameClash fires when methods scaffolded into one output directory write one file
-	// (`GetURL` beside `GetUrl`) or declare one Go name (`X` beside `NewX`), or a method is named
+	// CodeMethodNameClash fires when methods or tools scaffolded into one output directory write one
+	// file (`GetURL` beside `GetUrl`) or declare one Go name (`X` beside `NewX`), or one is named
 	// `Logger`.
 	CodeMethodNameClash = "service/method-name-clash"
-	// CodeMethodFileName fires when a method's file is one the go command ignores or builds only for
-	// tests or one system: `RunTest` writes `run_test.go`, `ListWindows` `list_windows.go`.
+	// CodeMethodFileName fires when a method's or tool's file is one the go command ignores or builds
+	// only for tests or one system: `RunTest` writes `run_test.go`, `ListWindows` `list_windows.go`.
 	CodeMethodFileName = "service/method-file-name"
 	// CodeServiceDuplicateRoute fires when one service declares two methods of one verb and route shape.
 	CodeServiceDuplicateRoute = "service/duplicate-route"
@@ -128,9 +129,11 @@ const (
 	// an error body sets: in a request, without `@cookie`, or in an array, a map or a generic
 	// argument.
 	CodeCookiePosition = "binding/cookie-position"
-	// CodeGroupPackageStraddle fires when services of different DSL packages share an output directory.
+	// CodeGroupPackageStraddle fires when services or mcp blocks of different DSL packages share an
+	// output directory.
 	CodeGroupPackageStraddle = "group/package-straddle"
-	// CodeGroupMethodCollision fires when services sharing an output directory declare one method name.
+	// CodeGroupMethodCollision fires when services or mcp blocks sharing an output directory declare
+	// one method or tool name.
 	CodeGroupMethodCollision = "group/method-collision"
 	// CodeMiddlewareCollision fires when two packages declare a middleware of the same name, or
 	// two middlewares write one scaffold file (`APIKey` beside `ApiKey`).

@@ -9,11 +9,12 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
 
-// MethodNameCounts counts each method name across the services of pkgs.
+// MethodNameCounts counts each method name across the services of pkgs; a tool
+// of an mcp block is no operation, so its name does not count.
 func MethodNameCounts(pkgs ...*Package) map[string]int {
 	counts := map[string]int{}
 	for _, pkg := range pkgs {
-		for _, svc := range pkg.Services {
+		for _, svc := range pkg.httpServices() {
 			for _, m := range svc.Methods {
 				counts[m.Name]++
 			}
@@ -59,12 +60,7 @@ func (c *projectChecks) checkProjectOperationIDUniqueness() {
 		if pkg == nil {
 			continue
 		}
-		svcNames := slices.Sorted(maps.Keys(pkg.Services))
-		for _, svcName := range svcNames {
-			si := pkg.Services[svcName]
-			if si == nil {
-				continue
-			}
+		for svcName, si := range pkg.httpServices() {
 			for _, m := range si.Methods {
 				if si.Hidden(m) {
 					continue

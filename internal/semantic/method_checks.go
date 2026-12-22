@@ -10,6 +10,9 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/wire"
 )
 
+// checkServiceMethods rejects a name two methods of a service, or two tools of
+// an mcp block, share, and a route two methods share; a block's tools have its
+// one route.
 func (a *analyzer) checkServiceMethods() {
 	for _, si := range a.pkg.Services {
 		seenName := map[string]lexer.Position{}
@@ -17,10 +20,13 @@ func (a *analyzer) checkServiceMethods() {
 		for _, m := range si.Methods {
 			if prev, ok := seenName[m.Name]; ok {
 				d := a.diag(m.Pos, m.Pos, lexer.SeverityError, CodeServiceDuplicateMethod,
-					"duplicate method %q", m.Name)
+					"duplicate %s %q", m.Noun(), m.Name)
 				d.Related = related(prev, "first declared here")
 			} else {
 				seenName[m.Name] = m.Pos
+			}
+			if si.MCP() {
+				continue
 			}
 			// Methods collide on verb plus resolved route shape, parameter
 			// names erased; a pathless method routes by its kebab-cased name.
@@ -38,7 +44,7 @@ func (a *analyzer) checkServiceMethods() {
 }
 
 // checkRequestBodyType rejects a request type that is a builtin primitive, a
-// scalar or an enum, none of which has fields to bind.
+// scalar or an enum, none of which has fields to bind or to take arguments.
 func (a *analyzer) checkRequestBodyType(m *ast.Method) {
 	if m == nil || m.Request == nil || m.Request.Name == nil {
 		return
@@ -48,10 +54,14 @@ func (a *analyzer) checkRequestBodyType(m *ast.Method) {
 	if kind == "" {
 		return
 	}
+	use := "bind or decode as a request body"
+	if m.Verb == ast.VerbTool {
+		use = "take a tool's arguments"
+	}
 	name := m.Request.Name.String()
 	a.diag(m.Request.Pos, m.Request.Pos, lexer.SeverityError, CodeBindingType,
-		"request type %q is a %s, which has no fields to bind or decode as a request body - wrap it in a type (`type Req { value %s }`)",
-		name, kind, name)
+		"request type %q is a %s, which has no fields to %s - wrap it in a type (`type Req { value %s }`)",
+		name, kind, use, wrappedAs(m, name))
 }
 
 // checkResponseBodyType rejects a builtin primitive as a response type, raw
@@ -66,7 +76,21 @@ func (a *analyzer) checkResponseBodyType(m *ast.Method) {
 	}
 	a.diag(m.Response.Pos, m.Response.Pos, lexer.SeverityError, CodeBindingType,
 		"response type %q is a built-in primitive, which names no generated type to encode as a response body - wrap it in a type (`type Resp { value %s }`)",
-		name, name)
+		name, wrappedAs(m, name))
+}
+
+// wrappedAs returns the type to give a field in place of name, which m names as
+// its request or response type: a tool's JSON holds no `file` and no `cookie`.
+func wrappedAs(m *ast.Method, name string) string {
+	if m.Verb == ast.VerbTool {
+		switch name {
+		case "file":
+			return "bytes"
+		case "cookie":
+			return "string"
+		}
+	}
+	return name
 }
 
 // bareRequestKind names the fieldless kind a request clause refers to, or

@@ -105,8 +105,7 @@ func typeParamNamed(t *ast.TypeRef, typeParams []string) bool {
 // that mixin.
 func (a *analyzer) checkTypeParamWireBindings() {
 	reported := map[string]bool{}
-	for _, svcName := range a.pkg.ServiceNames() {
-		si := a.pkg.Services[svcName]
+	for _, si := range a.pkg.httpServices() {
 		for _, m := range si.Methods {
 			rawReq, rawResp := wire.RawSides(si.Decorators(m))
 			if m.Request != nil {
@@ -454,8 +453,8 @@ func (a *analyzer) checkRequestFiles() {
 		a.diag(f.Pos, f.Pos, lexer.SeverityError, CodeFilePosition,
 			"field %s.%s holds a `file` the multipart binder never reads%s - it binds only a request's top-level `file` and `file[]` fields; move the `file` there (a mixin may carry it)", owner, f.Name, where)
 	}
-	for _, svcName := range a.pkg.ServiceNames() {
-		for _, m := range a.pkg.Services[svcName].Methods {
+	for svcName, si := range a.pkg.httpServices() {
+		for _, m := range si.Methods {
 			view, fields, ok := a.instanceFields(m.Request)
 			if !ok {
 				continue
@@ -484,8 +483,8 @@ func (a *analyzer) checkRequestFiles() {
 
 // checkResponseFiles rejects each response clause whose type holds a `file`.
 func (a *analyzer) checkResponseFiles() {
-	for _, svcName := range a.pkg.ServiceNames() {
-		for _, m := range a.pkg.Services[svcName].Methods {
+	for svcName, si := range a.pkg.httpServices() {
+		for _, m := range si.Methods {
 			if m.Response == nil || m.Response.Type == nil {
 				continue
 			}
@@ -633,8 +632,8 @@ func (c *projectChecks) checkNestedBindings() {
 	}
 	for _, pkgName := range c.proj.PackageNames() {
 		pkg := c.proj.Packages[pkgName]
-		for _, svcName := range pkg.ServiceNames() {
-			for _, m := range pkg.Services[svcName].Methods {
+		for _, si := range pkg.httpServices() {
+			for _, m := range si.Methods {
 				for _, ref := range []*ast.NamedTypeRef{m.Request, responseRef(m)} {
 					if view, fields, ok := c.proj.instanceFields(pkgName, ref); ok {
 						walk(view, fields, ref.String())
@@ -776,8 +775,8 @@ func (a *analyzer) checkCookiePosition() {
 	for _, name := range slices.Sorted(maps.Keys(a.pkg.Errors)) {
 		check(name, a.pkg.Errors[name].Body)
 	}
-	for _, svcName := range a.pkg.ServiceNames() {
-		for _, m := range a.pkg.Services[svcName].Methods {
+	for svcName, si := range a.pkg.httpServices() {
+		for _, m := range si.Methods {
 			if m.Request == nil {
 				continue
 			}

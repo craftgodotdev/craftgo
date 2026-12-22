@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -203,6 +204,106 @@ service Beta { get B /b { response R } }`,
 	}
 }
 
+// A directory two blocks share, and a file two members of one write, is reported
+// at each of the two, related to the other, in the words of both: a service is
+// another block beside an mcp block, and a method another member beside a tool.
+func TestGroupChecksNameBlocksAndMembers(t *testing.T) {
+	const tool = `{ @doc("x") tool Order {} }`
+	for label, c := range map[string]struct {
+		files []string
+		code  string
+		want  []string // each diagnostic up to its reason, then its notes
+	}{
+		"straddle by group": {[]string{
+			"package a\n@group(\"ops\")\nmcp A " + tool,
+			"package b\n@group(\"ops\")\nservice S { get List /l {} }",
+		}, CodeGroupPackageStraddle, []string{
+			`test0.craftgo:2:1: mcp "A" (package "a") shares output directory "ops" with a block from another package`,
+			`test1.craftgo:2:1: service "S" in package "b" also emits here (@group("ops"))`,
+			`test1.craftgo:2:1: service "S" (package "b") shares output directory "ops" with a block from another package`,
+			`test0.craftgo:2:1: mcp "A" in package "a" also emits here (@group("ops"))`,
+		}},
+		"straddle by name": {[]string{
+			"package a\nmcp Desk " + tool,
+			"package b\nservice Desk { get List /l {} }",
+		}, CodeGroupPackageStraddle, []string{
+			`test0.craftgo:2:1: mcp "Desk" (package "a") shares output directory "desk" with a block from another package`,
+			`test1.craftgo:2:1: service "Desk" in package "b" also emits here (its own service directory, no @group)`,
+			`test1.craftgo:2:1: service "Desk" (package "b") shares output directory "desk" with a block from another package`,
+			`test0.craftgo:2:1: mcp "Desk" in package "a" also emits here (its own mcp directory, no @group)`,
+		}},
+		"straddle of services": {[]string{
+			"package a\nservice Desk { get Load /a {} }",
+			"package b\nservice Desk { get List /b {} }",
+		}, CodeGroupPackageStraddle, []string{
+			`test0.craftgo:2:1: service "Desk" (package "a") shares output directory "desk" with a service from another package`,
+			`test1.craftgo:2:1: service "Desk" in package "b" also emits here (its own service directory, no @group)`,
+			`test1.craftgo:2:1: service "Desk" (package "b") shares output directory "desk" with a service from another package`,
+			`test0.craftgo:2:1: service "Desk" in package "a" also emits here (its own service directory, no @group)`,
+		}},
+		"tool and method": {[]string{
+			"package a\n@group(\"ops\")\nmcp A " + tool + "\n@group(\"ops\")\nservice S { get Order /o {} }",
+		}, CodeGroupMethodCollision, []string{
+			`test0.craftgo:3:19: tool "Order" of mcp "A" collides with another block's member of the same name in shared output directory "ops"`,
+			`test0.craftgo:5:13: also declared by service "S", which emits here (@group("ops"))`,
+			`test0.craftgo:5:13: method "Order" of service "S" collides with another block's member of the same name in shared output directory "ops"`,
+			`test0.craftgo:3:19: also declared by mcp "A", which emits here (@group("ops"))`,
+		}},
+		"two tools": {[]string{
+			"package a\n@group(\"ops\")\nmcp A " + tool + "\n@group(\"ops\")\nmcp B " + tool,
+		}, CodeGroupMethodCollision, []string{
+			`test0.craftgo:3:19: tool "Order" of mcp "A" collides with another block's tool of the same name in shared output directory "ops"`,
+			`test0.craftgo:5:19: also declared by mcp "B", which emits here (@group("ops"))`,
+			`test0.craftgo:5:19: tool "Order" of mcp "B" collides with another block's tool of the same name in shared output directory "ops"`,
+			`test0.craftgo:3:19: also declared by mcp "A", which emits here (@group("ops"))`,
+		}},
+		"two methods": {[]string{
+			"package a\n@group(\"ops\")\nservice A { get Order /a {} }\n@group(\"ops\")\nservice B { get Order /b {} }",
+		}, CodeGroupMethodCollision, []string{
+			`test0.craftgo:3:13: method "Order" of service "A" collides with another service's method of the same name in shared output directory "ops"`,
+			`test0.craftgo:5:13: also declared by service "B", which emits here (@group("ops"))`,
+			`test0.craftgo:5:13: method "Order" of service "B" collides with another service's method of the same name in shared output directory "ops"`,
+			`test0.craftgo:3:13: also declared by service "A", which emits here (@group("ops"))`,
+		}},
+		"methods of one file": {[]string{
+			"package a\nservice S {\nget GetURL /a {}\nget GetUrl /b {} }",
+		}, CodeMethodNameClash, []string{
+			`test0.craftgo:3:1: methods "GetURL", "GetUrl" all write get_url.go in output directory "s"`,
+			`test0.craftgo:4:1: method "GetUrl" of service "S"`,
+			`test0.craftgo:4:1: methods "GetURL", "GetUrl" all write get_url.go in output directory "s"`,
+			`test0.craftgo:3:1: method "GetURL" of service "S"`,
+		}},
+		"methods of one Go name": {[]string{
+			"package a\nservice S {\nget Order /a {}\nget NewOrder /b {} }",
+		}, CodeMethodNameClash, []string{
+			`test0.craftgo:3:1: methods "Order" and "NewOrder" both generate NewOrderService in output directory "s": the constructor of OrderService and the logic type of NewOrder`,
+			`test0.craftgo:4:1: method "NewOrder" of service "S"`,
+			`test0.craftgo:4:1: methods "Order" and "NewOrder" both generate NewOrderService in output directory "s": the constructor of OrderService and the logic type of NewOrder`,
+			`test0.craftgo:3:1: method "Order" of service "S"`,
+		}},
+		"method Logger": {[]string{"package a\nservice S { get Logger /l {} }"}, CodeMethodNameClash, []string{
+			`test0.craftgo:2:13: method "Logger" of service "S" is named like the log.Logger its logic type LoggerService embeds`,
+		}},
+	} {
+		t.Run(label, func(t *testing.T) {
+			_, diags := AnalyzeProject(parseFiles(t, c.files...), Options{})
+			var got []string
+			for _, d := range diags {
+				if d.IsError() && d.Code == c.code {
+					msg, _, _ := strings.Cut(d.Error(), " - ")
+					got = append(got, msg)
+					for _, r := range d.Related {
+						got = append(got, r.Pos.String()+": "+r.Msg)
+					}
+				}
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("got  %q\nwant %q", got, c.want)
+			}
+		})
+	}
+}
+
 // Methods `X` and `NewX` in one output directory are reported at both, as
 // X's logic constructor and NewX's logic type are both NewXService, and so
 // are methods writing one file; a method named `Logger` is reported, as
@@ -244,6 +345,17 @@ type R { ok bool }
 service A { get GetURL /a { response R } }
 @group("links")
 service B { get GetUrl /b { response R } }`, 2, "get_url.go"},
+		"tools of one file": {`package shop
+mcp Desk { @doc("x") tool GetURL {} @doc("x") tool GetUrl {} }`, 2, `tools "GetURL", "GetUrl" all write get_url.go`},
+		"tools of one Go name": {`package shop
+mcp Desk { @doc("x") tool Order {} @doc("x") tool NewOrder {} }`, 2, `tools "Order" and "NewOrder" both generate NewOrderService`},
+		"tool beside a method": {`package shop
+@group("orders")
+service Read { get Order /o {} }
+@group("orders")
+mcp Desk { @doc("x") tool NewOrder {} }`, 2, `members "Order" and "NewOrder" both generate NewOrderService`},
+		"logger tool": {`package shop
+mcp Desk { @doc("x") tool Logger {} }`, 1, `tool "Logger" of mcp "Desk" is named like the log.Logger`},
 	} {
 		t.Run(label, func(t *testing.T) {
 			root, files := projectFixture(t, map[string]string{"shop.craftgo": c.src})
@@ -298,5 +410,19 @@ service Lab {
 	_, diags = AnalyzeProject(files, Options{DesignRoot: root, FileCase: "kebab"})
 	if d := findCode(diags, CodeMethodFileName); d != nil {
 		t.Errorf("kebab file case: unexpected %s", d.Msg)
+	}
+}
+
+// A method or tool whose file the go command would build only for tests is
+// reported where it stands, as what it is.
+func TestMemberFileNameGoTreatsSpecially(t *testing.T) {
+	why := idents.GoFileProblem("run_test")
+	for src, want := range map[string]string{
+		"service Desk {\nget RunTest /r {} }":       `method "RunTest" of service "Desk" writes run_test.go in output directory "desk", but ` + why + " - rename the method",
+		"mcp Desk { @doc(\"x\")\ntool RunTest {} }": `tool "RunTest" of mcp "Desk" writes run_test.go in output directory "desk", but ` + why + " - rename the tool",
+	} {
+		if d := expectError(t, src, CodeMethodFileName); d.Error() != "test0.craftgo:2:1: "+want {
+			t.Errorf("got %q, want %q at line 2", d.Error(), want)
+		}
 	}
 }

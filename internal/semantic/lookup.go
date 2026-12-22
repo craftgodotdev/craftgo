@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -19,8 +20,9 @@ const (
 	MiddlewareDecls
 	ServiceDecls // primary `service` declarations
 	EventDecls
+	MCPDecls // primary `mcp` declarations
 
-	AnyDecl = TypeDecls | EnumDecls | ScalarDecls | ErrorDecls | MiddlewareDecls | ServiceDecls | EventDecls
+	AnyDecl = TypeDecls | EnumDecls | ScalarDecls | ErrorDecls | MiddlewareDecls | ServiceDecls | EventDecls | MCPDecls
 	// TypeRefDecls are the kinds a type reference may name.
 	TypeRefDecls = TypeDecls | EnumDecls | ScalarDecls
 )
@@ -58,16 +60,15 @@ func (p *Package) Decl(name string, kinds DeclKind) ast.Decl {
 			return d
 		}
 	}
-	if kinds&ServiceDecls != 0 {
-		if si := p.Services[name]; si != nil && si.Primary != nil {
-			return si.Primary
-		}
+	if si := p.Services[name]; si != nil && kinds&blockKind(si.Primary) != 0 {
+		return si.Primary
 	}
 	return nil
 }
 
 // Decls returns every declaration of the selected kinds, ordered by kind
-// (type, enum, scalar, error, middleware, event, service), then by name.
+// (type, enum, scalar, error, middleware, event, then service and mcp
+// together), then by name.
 func (p *Package) Decls(kinds DeclKind) []ast.Decl {
 	var out []ast.Decl
 	if kinds&TypeDecls != 0 {
@@ -88,14 +89,24 @@ func (p *Package) Decls(kinds DeclKind) []ast.Decl {
 	if kinds&EventDecls != 0 {
 		out = appendDecls(out, p.Events)
 	}
-	if kinds&ServiceDecls != 0 {
-		for _, name := range p.ServiceNames() {
-			if sd := p.Services[name].Primary; sd != nil {
-				out = append(out, sd)
-			}
+	for _, name := range p.ServiceNames() {
+		if sd := p.Services[name].Primary; kinds&blockKind(sd) != 0 {
+			out = append(out, sd)
 		}
 	}
 	return out
+}
+
+// blockKind returns the kind of primary declaration sd is or, as an extend
+// block, extends; 0 for nil.
+func blockKind(sd *ast.ServiceDecl) DeclKind {
+	switch {
+	case sd == nil:
+		return 0
+	case sd.MCP:
+		return MCPDecls
+	}
+	return ServiceDecls
 }
 
 func appendDecls[D ast.Decl](out []ast.Decl, table map[string]D) []ast.Decl {
@@ -105,9 +116,21 @@ func appendDecls[D ast.Decl](out []ast.Decl, table map[string]D) []ast.Decl {
 	return out
 }
 
-// ServiceNames returns the names of p's services, sorted.
+// ServiceNames returns the names of p's services and mcp blocks, sorted.
 func (p *Package) ServiceNames() []string {
 	return slices.Sorted(maps.Keys(p.Services))
+}
+
+// httpServices returns p's services by name, in name order, without its mcp
+// blocks: a tool is no HTTP operation, and none of its fields binds.
+func (p *Package) httpServices() iter.Seq2[string, *ServiceInfo] {
+	return func(yield func(string, *ServiceInfo) bool) {
+		for _, name := range p.ServiceNames() {
+			if si := p.Services[name]; !si.MCP() && !yield(name, si) {
+				return
+			}
+		}
+	}
 }
 
 // PackageNames returns the names of p's packages, sorted.
@@ -196,16 +219,16 @@ func (a *analyzer) errorDeclared(name string) bool {
 	return a.proj.Lookup(a.pkg.Name, name, ErrorDecls) != nil
 }
 
-// primaryServiceElsewhere returns the package and declaration of a primary
-// `service name` in another package, or ("", nil).
-func (a *analyzer) primaryServiceElsewhere(name string) (string, *ast.ServiceDecl) {
+// primaryElsewhere returns the package and declaration of the primary that
+// extend block e names, one of e's kind, in another package, or ("", nil).
+func (a *analyzer) primaryElsewhere(e *ast.ServiceDecl) (string, *ast.ServiceDecl) {
 	for _, pkgName := range slices.Sorted(maps.Keys(a.proj.Packages)) {
 		pkg := a.proj.Packages[pkgName]
 		if pkg == nil || pkg == a.pkg {
 			continue
 		}
-		if si := pkg.Services[name]; si != nil && si.Primary != nil {
-			return pkgName, si.Primary
+		if primary, ok := pkg.Decl(e.Name, blockKind(e)).(*ast.ServiceDecl); ok {
+			return pkgName, primary
 		}
 	}
 	return "", nil
