@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -989,4 +990,41 @@ func TestAccessLogFields(t *testing.T) {
 	if fields["route"] != "GET /items/{id}" || fields["ua"] != "probe/1" || fields["status"] != int64(http.StatusOK) {
 		t.Errorf("fields = %v", fields)
 	}
+}
+
+// AddAccessFields adds to the line of its own request alone, through the writers inside AccessLog,
+// and nothing to a request that has no line.
+func TestAddAccessFields(t *testing.T) {
+	logs := observeLogs(t)
+	s := New(nil).Use(AccessLog(log.Default(), AccessLogSkipPaths("/skipped"))).Use(Compress())
+	s.HandleFunc("GET /{item}", func(w http.ResponseWriter, r *http.Request) {
+		AddAccessFields(w, log.String("item", r.PathValue("item")))
+		AddAccessFields(w, log.Int("stock", 3), log.Bool("sale", true))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	s.HandleFunc("GET /{item}/plain", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	s.HandleFunc("GET /{item}/part", func(w http.ResponseWriter, _ *http.Request) { AddAccessFields(partWriter{w}, log.Int("stock", 5)) })
+	h := s.Handler()
+	for _, path := range []string{"/pen", "/skipped", "/cup", "/cup/plain", "/cup/part"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	var got []string
+	for _, e := range logs.FilterMessage("http access").All() {
+		f := e.ContextMap()
+		got = append(got, fmt.Sprint(f["path"], " ", f["status"], " ", f["item"], " ", f["stock"], " ", f["sale"]))
+	}
+	want := []string{"/pen 204 pen 3 true", "/cup 204 cup 3 true", "/cup/plain 204 <nil> <nil> <nil>", "/cup/part 200 <nil> 5 <nil>"}
+	if !slices.Equal(got, want) {
+		t.Errorf("access lines = %q, want %q", got, want)
+	}
+}
+
+// partWriter is the writer of one part of an answer: it hides the writer it wraps, and passes the
+// access fields on.
+type partWriter struct{ http.ResponseWriter }
+
+func (w partWriter) AddAccessFields(fields ...log.Field) {
+	AddAccessFields(w.ResponseWriter, fields...)
 }
