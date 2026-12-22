@@ -141,9 +141,9 @@ func (p *Project) PackageNames() []string {
 	return slices.Sorted(maps.Keys(p.Packages))
 }
 
-// mcpBlocks returns p's mcp blocks, each with the name of its package, in name
+// MCPBlocks returns p's mcp blocks, each with the name of its package, in name
 // order.
-func (p *Project) mcpBlocks() iter.Seq2[string, *ServiceInfo] {
+func (p *Project) MCPBlocks() iter.Seq2[string, *ServiceInfo] {
 	return func(yield func(string, *ServiceInfo) bool) {
 		for _, pkgName := range p.PackageNames() {
 			for _, si := range p.Packages[pkgName].blocks(true) {

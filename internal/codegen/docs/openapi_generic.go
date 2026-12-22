@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/getkin/kin-openapi/openapi3"
+
 	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
@@ -24,6 +26,9 @@ type genericRegistry struct {
 	dups map[string]bool
 	// resolver resolves the document package's type names.
 	resolver *semantic.Resolver
+	// inPlace, when set, builds the schema of a named type where it is used, in
+	// the place of a $ref to its component.
+	inPlace func(*ast.NamedTypeRef) *openapi3.Schema
 }
 
 // genericInstance is one generic declaration with its arguments, both in the

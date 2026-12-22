@@ -365,8 +365,15 @@ func parameterGroups(s opShape, registry *genericRegistry) string {
 			params[rf.Field.Name] = wire.WireName(rf.Field, binding)
 		}
 	}
+	// One with a member on the body has no entry for it and is the body schema's.
+	return groupNotes(inlineDecorators(s.reqType, registry.resolver), params)
+}
+
+// groupNotes words, a paragraph each, the cross-field groups in ds whose
+// members all have an entry in names, naming each by it.
+func groupNotes(ds []*ast.Decorator, names map[string]string) string {
 	var notes []string
-	for _, d := range inlineDecorators(s.reqType, registry) {
+	for _, d := range ds {
 		if d == nil {
 			continue
 		}
@@ -379,15 +386,14 @@ func parameterGroups(s opShape, registry *genericRegistry) string {
 		default:
 			continue
 		}
-		names := semantic.CrossFieldNames(d)
-		wires := make([]string, 0, len(names))
-		for _, n := range names {
-			if w, ok := params[n]; ok {
+		members := semantic.CrossFieldNames(d)
+		wires := make([]string, 0, len(members))
+		for _, m := range members {
+			if w, ok := names[m]; ok {
 				wires = append(wires, w)
 			}
 		}
-		// A group with a member on the body is the body schema's.
-		if len(wires) == 0 || len(wires) < len(names) || (d.Name == "mutuallyExclusive" && len(wires) < 2) {
+		if len(wires) == 0 || len(wires) < len(members) || (d.Name == "mutuallyExclusive" && len(wires) < 2) {
 			continue
 		}
 		notes = append(notes, fmt.Sprintf(note, strings.Join(wires, ", ")))

@@ -144,21 +144,14 @@ func hasBodyField(td *ast.TypeDecl, registry *genericRegistry) bool {
 	return false
 }
 
-// addEnumSchemas emits one schema per enum listing its wire values: an
-// `integer` for an int enum, else a `string`. When a value has a doc or is
+// addEnumSchemas emits one schema per enum. When a value has a doc or is
 // deprecated, `x-enum-descriptions` describes each value in turn.
 func addEnumSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) {
 	for _, name := range slices.Sorted(maps.Keys(pkg.Enums)) {
 		ed := pkg.Enums[name]
-		s := &openapi3.Schema{Type: &openapi3.Types{"string"}}
-		if semantic.EnumKind(ed) == ast.EnumInt {
-			s.Type = &openapi3.Types{"integer"}
-		}
-		enumVals := ed.EnumValues()
-		s.Enum = make([]any, 0, len(enumVals))
-		descs := make([]string, 0, len(enumVals))
-		for _, v := range enumVals {
-			s.Enum = append(s.Enum, semantic.EnumMemberWire(v))
+		s := enumSchema(ed)
+		var descs []string
+		for _, v := range ed.EnumValues() {
 			// A schema has no per-value `deprecated`.
 			descs = append(descs, semantic.DescriptionOrDeprecated(v.Decorators, v.Doc))
 		}
@@ -170,22 +163,39 @@ func addEnumSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) 
 	}
 }
 
-// addScalarSchemas emits one schema per scalar: its primitive with its
-// constraint keywords.
+// enumSchema returns the schema of ed's wire values: an `integer` for an int
+// enum, else a `string`.
+func enumSchema(ed *ast.EnumDecl) *openapi3.Schema {
+	s := &openapi3.Schema{Type: &openapi3.Types{"string"}}
+	if semantic.EnumKind(ed) == ast.EnumInt {
+		s.Type = &openapi3.Types{"integer"}
+	}
+	for _, v := range ed.EnumValues() {
+		s.Enum = append(s.Enum, semantic.EnumMemberWire(v))
+	}
+	return s
+}
+
+// addScalarSchemas emits one schema per scalar.
 func addScalarSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) {
 	for _, name := range slices.Sorted(maps.Keys(pkg.Scalars)) {
 		sc := pkg.Scalars[name]
-		base := primitiveSchema(sc.Primitive)
-		if base == nil {
-			base = &openapi3.Schema{Type: &openapi3.Types{"string"}}
-		}
-		applyFieldConstraints(sc.Decorators, base, sc.Primitive)
-		if desc := semantic.Description(sc.Decorators, sc.Doc); desc != "" {
-			// The doc goes ahead of the note `@format(raw)` may have set.
-			base.Description = appendDescription(desc, base.Description)
-		}
-		names.put(doc, name, &openapi3.SchemaRef{Value: base})
+		s := scalarSchema(sc)
+		// The doc goes ahead of the note `@format(raw)` may have set.
+		s.Description = appendDescription(semantic.Description(sc.Decorators, sc.Doc), s.Description)
+		names.put(doc, name, &openapi3.SchemaRef{Value: s})
 	}
+}
+
+// scalarSchema returns the schema of sc: its primitive with its constraint
+// keywords.
+func scalarSchema(sc *ast.ScalarDecl) *openapi3.Schema {
+	s := primitiveSchema(sc.Primitive)
+	if s == nil {
+		s = &openapi3.Schema{Type: &openapi3.Types{"string"}}
+	}
+	applyFieldConstraints(sc.Decorators, s, sc.Primitive)
+	return s
 }
 
 // schemaFromTypeDecl builds td's object schema, substituting subst into its
@@ -273,29 +283,40 @@ func typeFragments(td *ast.TypeDecl, registry *genericRegistry) openapi3.SchemaR
 // inlineFragments returns the fragments of [inlineDecorators] for a body listing
 // td's fields in place, each member under its keys entry, present per present.
 func inlineFragments(td *ast.TypeDecl, keys map[string]string, present presence, registry *genericRegistry) openapi3.SchemaRefs {
-	return crossFieldSchemaFragments(inlineDecorators(td, registry), keys, present)
+	return crossFieldSchemaFragments(inlineDecorators(td, registry.resolver), keys, present)
 }
 
 // inlineDecorators returns the decorators of td's mixins, recursively and each
-// type once, then td's own: the groups a value listing td's fields runs.
-func inlineDecorators(td *ast.TypeDecl, registry *genericRegistry) []*ast.Decorator {
+// type once, then td's own: the groups a value listing td's fields runs. r is
+// the resolver of td's package.
+func inlineDecorators(td *ast.TypeDecl, r *semantic.Resolver) []*ast.Decorator {
 	var decs []*ast.Decorator
 	seen := map[*ast.TypeDecl]bool{}
-	var walk func(*ast.TypeDecl)
-	walk = func(td *ast.TypeDecl) {
+	var walk func(*ast.TypeDecl, *semantic.Resolver)
+	walk = func(td *ast.TypeDecl, r *semantic.Resolver) {
 		if td == nil || seen[td] {
 			return
 		}
 		seen[td] = true
 		for _, m := range td.Body {
-			if mx, ok := m.(*ast.Mixin); ok && mx.Ref != nil && mx.Ref.Name != nil {
-				walk(registry.resolver.LookupType(mx.Ref.Name.String()))
+			if mx, ok := m.(*ast.Mixin); ok {
+				walk(declaredType(mx.Ref, r))
 			}
 		}
 		decs = append(decs, td.Decorators...)
 	}
-	walk(td)
+	walk(td, r)
 	return decs
+}
+
+// declaredType returns the type ref names through r, nil when it names none,
+// and the resolver of the package declaring it.
+func declaredType(ref *ast.NamedTypeRef, r *semantic.Resolver) (*ast.TypeDecl, *semantic.Resolver) {
+	td, pkg := semantic.LookupMethodType(ref, r)
+	if pkg != "" {
+		r = semantic.NewResolver(r.Project(), pkg)
+	}
+	return td, r
 }
 
 // presence returns the schema matching a body in which every named member is

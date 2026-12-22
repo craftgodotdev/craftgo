@@ -157,13 +157,19 @@ func setExample(s *openapi3.Schema, v any) {
 // holds f's description, deprecation and example: see [docOf].
 func paramSchema(f *ast.Field, registry *genericRegistry) *openapi3.SchemaRef {
 	ref := schemaForTypeRef(nonNullType(f), registry)
+	applyFieldMetadata(bareField(f), ref, registry.resolver, false)
+	return ref
+}
+
+// bareField returns f without its description, deprecation and example, for a
+// caller that states them itself.
+func bareField(f *ast.Field) *ast.Field {
 	bare := *f
 	bare.Doc = nil
 	bare.Decorators = slices.DeleteFunc(slices.Clone(f.Decorators), func(d *ast.Decorator) bool {
 		return d != nil && (d.Name == "doc" || d.Name == "deprecated" || d.Name == "example")
 	})
-	applyFieldMetadata(&bare, ref, registry.resolver, false)
-	return ref
+	return &bare
 }
 
 // paramDoc is what documents a parameter or a header beside its schema.
@@ -234,14 +240,18 @@ func isNullTypeSchema(s *openapi3.Schema) bool {
 	return s != nil && s.Type != nil && s.Type.Is("null")
 }
 
-// applyNullable adds "null" to s's type list: OpenAPI 3.1 has no `nullable`.
-// A ref has no type list and takes the [nullableRef] wrapper.
+// applyNullable adds "null" to s's type list, and to its values when it lists
+// them: OpenAPI 3.1 has no `nullable`. A ref has no type list and takes the
+// [nullableRef] wrapper.
 func applyNullable(s *openapi3.Schema) {
 	if s == nil || s.Type == nil {
 		return
 	}
 	if !s.Type.Includes("null") {
 		*s.Type = append(*s.Type, "null")
+		if len(s.Enum) > 0 {
+			s.Enum = append(s.Enum, nil)
+		}
 	}
 }
 

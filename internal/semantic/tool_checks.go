@@ -206,7 +206,7 @@ func (p *Project) valueSites(view string, t *ast.TypeRef) []decoratorSite {
 // that has no @doc and whose type has none.
 func (c *projectChecks) checkToolArguments() {
 	warned := map[lexer.Position]bool{}
-	for pkgName, si := range c.proj.mcpBlocks() {
+	for pkgName, si := range c.proj.MCPBlocks() {
 		for _, m := range si.listedTools() {
 			c.proj.visitArguments(pkgName, m, func(f *ast.Field, path string) {
 				sites := c.proj.valueSites(pkgName, f.Type)
@@ -227,12 +227,12 @@ func (c *projectChecks) checkToolArguments() {
 // [Project.blockNames] names no tool.
 func (c *projectChecks) checkToolTexts() {
 	var tools []string
-	for _, si := range c.proj.mcpBlocks() {
+	for _, si := range c.proj.MCPBlocks() {
 		for _, m := range si.Methods {
 			tools = append(tools, idents.ToolName(m.Name))
 		}
 	}
-	for pkgName, si := range c.proj.mcpBlocks() {
+	for pkgName, si := range c.proj.MCPBlocks() {
 		known, listed := c.proj.blockNames(pkgName, si), map[string]bool{}
 		for _, m := range si.listedTools() {
 			known[idents.ToolName(m.Name)], listed[m.Name] = true, true

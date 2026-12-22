@@ -29,17 +29,25 @@ func schemaForTypeRef(t *ast.TypeRef, registry *genericRegistry) *openapi3.Schem
 			AdditionalProperties: openapi3.AdditionalProperties{Schema: schemaForTypeRef(t.Map.Value, registry)},
 		}
 		if pn := propertyNamesForMapKey(t.Map.Key, registry.resolver); pn != nil {
+			if registry.inPlace != nil {
+				// No component describes what the key type's values mean.
+				pn.Description = registry.inPlace(t.Map.Key.Named).Description
+			}
 			s.PropertyNames = &openapi3.SchemaRef{Value: pn}
 		}
 		return &openapi3.SchemaRef{Value: s}
 	}
 	if t.Named != nil {
-		if prim := primitiveSchema(t.Named.Name.String()); prim != nil {
-			// An optional primitive value (`map<K, int?>`) may be null.
+		s := primitiveSchema(t.Named.Name.String())
+		if s == nil && registry.inPlace != nil {
+			s = registry.inPlace(t.Named)
+		}
+		if s != nil {
+			// An optional value written in place (`map<K, int?>`) may be null.
 			if t.Optional {
-				applyNullable(prim)
+				applyNullable(s)
 			}
-			return &openapi3.SchemaRef{Value: prim}
+			return &openapi3.SchemaRef{Value: s}
 		}
 		name := registry.refName(t.Named)
 		if t.Optional {

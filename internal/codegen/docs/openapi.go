@@ -1,6 +1,7 @@
-// Package docs emits the OpenAPI 3.1 document of a design's HTTP surface. It
-// merges the project's packages into one component namespace and works from
-// the analysed project and the manifest alone.
+// Package docs emits the OpenAPI 3.1 document of a design's HTTP surface and
+// the argument schemas of its tools ([ToolSchemas]). The document merges the
+// project's packages into one component namespace; both come from the analysed
+// project and the manifest alone.
 package docs
 
 import (
