@@ -132,9 +132,9 @@ func pathParamsBefore(view snapshotView, i int) map[string]bool {
 	return used
 }
 
-// serviceNameCompletions offers the primary services of the buffer's package,
-// the names an `extend service` can target.
-func (r *request) serviceNameCompletions() []protocol.CompletionItem {
+// blockNameCompletions offers the primary blocks of kinds in the buffer's
+// package, the names an `extend` of theirs can target.
+func (r *request) blockNameCompletions(kinds semantic.DeclKind) []protocol.CompletionItem {
 	v := r.project()
 	current := v.currentPackage()
 	pkg := v.proj.Packages[current]
@@ -142,7 +142,7 @@ func (r *request) serviceNameCompletions() []protocol.CompletionItem {
 		return nil
 	}
 	var out []protocol.CompletionItem
-	for _, d := range pkg.Decls(semantic.ServiceDecls) {
+	for _, d := range pkg.Decls(kinds) {
 		out = append(out, declItem(d, current, current))
 	}
 	return out

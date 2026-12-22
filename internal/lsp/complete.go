@@ -24,8 +24,8 @@ func (s *server) onCompletion(_ context.Context, params protocol.CompletionParam
 func (r *request) namedSlotCompletions(c cursor) ([]protocol.CompletionItem, bool) {
 	view := r.view()
 	prev, mid := view.token(c.prev), view.token(c.at)
-	if isExtendServiceContext(view, c) {
-		return r.serviceNameCompletions(), true
+	if kinds := extendTarget(view, c); kinds != 0 {
+		return r.blockNameCompletions(kinds), true
 	}
 	// `@name(|)`: the argument candidates of that decorator. A decorator's
 	// arguments hold no decorator, so a `@` there offers nothing.
@@ -52,6 +52,10 @@ func (r *request) namedSlotCompletions(c cursor) ([]protocol.CompletionItem, boo
 	// `package |`
 	if prev != nil && prev.Kind == lexer.KwPackage && (mid == nil || mid.Kind == lexer.Ident) {
 		return r.packageNameCompletions(), true
+	}
+	// `extend |`; in a body extend is a name.
+	if view.kind(c.prev) == lexer.KwExtend && blockAt(view, c) == blockFile {
+		return keywordCompletions("service", "mcp"), true
 	}
 	// `/{|}`: claimed here so the parameter's brace is not read as an opened block.
 	if i, ok := pathParamContext(view, c); ok {
@@ -127,6 +131,9 @@ const (
 	blockEnum
 	// blockService is a `service` or `extend service` body.
 	blockService
+	// blockMCP is an `mcp` or `extend mcp` body.
+	blockMCP
+	// blockMethod is the body of a method or a tool.
 	blockMethod
 	blockEvent
 )
@@ -152,7 +159,7 @@ var declSites = map[lexer.Kind]declSite{
 	lexer.KwMiddleware: {names: semantic.MiddlewareDecls, self: semantic.LvlMiddleware},
 	lexer.KwService:    {names: semantic.ServiceDecls, self: semantic.LvlService, member: semantic.LvlMethod, block: blockService},
 	lexer.KwExtend:     {names: semantic.ServiceDecls, self: semantic.LvlService, member: semantic.LvlMethod, block: blockService},
-	lexer.KwMCP:        {names: semantic.MCPDecls, self: semantic.LvlMCP, member: semantic.LvlTool},
+	lexer.KwMCP:        {names: semantic.MCPDecls, self: semantic.LvlMCP, member: semantic.LvlTool, block: blockMCP},
 	lexer.KwEvent:      {names: semantic.EventDecls, self: semantic.LvlEvent, block: blockEvent},
 }
 
@@ -163,14 +170,15 @@ func isDeclKeyword(k lexer.Kind) bool {
 }
 
 // blockAt classifies the cursor's block by the enclosing declaration keyword
-// and the brace depth; depth 2 inside a service is a method body.
+// and the brace depth; depth 2 inside a service or an mcp block is the body of
+// a method or a tool.
 func blockAt(view snapshotView, c cursor) completionBlock {
 	kw, depth := enclosingDecl(view, c.lead())
 	block := declSites[view.kind(kw)].block
 	switch {
 	case depth == 0:
 		return blockFile
-	case depth > 1 && block == blockService:
+	case depth > 1 && (block == blockService || block == blockMCP):
 		return blockMethod
 	}
 	return block
@@ -178,8 +186,9 @@ func blockAt(view snapshotView, c cursor) completionBlock {
 
 // The keywords each block accepts as the first word of a member.
 var (
-	fileKeywords    = []string{"package", "type", "enum", "error", "scalar", "service", "extend", "middleware", "event"}
+	fileKeywords    = []string{"package", "type", "enum", "error", "scalar", "service", "mcp", "extend", "middleware", "event"}
 	serviceKeywords = []string{"get", "post", "put", "patch", "delete", "head", "options"}
+	mcpKeywords     = []string{"tool"}
 	methodKeywords  = []string{"request", "response"}
 	eventKeywords   = []string{"payload"}
 )
@@ -194,6 +203,8 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 		return nil
 	case blockService:
 		return keywordCompletions(serviceKeywords...)
+	case blockMCP:
+		return keywordCompletions(mcpKeywords...)
 	case blockMethod:
 		return keywordCompletions(methodKeywords...)
 	case blockEvent:
@@ -203,10 +214,10 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 }
 
 // blockOffersKeysWhenOpened reports whether a just-opened b lists its keys:
-// only service, method and event bodies open on a short closed set.
+// only service, mcp, method, tool and event bodies open on a short closed set.
 func blockOffersKeysWhenOpened(b completionBlock) bool {
 	switch b {
-	case blockService, blockMethod, blockEvent:
+	case blockService, blockMCP, blockMethod, blockEvent:
 		return true
 	}
 	return false
@@ -316,30 +327,32 @@ func guessLevel(view snapshotView, c cursor) semantic.Level {
 	case site.trailing && view.tokens[kw].Pos.Line == c.line:
 		return site.self
 	}
-	if next, ok := declSites[nextTopLevelKeyword(view, c)]; ok {
-		return next.self
+	if below, _ := siteBelow(view, c); below.self != 0 {
+		return below.self
 	}
 	return semantic.LvlFile
 }
 
-// nextTopLevelKeyword returns the first `package` or declaration keyword after
-// the cursor at brace depth 0, or [lexer.EOF] when none follows or the cursor
-// is inside a body.
-func nextTopLevelKeyword(view snapshotView, c cursor) lexer.Kind {
+// siteBelow returns the site of the first declaration after the cursor at brace
+// depth 0, and whether it is an `extend`; the site is zero when `package` comes
+// first, when none follows and when the cursor is inside a body.
+func siteBelow(view snapshotView, c cursor) (site declSite, extend bool) {
 	depth := 0
 	for i := range view.outsideParens(c.off) {
-		t := view.tokens[i]
+		k := view.kind(i)
 		switch {
-		case t.Kind == lexer.LBrace:
+		case k == lexer.LBrace:
 			depth++
-		case t.Kind == lexer.RBrace:
+		case k == lexer.RBrace:
 			if depth == 0 {
-				return lexer.EOF
+				return declSite{}, false
 			}
 			depth--
-		case depth == 0 && (t.Kind == lexer.KwPackage || isDeclKeyword(t.Kind)):
-			return t.Kind
+		case depth == 0 && k == lexer.KwExtend && view.kind(i+1) == lexer.KwMCP:
+			return declSites[lexer.KwMCP], true
+		case depth == 0 && (k == lexer.KwPackage || isDeclKeyword(k)):
+			return declSites[k], k == lexer.KwExtend
 		}
 	}
-	return lexer.EOF
+	return declSite{}, false
 }
