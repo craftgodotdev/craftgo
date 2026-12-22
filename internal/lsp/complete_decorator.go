@@ -224,7 +224,7 @@ func (r *request) decoratorCompletions(c cursor, prefix string) []protocol.Compl
 		spec, _ := semantic.DecoratorSpec(name)
 		allowed := spec.Levels&level != 0
 		if extendSite {
-			allowed = semantic.ExtendAllows(name)
+			allowed = semantic.ExtendAllows(name, semantic.LvlMethod)
 		}
 		if !allowed {
 			continue

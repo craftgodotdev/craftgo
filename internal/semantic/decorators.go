@@ -39,7 +39,20 @@ const (
 	// LvlErrorField is a field inside an `error` body; it refuses the
 	// request-only decorators LvlField accepts.
 	LvlErrorField
+	// LvlMCP is a primary `mcp Name { ... }` declaration.
+	LvlMCP
+	// LvlTool is a tool inside an mcp block.
+	LvlTool
 )
+
+// blockLevels returns the level of a service's or mcp block's own decorators,
+// and that of its members'.
+func blockLevels(sd *ast.ServiceDecl) (block, member Level) {
+	if sd.MCP {
+		return LvlMCP, LvlTool
+	}
+	return LvlService, LvlMethod
+}
 
 // levelNames labels each single-bit level, in the order [Level.String]
 // lists them.
@@ -59,6 +72,8 @@ var levelNames = []struct {
 	{LvlMiddleware, "middleware"},
 	{LvlEvent, "event"},
 	{LvlErrorField, "error field"},
+	{LvlMCP, "mcp"},
+	{LvlTool, "tool"},
 }
 
 // Name returns the label of a single-bit level, or "unknown" for zero or a
@@ -314,15 +329,15 @@ var registry = map[string]Spec{
 	// ---- Universal documentation / lifecycle ----
 	"doc": {
 		Name:     "doc",
-		Levels:   LvlFile | LvlType | LvlField | LvlService | LvlMethod | LvlEnum | LvlEnumValue | LvlError | LvlScalar | LvlMiddleware | LvlEvent | LvlErrorField,
-		Doc:      "Free-form documentation: the OpenAPI description and the generated Go doc comment, in place of the // comment block.",
+		Levels:   LvlFile | LvlType | LvlField | LvlService | LvlMethod | LvlEnum | LvlEnumValue | LvlError | LvlScalar | LvlMiddleware | LvlEvent | LvlErrorField | LvlMCP | LvlTool,
+		Doc:      "Free-form documentation: the OpenAPI description and the generated Go doc comment, in place of the // comment block. An AI client reads it too, and never the comment: an mcp block's as the server's instructions, a tool's and its arguments' as their descriptions.",
 		Args:     ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}},
 		Metadata: true,
 	},
 	"deprecated": {
 		Name:     "deprecated",
-		Levels:   LvlFile | LvlType | LvlField | LvlService | LvlMethod | LvlEnumValue | LvlMiddleware | LvlEvent | LvlErrorField,
-		Doc:      "Marks the construct as deprecated; OpenAPI emits the deprecated flag.",
+		Levels:   LvlFile | LvlType | LvlField | LvlService | LvlMethod | LvlEnumValue | LvlMiddleware | LvlEvent | LvlErrorField | LvlTool,
+		Doc:      "Marks the construct as deprecated; OpenAPI emits the deprecated flag, and a tool's description says so.",
 		Args:     ArgsRule{Min: 0, Max: 1, Kinds: []ArgKind{ArgString}},
 		Metadata: true,
 	},
@@ -514,8 +529,8 @@ var registry = map[string]Spec{
 
 	// ---- Service ----
 	"prefix": {
-		Name: "prefix", Levels: LvlService,
-		Doc:  "Path prefix prepended to every method route.",
+		Name: "prefix", Levels: LvlService | LvlMCP,
+		Doc:  "Path prefix prepended to every method route. On an mcp block, the route its tools are called at, in place of the block's kebab-cased name.",
 		Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}},
 	},
 	// ---- Events ----
@@ -526,14 +541,14 @@ var registry = map[string]Spec{
 		Args:   ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}},
 	},
 	"group": {
-		Name: "group", Levels: LvlService,
-		Doc:  "Writes the generated handlers, service stubs and routes of the block's methods under <group>/ in place of the service's own directory, and adds its value as an OpenAPI tag on every method; does not affect the route or OpenAPI path. Accepts a nested path like \"admin/ops\".",
+		Name: "group", Levels: LvlService | LvlMCP,
+		Doc:  "Writes the generated handlers, service stubs and routes of the block's methods or tools under <group>/ in place of the block's own directory, and adds its value as an OpenAPI tag on every method; does not affect the route or OpenAPI path. Accepts a nested path like \"admin/ops\".",
 		Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}},
 	},
 	"middlewares": {
 		Name:       "middlewares",
-		Levels:     LvlService | LvlMethod,
-		Doc:        "Apply named middlewares; method-level appends to service-level chain. Args: variadic idents or a single array literal.",
+		Levels:     LvlService | LvlMethod | LvlMCP | LvlTool,
+		Doc:        "Apply named middlewares; method-level appends to service-level chain. An mcp block's run on its route, before the tool is known; a tool's or an extend mcp block's run around the tool. Args: variadic idents or a single array literal.",
 		Args:       ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true},
 		Repeatable: true,
 	},
@@ -553,8 +568,8 @@ var registry = map[string]Spec{
 	},
 	"hidden": {
 		Name:   "hidden",
-		Levels: LvlService | LvlMethod,
-		Doc:    "Leave the method out of the OpenAPI document, with every schema and security scheme only hidden methods use; the route is still generated and served. On a service or an extend service block, every method of it is hidden.",
+		Levels: LvlService | LvlMethod | LvlTool,
+		Doc:    "Leave the method out of the OpenAPI document, with every schema and security scheme only hidden methods use; the route is still generated and served. On a service or an extend block, every method or tool of it is hidden. A hidden tool is left out of the list an AI client gets and still answers a call.",
 	},
 	"ignoreMiddleware": {
 		Name:   "ignoreMiddleware",
@@ -575,10 +590,10 @@ var registry = map[string]Spec{
 		Args:   ArgsRule{Min: 0, Max: 0},
 	},
 
-	// ---- Method-only ----
-	"summary":     {Name: "summary", Levels: LvlMethod, Doc: "One-line OpenAPI operation summary.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}}},
+	// ---- Method and tool ----
+	"summary":     {Name: "summary", Levels: LvlMethod | LvlTool, Doc: "One-line OpenAPI operation summary, or the title of a tool, in place of its name in words.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}}},
 	"operationId": {Name: "operationId", Levels: LvlMethod, Doc: "Override OpenAPI operationId.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}}},
-	"errors":      {Name: "errors", Levels: LvlMethod, Doc: "Declared error responses for OpenAPI. Args: variadic error idents or a single array literal.", Args: ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true}, Repeatable: true},
+	"errors":      {Name: "errors", Levels: LvlMethod | LvlTool, Doc: "Declared error responses for OpenAPI. On a tool, the errors whose @doc a failed call gives the AI. Args: variadic error idents or a single array literal.", Args: ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true}, Repeatable: true},
 	"status":      {Name: "status", Levels: LvlMethod, Doc: "Override default success status code.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgInt}}},
 
 	// ---- Method behavior ----
@@ -586,8 +601,14 @@ var registry = map[string]Spec{
 	"rawRequest":  {Name: "rawRequest", Levels: LvlMethod, Doc: "Hand the request side to logic: the entry point receives the raw *http.Request and the framework skips request bind + validate. A request block is a docs-only contract (OpenAPI + generated type). The response stays framework-encoded unless @rawResponse is also set."},
 	"rawResponse": {Name: "rawResponse", Levels: LvlMethod, Doc: "Hand the response side to logic: the entry point receives the http.ResponseWriter and writes status, headers and body itself; the framework skips the response encode. A response block is a docs-only contract (OpenAPI + generated type). The request stays bound + validated unless @rawRequest is also set."},
 
+	// ---- Tool hints ----
+	"readOnly":    {Name: "readOnly", Levels: LvlTool, Doc: "Tells AI clients the tool changes nothing. They take a tool without hints for one that may change and destroy things."},
+	"additive":    {Name: "additive", Levels: LvlTool, Doc: "Tells AI clients the tool only adds: it overwrites and deletes nothing."},
+	"idempotent":  {Name: "idempotent", Levels: LvlTool, Doc: "Tells AI clients that repeating a call with the same arguments changes nothing more, so they may send it again."},
+	"closedWorld": {Name: "closedWorld", Levels: LvlMCP | LvlTool, Doc: "Tells AI clients the tool reaches nothing outside the application. They take a tool without it for one that does. On an mcp or extend mcp block, every tool of it."},
+
 	// ---- Method limits ----
-	"timeout":     {Name: "timeout", Levels: LvlMethod, Doc: "Cap the handler's execution time: the request context is cancelled when the deadline elapses (no status is written automatically). Overrides the global handlerTimeout for this route.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgDuration}}},
+	"timeout":     {Name: "timeout", Levels: LvlMethod | LvlTool, Doc: "Cap the handler's execution time: the request context is cancelled when the deadline elapses (no status is written automatically). Overrides the global handlerTimeout for this route or tool.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgDuration}}},
 	"maxBodySize": {Name: "maxBodySize", Levels: LvlMethod, Doc: "Cap the request body size in bytes: a declared Content-Length over the cap and a read past it both answer 413. Multipart parsers also lift their in-memory budget to this value.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgSize}}},
 }
 

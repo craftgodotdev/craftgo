@@ -121,12 +121,9 @@ func (a *analyzer) warnServiceNameCase(d *ast.ServiceDecl) {
 	if d.Name == "" || token.IsExported(d.Name) {
 		return
 	}
-	members := "methods"
-	if d.MCP {
-		members = "tools"
-	}
+	_, member := blockLevels(d)
 	a.diag(d.Pos, d.Pos, lexer.SeverityWarning, CodeDeclNameCase,
-		"%s name %q should start with an uppercase letter, as the names of its %s must", d.Keyword(), d.Name, members)
+		"%s name %q should start with an uppercase letter, as the names of its %ss must", d.Keyword(), d.Name, member.Name())
 }
 
 // exportedSpelling returns name without its leading underscores and with an

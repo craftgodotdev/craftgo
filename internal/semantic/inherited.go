@@ -12,26 +12,31 @@ var chainIgnores = map[string]string{
 	"tags":        "ignoreTags",
 }
 
-// ExtendAllows reports whether decorator name may sit on an `extend service`
-// block: @group, or a decorator every method of the block inherits, which
-// excludes one naming a single operation.
-func ExtendAllows(name string) bool {
+// ExtendAllows reports whether decorator name may sit on an `extend` block
+// whose members are at level member: @group, or a decorator every member of
+// the block inherits, which excludes one naming a single operation.
+func ExtendAllows(name string, member Level) bool {
 	spec, ok := DecoratorSpec(name)
-	return ok && !namesOneOperation(name) && (name == "group" || spec.Levels&LvlMethod != 0)
+	return ok && !namesOneOperation(name, member) && (name == "group" || spec.Levels&member != 0)
 }
 
-// namesOneOperation reports whether method decorator name identifies one
-// operation, so no two methods may share it: `@operationId`.
-func namesOneOperation(name string) bool {
+// namesOneOperation reports whether decorator name tells a member at level
+// member from the others, so no two may share it: a method's `@operationId`,
+// the `@doc` and `@summary` an AI picks a tool by.
+func namesOneOperation(name string, member Level) bool {
+	if member == LvlTool {
+		return name == "doc" || name == "summary"
+	}
 	return name == "operationId"
 }
 
-// inheritedFrom returns the decorators each method of extend block e
+// inheritedFrom returns the decorators each member of extend block e
 // inherits: every one [ExtendAllows] but @group.
 func inheritedFrom(e *ast.ServiceDecl) []*ast.Decorator {
+	_, member := blockLevels(e)
 	var out []*ast.Decorator
 	for _, d := range e.Decorators {
-		if d.Name != "group" && ExtendAllows(d.Name) {
+		if d.Name != "group" && ExtendAllows(d.Name, member) {
 			out = append(out, d)
 		}
 	}
@@ -47,10 +52,18 @@ func (svc *ServiceInfo) Decorators(m *ast.Method) []*ast.Decorator {
 }
 
 // Hidden reports whether @hidden leaves m, a method of svc, out of the
-// OpenAPI document: m, its extend block or the primary service carries it.
-func (svc *ServiceInfo) Hidden(m *ast.Method) bool {
-	return ast.HasDecorator(svc.Decorators(m), "hidden") ||
-		svc.Primary != nil && ast.HasDecorator(svc.Primary.Decorators, "hidden")
+// OpenAPI document, or a tool out of the list of its mcp block.
+func (svc *ServiceInfo) Hidden(m *ast.Method) bool { return svc.covers("hidden", m) }
+
+// ClosedWorld reports whether @closedWorld says m, a tool of svc, reaches
+// nothing outside the application.
+func (svc *ServiceInfo) ClosedWorld(m *ast.Method) bool { return svc.covers("closedWorld", m) }
+
+// covers reports whether m, a method of svc, its extend block or the primary
+// service carries decorator name.
+func (svc *ServiceInfo) covers(name string, m *ast.Method) bool {
+	return ast.HasDecorator(svc.Decorators(m), name) ||
+		svc.Primary != nil && ast.HasDecorator(svc.Primary.Decorators, name)
 }
 
 // blockMethodDecorators is [ServiceInfo.Decorators] for m, a method of block

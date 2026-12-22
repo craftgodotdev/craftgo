@@ -96,7 +96,9 @@ const (
 	CodeServiceDuplicate = "service/duplicate"
 	// CodeServiceExtendOrphan fires when an `extend` has no primary declaration of its kind in its package.
 	CodeServiceExtendOrphan = "service/extend-orphan"
-	// CodeExtendDecoratorNotMethod fires when an `extend service` carries a non-method decorator (`@prefix`) or `@operationId`.
+	// CodeExtendDecoratorNotMethod fires when an `extend` block carries a decorator its members do not
+	// take (`@prefix`), or one that tells a member from the others: `@operationId`, or `@doc` and
+	// `@summary` over tools.
 	CodeExtendDecoratorNotMethod = "service/extend-decorator-not-method"
 	// CodeServiceDuplicateMethod fires when one service declares two methods, or one mcp block two
 	// tools, of the same name.

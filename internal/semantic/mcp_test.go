@@ -1,7 +1,9 @@
 package semantic
 
 import (
+	"cmp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
@@ -244,6 +246,101 @@ func TestMCPPrefixVariableBindsNoArgument(t *testing.T) {
 	for _, rf := range fields {
 		if rf.Binding != wire.BindBody || !rf.OnWireBody || rf.AutoBound {
 			t.Errorf("argument %s = %+v, want it in the arguments", rf.Field.Name, rf)
+		}
+	}
+}
+
+// Every registered decorator is accepted on an mcp block, a tool and an
+// `extend mcp` block exactly where it says something there, and refused once,
+// with where it belongs, anywhere else.
+func TestMCPDecoratorPlacement(t *testing.T) {
+	onTools := []string{"middlewares", "closedWorld", "deprecated", "hidden", "errors", "timeout", "readOnly", "additive", "idempotent"}
+	for _, site := range []struct {
+		design, label string
+		takes         []string
+		texts         map[string]string // of the refusals that do more than list the valid sites
+	}{
+		{"@D\nmcp A { @doc(\"x\") tool One {} }", "mcp A", []string{"doc", "middlewares", "closedWorld", "prefix", "group"}, nil},
+		{"mcp A {\n@D\ntool One {} }", "tool A.One", append(onTools, "doc", "summary"), nil},
+		{"mcp A {}\n@D\nextend mcp A { @doc(\"x\") tool One {} }", "extend mcp A", append(onTools, "group"), map[string]string{
+			"doc":     `@doc on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
+			"summary": `@summary on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
+			"prefix":  `decorator @prefix on extend mcp "A" is not valid on a tool; move it to the primary mcp`,
+		}},
+	} {
+		for _, name := range Names() {
+			_, diags := Analyze(parseFiles(t, strings.Replace(site.design, "@D", "@"+name, 1)))
+			var got []string
+			for _, d := range diags {
+				if d.Code == CodeDecoratorPlacement || d.Code == CodeExtendDecoratorNotMethod {
+					got = append(got, d.Msg)
+				}
+			}
+			var want []string
+			if !slices.Contains(site.takes, name) {
+				spec, _ := DecoratorSpec(name)
+				want = []string{cmp.Or(site.texts[name], "@"+name+" is not allowed on "+site.label+"; valid sites: "+spec.Levels.String())}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("@%s on %s: got %q, want %q", name, site.label, got, want)
+			}
+		}
+	}
+}
+
+// The refusal of a @group with a `..` segment names the kind of block whose own
+// directory the group replaces.
+func TestGroupValueNamesItsBlock(t *testing.T) {
+	for src, block := range map[string]string{
+		`@group("../x") service S { get List /l {} }`:                     "service",
+		`service S {} @group("../x") extend service S { get List /l {} }`: "service",
+		`@group("../x") mcp A { @doc("x") tool One {} }`:                  "mcp",
+		`mcp A {} @group("../x") extend mcp A { @doc("x") tool One {} }`:  "mcp",
+		`@group("../x") type R { id string }`:                             "service",
+	} {
+		want := `@group segment ".." is not allowed - @group names the directory the block's generated files go to, in place of the ` + block +
+			`'s own, and must be a plain relative path like "admin" or "admin/ops"`
+		if d := expectError(t, src, CodeDecoratorArgValue); d.Msg != want {
+			t.Errorf("%s: message = %q, want %q", src, d.Msg, want)
+		}
+	}
+}
+
+// A tool's decorators are its own and its extend block's, and one written on
+// both is a duplicate; what the primary block says of all its tools a tool may
+// repeat.
+func TestToolRepeatsBlockDecorator(t *testing.T) {
+	mustClean(t, `@closedWorld mcp A { @doc("x") @closedWorld tool One {} }`)
+	for _, dec := range []string{"@closedWorld", "@readOnly", "@timeout(5s)"} {
+		d := expectError(t, "mcp A {}\n"+dec+"\nextend mcp A {\n"+dec+`
+@doc("x") tool One {} }`, CodeDecoratorDuplicate)
+		if d.Pos.Line != 4 || len(d.Related) != 1 || d.Related[0].Pos.Line != 2 {
+			t.Errorf("%s: got %+v, want the tool's own related to the block's", dec, d)
+		}
+	}
+}
+
+// A tool is hidden, and its world closed, by its own decorator or its extend
+// block's; the primary block's closes the world of every tool.
+func TestToolHiddenAndClosedWorld(t *testing.T) {
+	pkg := mustClean(t, `mcp A {
+	@doc("x") tool One {}
+	@hidden @closedWorld @doc("x") tool Two {}
+}
+@hidden @closedWorld
+extend mcp A { @doc("x") tool Three {} }
+@closedWorld
+mcp B { @doc("x") tool Four {} }
+extend mcp B { @hidden @doc("x") tool Five {} }`)
+	want := map[string]struct{ hidden, closed bool }{
+		"One": {false, false}, "Two": {true, true}, "Three": {true, true}, "Four": {false, true}, "Five": {true, true},
+	}
+	for _, block := range []string{"A", "B"} {
+		svc := pkg.Services[block]
+		for _, m := range svc.Methods {
+			if hidden, closed := svc.Hidden(m), svc.ClosedWorld(m); hidden != want[m.Name].hidden || closed != want[m.Name].closed {
+				t.Errorf("%s: Hidden = %v, ClosedWorld = %v, want %+v", m.Name, hidden, closed, want[m.Name])
+			}
 		}
 	}
 }

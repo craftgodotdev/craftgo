@@ -21,7 +21,7 @@ func (a *analyzer) checkDecoratorArgs(s decoratorSite) {
 			continue
 		}
 		if a.checkDecoratorShape(d, spec) {
-			a.checkDecoratorValue(d)
+			a.checkDecoratorValue(d, s.decl)
 		}
 	}
 }
@@ -39,14 +39,14 @@ func (a *analyzer) checkDecoratorShape(d *ast.Decorator, spec Spec) bool {
 	return a.checkPositionalArgs(d, spec) && exampleOK
 }
 
-// checkDecoratorValue checks the argument values of d, a decorator whose
+// checkDecoratorValue checks the argument values of d, a decorator in decl whose
 // arguments fit its [Spec].
-func (a *analyzer) checkDecoratorValue(d *ast.Decorator) {
+func (a *analyzer) checkDecoratorValue(d *ast.Decorator, decl ast.Decl) {
 	switch d.Name {
 	case "pattern":
 		a.checkPatternArg(d)
 	case "group":
-		a.checkGroupArg(d)
+		a.checkGroupArg(d, decl)
 	case "length", "range":
 		a.checkPairArgs(d)
 	case "multipleOf":
@@ -231,9 +231,10 @@ func isDigits(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
-// checkGroupArg requires a `@group` path to have at least one segment and
-// only segments of letters, digits, '-' and '_'; extra slashes are ignored.
-func (a *analyzer) checkGroupArg(d *ast.Decorator) {
+// checkGroupArg requires the path of d, a `@group` in decl, to have at least one
+// segment and only segments of letters, digits, '-' and '_'; extra slashes are
+// ignored.
+func (a *analyzer) checkGroupArg(d *ast.Decorator, decl ast.Decl) {
 	s, ok := d.Args[0].Value.(*ast.StringLit)
 	if !ok {
 		return
@@ -245,8 +246,12 @@ func (a *analyzer) checkGroupArg(d *ast.Decorator) {
 		}
 		hasSegment = true
 		if seg == "." || seg == ".." {
+			kind := "service"
+			if sd, ok := decl.(*ast.ServiceDecl); ok {
+				kind = sd.Keyword()
+			}
 			a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeDecoratorArgValue,
-				"@group segment %q is not allowed - @group names the directory the block's generated files go to, in place of the service's own, and must be a plain relative path like \"admin\" or \"admin/ops\"", seg)
+				"@group segment %q is not allowed - @group names the directory the block's generated files go to, in place of the %s's own, and must be a plain relative path like \"admin\" or \"admin/ops\"", seg, kind)
 			return
 		}
 		if !isPlainPathSegment(seg) {

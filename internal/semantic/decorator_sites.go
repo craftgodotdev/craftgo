@@ -20,22 +20,18 @@ type decoratorSite struct {
 	decl ast.Decl
 	// field is the field of a field site.
 	field *ast.Field
-	// inherited holds, at a method of an extend block, the block's
-	// decorators the method inherits.
+	// member is, at an extend block, the level of the block's members; 0 at
+	// any other site.
+	member Level
+	// inherited holds, at a member of an extend block, the block's
+	// decorators the member inherits.
 	inherited []*ast.Decorator
-}
-
-// extendBlock reports whether s is the decorator list of an `extend
-// service` block.
-func (s decoratorSite) extendBlock() bool {
-	sd, ok := s.decl.(*ast.ServiceDecl)
-	return ok && sd.Extend && s.level == LvlService
 }
 
 // allows reports whether decorator name may sit at s.
 func (s decoratorSite) allows(name string) bool {
-	if s.extendBlock() {
-		return ExtendAllows(name)
+	if s.member != 0 {
+		return ExtendAllows(name, s.member)
 	}
 	spec, ok := DecoratorSpec(name)
 	return ok && spec.Levels&s.level != 0
@@ -85,14 +81,16 @@ func appendDeclSites(out []decoratorSite, d ast.Decl) []decoratorSite {
 	case *ast.EventDecl:
 		out = append(out, site(LvlEvent, dd.Name, dd.Decorators))
 	case *ast.ServiceDecl:
-		block := site(LvlService, dd.Name, dd.Decorators)
+		level, member := blockLevels(dd)
+		block := site(level, dd.Name, dd.Decorators)
 		if dd.Extend {
 			block.label = "extend " + block.label
+			block.member = member
 		}
 		out = append(out, block)
 		inherited := blockInherited(dd)
 		for _, m := range dd.Methods() {
-			s := site(LvlMethod, dd.Name+"."+m.Name, m.Decorators)
+			s := site(member, dd.Name+"."+m.Name, m.Decorators)
 			s.inherited = inherited
 			out = append(out, s)
 		}
@@ -117,7 +115,8 @@ func (a *analyzer) checkDecoratorSites(files []*ast.File) {
 }
 
 // checkPlacement reports each decorator at s that is unknown, removed or not
-// allowed there.
+// allowed there. An `extend mcp` block sends to its primary only what an mcp
+// block takes, an `extend service` all but what only mcp blocks and tools take.
 func (a *analyzer) checkPlacement(s decoratorSite) {
 	for _, d := range s.decs {
 		spec, known := DecoratorSpec(d.Name)
@@ -131,12 +130,12 @@ func (a *analyzer) checkPlacement(s decoratorSite) {
 			a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeDecoratorUnknown,
 				"unknown decorator @%s on %s (not in the framework registry)", d.Name, s.label)
 		case s.allows(d.Name):
-		case s.extendBlock() && namesOneOperation(d.Name):
+		case s.member != 0 && namesOneOperation(d.Name, s.member):
 			a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeExtendDecoratorNotMethod,
-				"@%s on extend service %q would give every method of the block the same one; put it on each method", d.Name, s.decl.(*ast.ServiceDecl).Name)
-		case s.extendBlock():
+				"@%s on extend %s %q would give every %s of the block the same one; put it on each %[4]s", d.Name, s.level.Name(), s.decl.DeclName(), s.member.Name())
+		case s.member != 0 && (spec.Levels&s.level != 0 || s.level == LvlService && spec.Levels&^(LvlMCP|LvlTool) != 0):
 			a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeExtendDecoratorNotMethod,
-				"decorator @%s on extend service %q is not valid on a method; move it to the primary service", d.Name, s.decl.(*ast.ServiceDecl).Name)
+				"decorator @%s on extend %s %q is not valid on a %s; move it to the primary %[2]s", d.Name, s.level.Name(), s.decl.DeclName(), s.member.Name())
 		default:
 			a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeDecoratorPlacement,
 				"@%s is not allowed on %s; valid sites: %s", d.Name, s.label, spec.Levels)
