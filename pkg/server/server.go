@@ -160,6 +160,13 @@ func (s *Server) SetDefaultHandlerTimeout(d time.Duration) *Server {
 	return s
 }
 
+// DefaultHandlerTimeout returns the deadline [Server.SetDefaultHandlerTimeout] set, 0 for none.
+func (s *Server) DefaultHandlerTimeout() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.defaultHandlerTimeout
+}
+
 // SetDefaultWriteTimeout sets the http.Server WriteTimeout, a deadline on writing the whole
 // response; 0, the default, leaves streaming and long downloads uncut.
 func (s *Server) SetDefaultWriteTimeout(d time.Duration) *Server {

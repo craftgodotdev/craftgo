@@ -94,3 +94,12 @@ func TestNoDefaultHandlerTimeoutMeansNoDeadline(t *testing.T) {
 		t.Error("no default and no @timeout should impose no deadline")
 	}
 }
+
+// DefaultHandlerTimeout answers what the setter set, and none before that.
+func TestDefaultHandlerTimeout(t *testing.T) {
+	s := New(nil)
+	before := s.DefaultHandlerTimeout()
+	if after := s.SetDefaultHandlerTimeout(time.Second).DefaultHandlerTimeout(); before != 0 || after != time.Second {
+		t.Errorf("default handler timeout %s, then %s; want none, then 1s", before, after)
+	}
+}
