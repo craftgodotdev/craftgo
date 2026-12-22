@@ -27,11 +27,20 @@ func DeprecatedReason(ds []*ast.Decorator) string {
 
 // CrossFieldNames returns the fields an `@requiresOneOf` or
 // `@mutuallyExclusive` lists, each once, in order.
-func CrossFieldNames(d *ast.Decorator) []string {
+func CrossFieldNames(d *ast.Decorator) []string { return distinctNames(d) }
+
+// ErrorRefs returns the distinct error names of every `@errors` in ds, in
+// order.
+func ErrorRefs(ds []*ast.Decorator) []string { return distinctNames(decoratorsNamed(ds, "errors")...) }
+
+// distinctNames returns the names ds list, each once, in order.
+func distinctNames(ds ...*ast.Decorator) []string {
 	var out []string
-	for _, n := range ast.ArgNames(d) {
-		if !slices.Contains(out, n.Value) {
-			out = append(out, n.Value)
+	for _, d := range ds {
+		for _, n := range ast.ArgNames(d) {
+			if !slices.Contains(out, n.Value) {
+				out = append(out, n.Value)
+			}
 		}
 	}
 	return out

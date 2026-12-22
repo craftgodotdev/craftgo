@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
+	"github.com/craftgodotdev/craftgo/internal/idents"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
 
@@ -238,7 +239,7 @@ var declarationKeywords = []string{"package", "type", "enum", "error", "scalar",
 func unknownKeyword(word string) string {
 	best, bestDist := "", 3
 	for _, kw := range declarationKeywords {
-		if d := editDistance(strings.ToLower(word), kw); d < bestDist && 2*d <= len(kw) {
+		if d := idents.EditDistance(strings.ToLower(word), kw); d < bestDist && 2*d <= len(kw) {
 			best, bestDist = kw, d
 		}
 	}
@@ -246,25 +247,4 @@ func unknownKeyword(word string) string {
 		return fmt.Sprintf("unknown keyword `%s` - did you mean `%s`?", word, best)
 	}
 	return fmt.Sprintf("unknown keyword `%s` - a declaration starts with %s", word, strings.Join(declarationKeywords[1:], ", "))
-}
-
-// editDistance returns the Levenshtein distance between a and b.
-func editDistance(a, b string) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur := make([]int, len(b)+1)
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(b)]
 }

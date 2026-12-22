@@ -23,7 +23,7 @@ func (a *analyzer) checkDecoratorRefs(s decoratorSite) {
 		}
 		switch d.Name {
 		case "errors":
-			a.checkErrorsRef(d)
+			a.checkErrorsRef(d, s.level == LvlTool || s.member == LvlTool)
 		case "middlewares":
 			a.checkMiddlewareRef(d)
 		case "security":
@@ -129,14 +129,19 @@ func presenceUnclean(rf ResolvedField) bool {
 }
 
 // checkErrorsRef resolves every @errors name: a qualified `pkg.Name` in
-// pkg, a bare name in any package.
-func (a *analyzer) checkErrorsRef(d *ast.Decorator) {
+// pkg, a bare name in any package. On a tool, whose failed call gives an AI the
+// error's @doc, it warns of an error without one.
+func (a *analyzer) checkErrorsRef(d *ast.Decorator, onTool bool) {
 	for _, name := range ast.ArgNames(d) {
-		if a.errorDeclared(name.Value) {
-			continue
+		ed, declared := a.proj.Lookup(a.pkg.Name, name.Value, ErrorDecls).(*ast.ErrorDecl)
+		switch {
+		case !declared:
+			a.diag(name.Pos, name.Pos, lexer.SeverityError, CodeDecoratorRef,
+				"@errors: %q is not a declared error type in any package", name.Value)
+		case onTool && !documented(ed.Decorators):
+			a.diag(name.Pos, name.Pos, lexer.SeverityWarning, CodeToolErrorDocMissing,
+				"@errors: error %s has no @doc, so naming it here tells an AI nothing - add one that says what to do when a call fails with it", name.Value)
 		}
-		a.diag(name.Pos, name.Pos, lexer.SeverityError, CodeDecoratorRef,
-			"@errors: %q is not a declared error type in any package", name.Value)
 	}
 }
 

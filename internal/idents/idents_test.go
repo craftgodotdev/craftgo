@@ -225,6 +225,24 @@ func TestEnumConstNames(t *testing.T) {
 	}
 }
 
+func TestEditDistance(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"mcp", "mcp", 0},
+		{"mcp", "mcpp", 1},
+		{"mmcp", "mcp", 1},
+		{"mcp", "mcq", 1},
+		{"kitten", "sitting", 3},
+		{"", "mcp", 3},
+	} {
+		if d, back := EditDistance(c.a, c.b), EditDistance(c.b, c.a); d != c.want || back != c.want {
+			t.Errorf("EditDistance(%q, %q) = %d and %d back, want %d", c.a, c.b, d, back, c.want)
+		}
+	}
+}
+
 func TestEventContractName(t *testing.T) {
 	if got := EventContractName("OrderPlaced"); got != "OrderPlacedContract" {
 		t.Errorf("EventContractName = %q, want OrderPlacedContract", got)

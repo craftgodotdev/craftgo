@@ -216,6 +216,13 @@ const (
 	CodeToolNameClash = "tool/name-clash"
 	// CodeToolNameLength fires when the name an AI client knows a tool by is longer than it takes.
 	CodeToolNameLength = "tool/name-length"
+	// CodeToolArgumentDocMissing warns when neither an argument of a tool nor its type has a `@doc`.
+	CodeToolArgumentDocMissing = "tool/argument-doc-missing"
+	// CodeToolErrorDocMissing warns when a tool's `@errors` names an error without a `@doc`.
+	CodeToolErrorDocMissing = "tool/error-doc-missing"
+	// CodeToolUnknownName warns when a text an AI client reads names a tool the client does not know by
+	// that name.
+	CodeToolUnknownName = "tool/unknown-name"
 )
 
 // related returns a one-entry [lexer.Related] list.

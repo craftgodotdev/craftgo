@@ -286,3 +286,249 @@ func TestToolHintConflicts(t *testing.T) {
 	}
 	expectNoCode(t, "service S { @readOnly @additive get One /o {} }", CodeDecoratorConflict)
 }
+
+// warned returns the line and text of each warning of code among diags.
+func warned(diags []Diagnostic, code string) []string {
+	var out []string
+	for _, d := range diags {
+		if d.Code == code && d.Severity == lexer.SeverityWarning {
+			out = append(out, fmt.Sprintf("%d %s", d.Pos.Line, d.Msg))
+		}
+	}
+	return out
+}
+
+// An argument of a tool, a nested one too, that neither has a @doc nor is of a
+// type with one is warned of at its field, once however many tools take it. A
+// @sensitive field is no argument, and a @hidden tool tells an AI of none.
+func TestToolArgumentWithoutDocWarned(t *testing.T) {
+	const tool = "\nmcp A { @doc(\"x\") tool One { request R } }"
+	for name, c := range map[string]struct {
+		src  string
+		want []string
+	}{
+		"none":            {"type R {\nid string }" + tool, []string{"2 R.id of tool A.One"}},
+		"comment":         {"type R {\n// The number.\nid string }" + tool, []string{"3 R.id of tool A.One"}},
+		"blank":           {"type R {\n@doc(\" \") id string }" + tool, []string{"2 R.id of tool A.One"}},
+		"own":             {"type R { @doc(\"x\") id string }" + tool, nil},
+		"type":            {`@doc("x") type N { @doc("x") v int } type R { n N  o N?  l N[]  m map<string, N> }` + tool, nil},
+		"enum":            {`@doc("x") enum E { V } type R { e E }` + tool, nil},
+		"scalar":          {`@doc("x") scalar S string type R { s S }` + tool, nil},
+		"type without":    {"type N { @doc(\"x\") v int } scalar S string enum E { @doc(\"x\") V } type R {\nn N\ns S\ne E }" + tool, []string{"2 R.n of tool A.One", "3 R.s of tool A.One", "4 R.e of tool A.One"}},
+		"map key":         {"@doc(\"x\") scalar K string type R {\nm map<K, int> }" + tool, []string{"2 R.m of tool A.One"}},
+		"nested":          {"@doc(\"x\") type N {\nv int } type R { ns N[] }" + tool, []string{"2 R.ns.v of tool A.One"}},
+		"mixin":           {"type Base {\nid string } type R { Base }" + tool, []string{"2 R.id of tool A.One"}},
+		"two instances":   {"@doc(\"x\") type Box<T> {\nv T } type R { a Box<int>  b Box<string> }" + tool, []string{"2 R.a.v of tool A.One"}},
+		"generic of type": {`@doc("x") scalar S string type Box<T> { v T } mcp A { @doc("x") tool One { request Box<S> } }`, nil},
+		"sensitive":       {`type N { v int } type R { id string @sensitive  n N @sensitive }` + tool, nil},
+		"response":        {`type R { id string } mcp A { @doc("x") tool One { response R } }`, nil},
+		"method":          {`type R { id string } service S { post One /one { request R } }`, nil},
+		"hidden":          {`type R { id string } mcp A { @doc("x") @hidden tool One { request R } }`, nil},
+		"hidden extend":   {`type R { id string } mcp A {} @hidden extend mcp A { @doc("x") tool One { request R } }`, nil},
+		"three tools": {"type R {\nid string } mcp A { @doc(\"x\") @hidden tool Zero { request R } @doc(\"x\") tool One { request R } @doc(\"x\") tool Two { request R } }" +
+			" mcp B { @doc(\"x\") tool Six { request R } }", []string{"2 R.id of tool A.One"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, diags := Analyze(parseFiles(t, c.src))
+			expectNoDiags(t, errorsOf(diags))
+			got := warned(diags, CodeToolArgumentDocMissing)
+			for i, w := range got {
+				got[i] = strings.Replace(strings.TrimSuffix(w, " has no @doc, so an AI sees only its name and type - say what to send"), "argument ", "", 1)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("warnings = %q, want %q; all: %v", got, c.want, diags)
+			}
+		})
+	}
+}
+
+// A field a binding takes out of the arguments, or of a type no package
+// declares, is refused, and no warning about arguments stands beside that.
+func TestRefusedArgumentDrawsNoWarning(t *testing.T) {
+	for types, code := range map[string]string{
+		"type In { page int @query } type R { id string @header  in In @doc(\"x\") }": CodeToolBinding,
+		"type R { @doc(\"x\") id nope.T }":                                            CodeRefUnknownPackage,
+	} {
+		_, diags := Analyze(parseFiles(t, types+` mcp A { @doc("x") tool One { request R } }`))
+		if len(diags) != 1 || diags[0].Code != code {
+			t.Errorf("%s: diagnostics = %v, want one %s", types, diags, code)
+		}
+	}
+}
+
+// A field of another package is warned of in its own file, once for the blocks
+// of every package that take it.
+func TestToolArgumentAcrossPackagesWarnedOnce(t *testing.T) {
+	root, files := projectFixture(t, map[string]string{
+		"shared/s.craftgo": "package shared\n@doc(\"x\") scalar ID string\ntype Page<T> { id ID  item T\nsize int }",
+		"b.craftgo":        "package b\nmcp B { @doc(\"x\") tool Two { request shared.Page<shared.ID> } }",
+		"a.craftgo":        "package a\nmcp A { @doc(\"x\") tool One { request shared.Page<shared.ID> } }",
+	})
+	_, diags := AnalyzeProject(files, Options{DesignRoot: root})
+	got := warned(diags, CodeToolArgumentDocMissing)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "4 argument shared.Page<shared.ID>.size of tool A.One ") ||
+		findCode(diags, CodeToolArgumentDocMissing).Pos.Filename != filepath.Join(root, "shared/s.craftgo") {
+		t.Errorf("warnings = %q, want one of size, in shared's file; all: %v", got, diags)
+	}
+}
+
+// @errors on a tool, or on a block that gives it to its tools, warns at the name
+// of an error without a @doc, the text an AI reads of a failed call. The errors
+// of a method are for people.
+func TestToolErrorWithoutDocWarned(t *testing.T) {
+	const gone = `@errors: error Gone has no @doc, so naming it here tells an AI nothing - add one that says what to do when a call fails with it`
+	for src, want := range map[string][]string{
+		"error NotFound Gone mcp A { @doc(\"x\")\n@errors(Gone) tool One {} }":                                         {"2 " + gone},
+		"// Gone.\nerror NotFound Gone mcp A { @doc(\"x\")\n@errors(Gone) tool One {} }":                               {"3 " + gone},
+		"@doc(\" \") error NotFound Gone mcp A { @doc(\"x\")\n@errors(Gone) tool One {} }":                             {"2 " + gone},
+		"error NotFound Gone mcp A { @doc(\"x\") @hidden\n@errors(Gone) tool One {} }":                                 {"2 " + gone},
+		"error NotFound Gone mcp A {}\n@errors(Gone) extend mcp A { @doc(\"x\") tool One {} @doc(\"x\") tool Two {} }": {"2 " + gone},
+		`@doc("x") error NotFound Gone mcp A { @doc("x") @errors(Gone) tool One {} }`:                                  nil,
+		`error NotFound Gone service S { @errors(Gone) get One /one {} }`:                                              nil,
+		`error NotFound Gone service S {} @errors(Gone) extend service S { get One /one {} }`:                          nil,
+		`mcp A { @doc("x") @errors(Missing) tool One {} }`:                                                             nil,
+	} {
+		_, diags := Analyze(parseFiles(t, src))
+		if got := warned(diags, CodeToolErrorDocMissing); !slices.Equal(got, want) {
+			t.Errorf("%s: warnings = %q, want %q; all: %v", src, got, want, diags)
+		}
+	}
+}
+
+// Each @doc and @deprecated an AI reads of a block is searched, once, for the
+// tools it names, and no other text.
+func TestToolTextsRead(t *testing.T) {
+	const tool = ` mcp A { @doc("x") tool One { request R } }`
+	for name, c := range map[string]struct {
+		src  string
+		read bool
+	}{
+		"block":            {"\n@doc(TEXT)\nmcp A { @doc(\"x\") tool One {} }", true},
+		"tool":             {"mcp A {\n@doc(TEXT)\ntool One {} }", true},
+		"deprecated tool":  {"mcp A { @doc(\"x\")\n@deprecated(TEXT)\ntool One {} }", true},
+		"argument":         {"type R {\n@doc(TEXT)\nid string }" + tool, true},
+		"old argument":     {"type R { @doc(\"x\")\n@deprecated(TEXT)\nid string }" + tool, true},
+		"nested argument":  {"type N {\n@doc(TEXT)\nid string } type R { @doc(\"x\") n N[] }" + tool, true},
+		"two instances":    {"@doc(\"x\") type Box<T> {\n@doc(TEXT)\nv T } type R { a Box<int>  b Box<string> }" + tool, true},
+		"request":          {"type I { @doc(\"x\") id string }\n@doc(TEXT)\ntype R { I }" + tool, true},
+		"argument's type":  {"type I { @doc(\"x\") id string }\n@doc(TEXT)\ntype N { I } type R { @doc(\"x\") n map<string, N> }" + tool, true},
+		"scalar":           {"\n@doc(TEXT)\nscalar S string type R { s S?  t S[] }" + tool, true},
+		"enum":             {"\n@doc(TEXT)\nenum E { V } type R { e E }" + tool, true},
+		"enum value":       {"enum E { V\n@doc(TEXT)\nW } type R { @doc(\"x\") e E }" + tool, true},
+		"error":            {"\n@doc(TEXT)\nerror NotFound Gone mcp A { @doc(\"x\") @errors(Gone) tool One {} @doc(\"x\") @errors(Gone) tool Two {} }", true},
+		"summary":          {"mcp A { @doc(\"x\")\n@summary(TEXT)\ntool One {} }", false},
+		"empty block":      {"\n@doc(TEXT)\nmcp A {}", false},
+		"hidden tool":      {"mcp A {\n@doc(TEXT)\n@hidden tool One {} }", false},
+		"hidden argument":  {"type R {\n@doc(TEXT)\nid string } mcp A { @doc(\"x\") @hidden tool One { request R } }", false},
+		"sensitive":        {"type N {\n@doc(TEXT)\nid string } type R { @sensitive n N }" + tool, false},
+		"sensitive itself": {"type R {\n@doc(TEXT)\nid string @sensitive }" + tool, false},
+		"response":         {"type R {\n@doc(TEXT)\nid string } mcp A { @doc(\"x\") tool One { response R } }", false},
+		"map key":          {"\n@doc(TEXT)\nscalar K string type R { @doc(\"x\") m map<K, int> }" + tool, true},
+		"error's field":    {"@doc(\"x\") error NotFound Gone {\n@doc(TEXT)\nid string } mcp A { @doc(\"x\") @errors(Gone) tool One {} }", false},
+		"method":           {"service S {\n@doc(TEXT)\nget One /one {} }", false},
+		"another's design": {"type R {\n@doc(TEXT)\nid string } service S { post One /one { request R } }", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := strings.Replace(c.src, "TEXT", `"Call open_ticket."`, 1) + ` mcp Desk { @doc("x") tool OpenTicket {} }`
+			_, diags := Analyze(parseFiles(t, src))
+			expectNoDiags(t, errorsOf(diags))
+			var want []string
+			if c.read {
+				kind := "doc"
+				if strings.Contains(c.src, "@deprecated(TEXT)") {
+					kind = "deprecated"
+				}
+				want = []string{"2 @" + kind + " names open_ticket, but mcp A lists no tool of that name - an AI that reads it would try to call it"}
+			}
+			if got := warned(diags, CodeToolUnknownName); !slices.Equal(got, want) {
+				t.Errorf("warnings = %q, want %q; all: %v", got, want, diags)
+			}
+			if d := findCode(diags, CodeToolUnknownName); d != nil && (d.End.Line != 2 || d.End.Column <= d.Pos.Column) {
+				t.Errorf("the warning ends at %v, want the end of the decorator", d.End)
+			}
+		})
+	}
+}
+
+// A text names a tool the AI cannot call with the name of a hidden one, of
+// another block's, or one a slip or a rename left, and with a listed one's DSL
+// name. A name the block's types and errors declare is none of these, and
+// neither is a word of prose or a part of a URL, a path, an address, a file
+// name, a flag or an assignment.
+func TestToolTextNamesUnlistedTool(t *testing.T) {
+	const design = `
+enum State { sold_out  PlaceOrder }
+enum Bill { Paid = "paid_out"  paid_late = "late" }
+type Wait { retry_after int }
+error Conflict Late { Wait }
+type R { unitPrice int @json("unit_price")  unit_count int @json("count")  state State  bill Bill }
+type Page<T> { page_items T[]  page_size int }
+type Item { item_name string  _item_no int  code string @json("return[item_code]") }
+@doc(TEXT)
+mcp A {
+	@doc("x") @errors(Late) tool ListOrders { request R }
+	@doc("x") @hidden tool GetSecret {}
+}
+extend mcp A { @doc("x") tool PlaceOrder { response Page<Item> } @doc("x") tool ReturnV2 {} }
+mcp B { @doc("x") tool SoldItems {} @doc("x") tool MoveMyStock {} @doc("x") tool Cancel {}
+	@doc("x") tool CheckOut {} @doc("x") tool ComeLate {} @doc("x") tool LookAfter {} @doc("x") tool SetPrice {} @doc("x") tool SetCount {}
+	@doc("x") tool SetSize {} @doc("x") tool SetName {} @doc("x") tool SetNo {} @doc("x") tool SetCode {} }`
+	unlisted := func(word string) string {
+		return "9 @doc names " + word + ", but mcp A lists no tool of that name - an AI that reads it would try to call it"
+	}
+	for text, want := range map[string][]string{
+		"Call list_orders, then place_order or return_v2.":                         nil,
+		"Call `get_secret` first.":                                                 {unlisted("get_secret")},
+		"A get_secret-only token.":                                                 {unlisted("get_secret")},
+		"Gọi get_secret trước, rồi (sold_items).":                                  {unlisted("get_secret"), unlisted("sold_items")},
+		"See list_order, as list_order is newer.":                                  {unlisted("list_order")},
+		"Call list_ordesr.":                                                        {unlisted("list_ordesr")},
+		"Call find_orders or move_my_goods.":                                       {unlisted("find_orders"), unlisted("move_my_goods")},
+		"A place_id, a check_in, a list_total and move_on.":                        nil,
+		"The order_line_id of a line.":                                             nil,
+		"list_ordersで取得。 list_orders를 호출.":                                         nil,
+		"先调用list_order。":                                                           {unlisted("list_order")},
+		"Call ListOrders first.":                                                   {"9 @doc names the tool ListOrders, which an AI knows as list_orders - write that"},
+		"One of sold_out, paid_out, paid_late, PlaceOrder.":                        nil,
+		"The unit_price times unit_count.":                                         nil,
+		"Stop for retry_after seconds.":                                            nil,
+		"The page_items have page_size item_name.":                                 nil,
+		"Sort by created_at, in en_us or utf_8.":                                   nil,
+		"Ask before you cancel.":                                                   nil,
+		"LIST_ORDERS, list-orders and listOrders.":                                 nil,
+		"The return[item_code] and the _item_no.":                                  nil,
+		"Help: http://localhost/get_secret or (shop.com/get_secret).":              nil,
+		"Logs: /var/get_secret, `~/get_secret`, ../get_secret and C:\\get_secret.": nil,
+		"Upload get_secret.csv, read page.get_secret, ask get_secret@shop.com.":    nil,
+		"Pass --get_secret, `--get_secret` or get_secret=1.":                       nil,
+		"Call _get_secret_, or __get_secret__.":                                    {unlisted("get_secret")},
+		"Call _ListOrders_.":                                                       {"9 @doc names the tool ListOrders, which an AI knows as list_orders - write that"},
+		"Call *get_secret*, \"list_order()\" or sold_items(id=5).":                 {unlisted("get_secret"), unlisted("list_order"), unlisted("sold_items")},
+		"Call list_order/get_orders.":                                              {unlisted("get_orders"), unlisted("list_order")},
+		"詳細はhttps://shop.com/get_secret。先にget_secretを呼ぶ。":                          {unlisted("get_secret")},
+	} {
+		_, diags := Analyze(parseFiles(t, strings.Replace(design, "TEXT", fmt.Sprintf("%q", text), 1)))
+		expectNoDiags(t, errorsOf(diags))
+		if got := warned(diags, CodeToolUnknownName); !slices.Equal(got, want) {
+			t.Errorf("%s: warnings = %q, want %q; all: %v", text, got, want, diags)
+		}
+		if d := findCode(diags, CodeToolUnknownName); d != nil && d.End.Column <= d.Pos.Column {
+			t.Errorf("%s: the warning ends at %v, want the end of the decorator", text, d.End)
+		}
+	}
+}
+
+// Names are looked up as each package spells them, and a text of a type two
+// blocks share is warned of for each that does not list the tool.
+func TestToolTextsAcrossPackages(t *testing.T) {
+	root, files := projectFixture(t, map[string]string{
+		"shared/s.craftgo": "package shared\ntype Wait { retry_after int }\n@doc(\"Stop for retry_after, then call retry_job.\")\nerror Conflict Late { Wait }\ntype Plan { step Step }\ntype Step { retry_count int }",
+		"a.craftgo":        "package a\nmcp A { @doc(\"Give a retry_count.\") @errors(shared.Late) tool One { request shared.Plan } }\nmcp Jobs { @doc(\"x\") @errors(Late) tool RetryJob {} @doc(\"x\") tool LookAfter {} @doc(\"x\") tool SetCount {} }",
+		"b.craftgo":        "package b\nmcp B { @doc(\"x\") @errors(Late) tool One {} }",
+	})
+	_, diags := AnalyzeProject(files, Options{DesignRoot: root})
+	got := warned(diags, CodeToolUnknownName)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "3 @doc names retry_job, but mcp A ") || !strings.HasPrefix(got[1], "3 @doc names retry_job, but mcp B ") {
+		t.Errorf("warnings = %q, want retry_job for A and B, at shared's error; all: %v", got, diags)
+	}
+}

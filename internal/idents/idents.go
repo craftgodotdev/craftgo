@@ -1,5 +1,5 @@
 // Package idents converts DSL names into Go identifiers, generated file
-// names and symbol prefixes.
+// names and symbol prefixes, and tells how far two names are apart.
 package idents
 
 import (
@@ -326,4 +326,24 @@ func EnumConstNames(enum string, values []string) []string {
 		names[i] = enum + n
 	}
 	return names
+}
+
+// EditDistance returns the Levenshtein distance between a and b.
+func EditDistance(a, b string) int {
+	prev, cur := make([]int, len(b)+1), make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
 }

@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
@@ -37,5 +39,20 @@ func TestDeprecatedReads(t *testing.T) {
 				t.Errorf("DeprecatedReason = %q, want %q", got, c.wantReason)
 			}
 		})
+	}
+}
+
+// ErrorRefs reads every @errors, each name once, in the order written.
+func TestErrorRefs(t *testing.T) {
+	errs := func(names ...string) *ast.Decorator {
+		var args []ast.Expr
+		for _, n := range names {
+			args = append(args, &ast.IdentExpr{Name: &ast.QualifiedIdent{Parts: strings.Split(n, ".")}})
+		}
+		return dec("errors", args...)
+	}
+	got := ErrorRefs([]*ast.Decorator{errs("Late", "shared.Gone"), dec("doc", str("x")), nil, errs("Busy", "Late")})
+	if want := []string{"Late", "shared.Gone", "Busy"}; !slices.Equal(got, want) {
+		t.Errorf("ErrorRefs = %q, want %q", got, want)
 	}
 }

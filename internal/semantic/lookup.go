@@ -141,6 +141,20 @@ func (p *Project) PackageNames() []string {
 	return slices.Sorted(maps.Keys(p.Packages))
 }
 
+// mcpBlocks returns p's mcp blocks, each with the name of its package, in name
+// order.
+func (p *Project) mcpBlocks() iter.Seq2[string, *ServiceInfo] {
+	return func(yield func(string, *ServiceInfo) bool) {
+		for _, pkgName := range p.PackageNames() {
+			for _, si := range p.Packages[pkgName].blocks(true) {
+				if !yield(pkgName, si) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // resolve returns the package q names a declaration of and that
 // declaration's name: a bare name resolves in home, `pkg.Name` in pkg. The
 // package is nil when the project has none of that name, q has more
@@ -193,33 +207,34 @@ const projectWideDecls = MiddlewareDecls | ErrorDecls
 // or nil: a qualified `pkg.Name` in pkg only, a bare name in homePkg, then,
 // for [projectWideDecls], in the other packages in name order.
 func (p *Project) Lookup(homePkg, name string, kinds DeclKind) ast.Decl {
+	_, d := p.find(homePkg, name, kinds)
+	return d
+}
+
+// find is [Project.Lookup], returning the package of the declaration too.
+func (p *Project) find(homePkg, name string, kinds DeclKind) (*Package, ast.Decl) {
 	if pkg, sym := p.resolveName(homePkg, name); pkg != nil {
 		if d := pkg.Decl(sym, kinds); d != nil {
-			return d
+			return pkg, d
 		}
 	}
 	if kinds&projectWideDecls == 0 || strings.Contains(name, ".") {
-		return nil
+		return nil, nil
 	}
 	for _, pkgName := range p.PackageNames() {
 		if pkgName == homePkg {
 			continue
 		}
 		if d := p.Packages[pkgName].Decl(name, kinds&projectWideDecls); d != nil {
-			return d
+			return p.Packages[pkgName], d
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // middlewareDeclared reports whether name, bare or `pkg.Name`, is a declared middleware.
 func (a *analyzer) middlewareDeclared(name string) bool {
 	return a.proj.Lookup(a.pkg.Name, name, MiddlewareDecls) != nil
-}
-
-// errorDeclared reports whether name, bare or `pkg.Name`, is a declared error.
-func (a *analyzer) errorDeclared(name string) bool {
-	return a.proj.Lookup(a.pkg.Name, name, ErrorDecls) != nil
 }
 
 // primaryElsewhere returns the package and declaration of the primary that

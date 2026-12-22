@@ -64,7 +64,7 @@ func designRefs(ops []operation, pkg *semantic.Package) []string {
 		if o.m.Response != nil {
 			visit(&ast.TypeRef{Named: o.m.Response.Type})
 		}
-		for _, name := range errorRefsFromDecorators(o.svc.Decorators(o.m)) {
+		for _, name := range semantic.ErrorRefs(o.svc.Decorators(o.m)) {
 			if ed := pkg.Errors[name]; ed != nil && !raised[name] {
 				raised[name] = true
 				out = append(out, idents.ErrorTypeName(ed.Name))

@@ -58,7 +58,7 @@ func TestBlockLoopsStop(t *testing.T) {
 	proj, diags := AnalyzeProject(parseFiles(t, "package a service S {} service T {} mcp A {} mcp B {}", "package b mcp C {}"), Options{})
 	expectNoDiags(t, diags)
 	pkg := proj.Packages["a"]
-	for _, loop := range []iter.Seq2[string, *ServiceInfo]{pkg.httpServices(), pkg.blocks(true)} {
+	for _, loop := range []iter.Seq2[string, *ServiceInfo]{pkg.httpServices(), pkg.blocks(true), proj.mcpBlocks()} {
 		n := 0
 		loop(func(string, *ServiceInfo) bool { n++; return false })
 		if n != 1 {

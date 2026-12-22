@@ -161,7 +161,7 @@ func rawResponseStatus(decs []*ast.Decorator) string {
 // match more than one of their schemas, none for HEAD; an unknown name is
 // skipped.
 func addErrorResponses(op *openapi3.Operation, s opShape, pkg *semantic.Package, registry *genericRegistry) {
-	names := errorRefsFromDecorators(s.decs)
+	names := semantic.ErrorRefs(s.decs)
 	if len(names) == 0 {
 		return
 	}
@@ -268,23 +268,6 @@ func mergeStatusResponses(existing, errResp *openapi3.Response, errSchema *opena
 		}}
 	}
 	return merged
-}
-
-// errorRefsFromDecorators returns the distinct error names of every `@errors`
-// in ds, in order.
-func errorRefsFromDecorators(ds []*ast.Decorator) []string {
-	var out []string
-	for _, d := range ds {
-		if d == nil || d.Name != "errors" {
-			continue
-		}
-		for _, n := range ast.ArgNames(d) {
-			if !slices.Contains(out, n.Value) {
-				out = append(out, n.Value)
-			}
-		}
-	}
-	return out
 }
 
 // rawPathParams declares each variable of route full, the service @prefix's

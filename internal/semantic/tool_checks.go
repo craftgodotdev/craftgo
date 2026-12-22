@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
@@ -20,7 +21,9 @@ const maxToolName = 128
 var argumentName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 
 // checkTools runs the rules on what each tool of an mcp block is to an AI
-// client: a name to call, a @doc to pick it by and JSON to send and read.
+// client: a name to call, a @doc to pick it by and JSON to send and read. What
+// the types packages share tell it is checked by
+// [projectChecks.checkToolArguments] and [projectChecks.checkToolTexts].
 func (a *analyzer) checkTools() {
 	for name, si := range a.pkg.blocks(true) {
 		a.checkToolNames(name, si)
@@ -158,4 +161,216 @@ func (p *Project) recursion(view string, t *ast.TypeRef, path string, walked map
 		walked[key] = false
 	}
 	return "", ""
+}
+
+// listedTools returns the tools of svc a client is told of: all but the @hidden.
+func (svc *ServiceInfo) listedTools() []*ast.Method {
+	return slices.DeleteFunc(slices.Clone(svc.Methods), svc.Hidden)
+}
+
+// visitArguments calls visit with each argument tool m of package view takes, a
+// nested one too, and its path from the request type; see [isArgument].
+func (p *Project) visitArguments(view string, m *ast.Method, visit func(f *ast.Field, path string)) {
+	if m.Request == nil {
+		return
+	}
+	seen := map[string]bool{}
+	every := func(*ast.Field) bool { return true }
+	var field func(owner string, f *ast.Field, path string)
+	field = func(_ string, f *ast.Field, path string) {
+		if !isArgument(f) {
+			return
+		}
+		path += "." + f.Name
+		visit(f, path)
+		p.visitFieldsWhere(view, f.Type, path, seen, every, field)
+	}
+	p.visitFieldsWhere(view, &ast.TypeRef{Named: m.Request}, m.Request.String(), seen, every, field)
+}
+
+// valueSites returns the decorator sites of the type, enum or scalar that t, or
+// the values of map t, is of: the declaration's own, then an enum's values'. A
+// built-in has none.
+func (p *Project) valueSites(view string, t *ast.TypeRef) []decoratorSite {
+	for t != nil && t.Map != nil {
+		t = t.Map.Value
+	}
+	if t == nil || t.Named == nil {
+		return nil
+	}
+	d := p.Lookup(view, t.Named.Name.String(), TypeRefDecls)
+	return slices.DeleteFunc(appendDeclSites(nil, d), func(s decoratorSite) bool { return s.field != nil })
+}
+
+// checkToolArguments warns, once at its field, of each argument of a listed tool
+// that has no @doc and whose type has none.
+func (c *projectChecks) checkToolArguments() {
+	warned := map[lexer.Position]bool{}
+	for pkgName, si := range c.proj.mcpBlocks() {
+		for _, m := range si.listedTools() {
+			c.proj.visitArguments(pkgName, m, func(f *ast.Field, path string) {
+				sites := c.proj.valueSites(pkgName, f.Type)
+				if warned[f.Pos] || documented(f.Decorators) || len(sites) > 0 && documented(sites[0].decs) {
+					return
+				}
+				warned[f.Pos] = true
+				c.diag(f.Pos, lexer.SeverityWarning, CodeToolArgumentDocMissing,
+					"argument %s of tool %s.%s has no @doc, so an AI sees only its name and type - say what to send", path, si.Primary.Name, m.Name)
+			})
+		}
+	}
+}
+
+// checkToolTexts warns of a text an AI client reads of an mcp block that names
+// a tool the client cannot call: a listed one as the design spells it, or, as
+// [namesTool] has it, one the block does not list. A word of
+// [Project.blockNames] names no tool.
+func (c *projectChecks) checkToolTexts() {
+	var tools []string
+	for _, si := range c.proj.mcpBlocks() {
+		for _, m := range si.Methods {
+			tools = append(tools, idents.ToolName(m.Name))
+		}
+	}
+	for pkgName, si := range c.proj.mcpBlocks() {
+		known, listed := c.proj.blockNames(pkgName, si), map[string]bool{}
+		for _, m := range si.listedTools() {
+			known[idents.ToolName(m.Name)], listed[m.Name] = true, true
+		}
+		for _, d := range c.proj.toolTexts(pkgName, si) {
+			text, _ := ast.StringArg([]*ast.Decorator{d}, d.Name)
+			for _, word := range textWords(text) {
+				name := idents.ToolName(word)
+				switch {
+				case known[word] || !strings.Contains(name, "_"):
+				case listed[word]:
+					c.diag(d.Pos, lexer.SeverityWarning, CodeToolUnknownName,
+						"@%s names the tool %s, which an AI knows as %s - write that", d.Name, word, name).End = decoratorEnd(d)
+				case word == name && slices.ContainsFunc(tools, func(tool string) bool { return namesTool(word, tool) }):
+					c.diag(d.Pos, lexer.SeverityWarning, CodeToolUnknownName,
+						"@%s names %s, but mcp %s lists no tool of that name - an AI that reads it would try to call it", d.Name, word, si.Primary.Name).End = decoratorEnd(d)
+				}
+			}
+		}
+	}
+}
+
+// namesTool reports whether word, two or more in snake_case, is tool's name, or
+// that name with a slip or from before a rename: at most two letters apart, or
+// another first word, or another last one after two or more of the same.
+func namesTool(word, tool string) bool {
+	w, t := strings.Split(word, "_"), strings.Split(tool, "_")
+	return idents.EditDistance(word, tool) <= 2 || slices.Equal(w[1:], t[1:]) ||
+		len(w) > 2 && slices.Equal(w[:len(w)-1], t[:len(t)-1])
+}
+
+var (
+	// textToken matches a run of ASCII without a space or a parenthesis: a script
+	// written without spaces may stand right beside a name.
+	textToken = regexp.MustCompile(`[!-'*-~]+`)
+	// noProse matches a token that is a URL, a path, a flag, an address, an
+	// assignment, a file name or a dotted path.
+	noProse = regexp.MustCompile(`://|^\W*[/-]|[=\\]|\.\w`)
+	// nameWord matches what a DSL name could spell, without the underscores
+	// Markdown sets round a word.
+	nameWord = regexp.MustCompile(`[0-9A-Za-z]+(?:_[0-9A-Za-z]+)*`)
+)
+
+// textWords returns the distinct words of text a DSL name could spell; those of
+// a token that is [noProse] name no tool.
+func textWords(text string) []string {
+	var words []string
+	for _, token := range textToken.FindAllString(text, -1) {
+		if !noProse.MatchString(token) {
+			words = append(words, nameWord.FindAllString(token, -1)...)
+		}
+	}
+	slices.Sort(words)
+	return slices.Compact(words)
+}
+
+// toolTexts returns each @doc and @deprecated an AI client reads of mcp block si
+// of package view: the block's, and of each listed tool its own and those of its
+// arguments, their types and the errors it names.
+func (p *Project) toolTexts(view string, si *ServiceInfo) []*ast.Decorator {
+	var out []*ast.Decorator
+	seen := map[*ast.Decorator]bool{}
+	read := func(ds []*ast.Decorator) {
+		for _, d := range ds {
+			if (d.Name == "doc" || d.Name == "deprecated") && !seen[d] {
+				seen[d] = true
+				out = append(out, d)
+			}
+		}
+	}
+	readType := func(t *ast.TypeRef) {
+		for _, n := range outerNamedRefs(t) {
+			for _, s := range p.valueSites(view, &ast.TypeRef{Named: n}) {
+				read(s.decs)
+			}
+		}
+	}
+	if len(si.Methods) > 0 {
+		read(si.Primary.Decorators)
+	}
+	for _, m := range si.listedTools() {
+		decs := si.Decorators(m)
+		read(decs)
+		for _, name := range ErrorRefs(decs) {
+			if ed, ok := p.Lookup(view, name, ErrorDecls).(*ast.ErrorDecl); ok {
+				read(ed.Decorators)
+			}
+		}
+		readType(&ast.TypeRef{Named: m.Request})
+		p.visitArguments(view, m, func(f *ast.Field, _ string) {
+			read(f.Decorators)
+			readType(f.Type)
+		})
+	}
+	return out
+}
+
+// blockNames returns the [textWords] of the names the types and errors of the
+// tools of mcp block si of package view declare: each field's, its JSON key and
+// each enum value's.
+func (p *Project) blockNames(view string, si *ServiceInfo) map[string]bool {
+	var names []string
+	seen := map[ast.Decl]bool{}
+	var add func(home string, d ast.Decl)
+	add = func(home string, d ast.Decl) {
+		if seen[d] {
+			return
+		}
+		seen[d] = true
+		for _, s := range appendDeclSites(nil, d) {
+			if s.field != nil {
+				names = append(names, s.field.Name, wire.JSONName(s.field))
+			}
+		}
+		if ed, ok := d.(*ast.EnumDecl); ok {
+			for _, v := range ed.EnumValues() {
+				names = append(names, v.Name, EnumMemberWireString(v))
+			}
+		}
+		walkTypeRefs(d, func(n *ast.NamedTypeRef, _ []string, _ bool) {
+			if pkg, sym := p.resolve(home, n.Name); pkg != nil {
+				add(pkg.Name, pkg.Decl(sym, TypeRefDecls))
+			}
+		})
+	}
+	for _, b := range si.blocks() {
+		add(view, b)
+	}
+	for _, m := range si.Methods {
+		for _, name := range ErrorRefs(si.Decorators(m)) {
+			if pkg, ed := p.find(view, name, ErrorDecls); pkg != nil {
+				add(pkg.Name, ed)
+			}
+		}
+	}
+	words := map[string]bool{}
+	for _, word := range textWords(strings.Join(names, " ")) {
+		words[word] = true
+	}
+	return words
 }

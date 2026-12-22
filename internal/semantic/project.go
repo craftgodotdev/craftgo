@@ -64,6 +64,8 @@ func AnalyzeProject(files []*ast.File, opts Options) (*Project, []Diagnostic) {
 	c.checkNestedBindings()
 	c.checkProjectOperationIDUniqueness()
 	c.checkProjectEvents()
+	c.checkToolArguments()
+	c.checkToolTexts()
 	c.checkPackageCycles()
 	c.checkInstantiationCycles()
 	sortDiagnostics(c.diags)
