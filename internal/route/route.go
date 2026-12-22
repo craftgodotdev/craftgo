@@ -1,6 +1,7 @@
-// Package route builds a method's URL route, finds the segments and pattern
-// pairs net/http's ServeMux refuses, and names the directory of a service
-// block's generated files. `@group` shapes only that directory, never the URL.
+// Package route builds the URL route of a method or an mcp block, finds the
+// segments and pattern pairs net/http's ServeMux refuses, and names the
+// directory of the generated files of a service or mcp block. `@group` shapes
+// only that directory, never the URL.
 package route
 
 import (
@@ -15,18 +16,31 @@ import (
 // absolute route with no empty segments or trailing slash. A pathless method
 // uses its kebab-cased name: "Ping" → "/ping".
 func Resolve(basePath string, svc *ast.ServiceDecl, m *ast.Method) string {
-	parts := []string{}
-	if basePath != "" {
-		parts = append(parts, basePath)
-	}
-	if p := ServicePrefix(svc); p != "" {
-		parts = append(parts, p)
-	}
+	path := idents.KebabCase(m.Name)
 	if m.Path != nil {
-		parts = append(parts, PathString(m.Path))
-	} else {
-		parts = append(parts, "/"+idents.KebabCase(m.Name))
+		path = PathString(m.Path)
 	}
+	return join(basePath, ServicePrefix(svc), path)
+}
+
+// ResolveMCP joins basePath and an mcp block's @prefix into the one route all
+// its tools are called through. A block without a @prefix uses its kebab-cased
+// name: "ShopDesk" → "/shop-desk". The route "/" is spelled "/{$}", as
+// [ServePath] spells a method's.
+func ResolveMCP(basePath string, block *ast.ServiceDecl) string {
+	path := ServicePrefix(block)
+	if path == "" {
+		path = idents.KebabCase(block.Name)
+	}
+	if full := join(basePath, path); full != "/" {
+		return full
+	}
+	return "/{$}"
+}
+
+// join joins the parts of a route, any of them empty, into an absolute route
+// with no empty segments or trailing slash.
+func join(parts ...string) string {
 	joined := strings.Join(parts, "/")
 	for strings.Contains(joined, "//") {
 		joined = strings.ReplaceAll(joined, "//", "/")
@@ -162,9 +176,9 @@ func CleanGroupPath(raw string) string {
 	return strings.Join(kept, "/")
 }
 
-// OutputSegment returns the slash path, under an output base, of a service
-// block's generated files: the group when set, else the service name in
-// fileCase. Services sharing a group therefore share a directory.
+// OutputSegment returns the slash path, under an output base, of the generated
+// files of a service or mcp block: the group when set, else the block's name in
+// fileCase. Blocks sharing a group therefore share a directory.
 func OutputSegment(svcName, group, fileCase string) string {
 	if group != "" {
 		return group

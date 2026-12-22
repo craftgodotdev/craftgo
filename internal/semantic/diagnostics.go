@@ -163,7 +163,8 @@ const (
 
 	// CodePathBaseFormat warns when [Options.BasePath] lacks a leading `/`, ends with `/` or contains `//`.
 	CodePathBaseFormat = "path/base-format"
-	// CodePathCollision fires when two methods' routes cannot both register with net/http's ServeMux.
+	// CodePathCollision fires when two routes, of methods or mcp blocks, cannot both register with
+	// net/http's ServeMux.
 	CodePathCollision = "path/collision"
 	// CodeDuplicateOperation fires when two methods the OpenAPI document holds resolve to the same operationId.
 	CodeDuplicateOperation = "operation/duplicate-id"
@@ -171,7 +172,7 @@ const (
 	CodePathParamMissing = "path/param-missing"
 	// CodePathParamOrphan fires when an `@path` field names no `{name}` of its route.
 	CodePathParamOrphan = "path/param-orphan"
-	// CodePathHealthConflict fires when a method's route equals a reserved health path.
+	// CodePathHealthConflict fires when the route of a method or an mcp block equals a reserved health path.
 	CodePathHealthConflict = "path/health-conflict"
 
 	// CodePackageMissing fires when a file declares something without a `package` clause.

@@ -3,6 +3,7 @@ package semantic
 import (
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -15,8 +16,9 @@ import (
 // defaultHealthPaths are the health routes pkg/server registers by default.
 var defaultHealthPaths = []string{"/healthz", "/readyz"}
 
-// checkPathResolution checks each service's @prefix, and each method's route
-// against net/http's ServeMux, the health paths and its request fields.
+// checkPathResolution checks each @prefix, each route against net/http's
+// ServeMux and the health paths, and each method's path against its request
+// fields.
 func (a *analyzer) checkPathResolution() {
 	healths := a.opts.HealthPaths
 	if len(healths) == 0 {
@@ -29,17 +31,20 @@ func (a *analyzer) checkPathResolution() {
 	for _, svcName := range slices.Sorted(maps.Keys(a.pkg.Services)) {
 		si := a.pkg.Services[svcName]
 		a.checkPrefixPattern(si)
-		for _, m := range si.Methods {
-			rt := si.registeredRoute(m)
-			if healthSet[rt] {
-				a.diag(m.Pos, m.Pos, lexer.SeverityError, CodePathHealthConflict,
-					"method %s.%s resolves to %s, which is a reserved health path",
-					svcName, m.Name, rt)
+		for _, r := range si.routes() {
+			if healthSet[r.path] {
+				a.diag(r.pos, r.pos, lexer.SeverityError, CodePathHealthConflict,
+					"%s resolves to %s, which is a reserved health path", r.subject(), r.path)
 			}
-			a.checkRouteEnd(svcName, m, rt)
+			a.checkRouteEnd(r)
+		}
+		if si.MCP() {
+			continue
+		}
+		for _, m := range si.Methods {
 			a.checkMethodPathSegments(svcName, m)
 			a.checkDuplicatePathVars(si, svcName, m)
-			a.checkMethodPathParams(svcName, m, si.Decorators(m), rt)
+			a.checkMethodPathParams(svcName, m, si.Decorators(m), si.registeredRoute(m))
 		}
 	}
 }
@@ -77,15 +82,15 @@ func (a *analyzer) checkPrefixPattern(si *ServiceInfo) {
 }
 
 // checkRouteEnd rejects a `{name...}` or `{$}` wildcard before the last
-// segment of rt, m's registered route; a segment net/http refuses outright
-// is reported where it is written.
-func (a *analyzer) checkRouteEnd(svcName string, m *ast.Method, rt string) {
-	segs := route.Segments(rt)
+// segment of r; a segment net/http refuses outright is reported where it is
+// written.
+func (a *analyzer) checkRouteEnd(r servedRoute) {
+	segs := route.Segments(r.path)
 	for _, seg := range segs[:max(len(segs)-1, 0)] {
 		if route.EndsRoute(seg) && route.SegmentProblem(seg) == "" {
-			a.diag(m.Pos, m.Pos, lexer.SeverityError, CodeRoutePattern,
-				"method %s.%s resolves to %s, where %s is not the last segment: net/http's ServeMux takes `{name...}` and `{$}` only at the end of a route, so registering it panics",
-				svcName, m.Name, rt, seg)
+			a.diag(r.pos, r.pos, lexer.SeverityError, CodeRoutePattern,
+				"%s resolves to %s, where %s is not the last segment: net/http's ServeMux takes `{name...}` and `{$}` only at the end of a route, so registering it panics",
+				r.subject(), r.path, seg)
 		}
 	}
 }
@@ -119,17 +124,18 @@ func wildcardOrigins(path, where string) map[string]string {
 	return out
 }
 
-// checkProjectPathCollision reports method pairs that net/http's ServeMux
+// checkProjectPathCollision reports route pairs that net/http's ServeMux
 // refuses to register together: one verb with the same route shape, or
 // overlapping shapes with neither more specific. A same-shape pair within
-// one service is left to [analyzer.checkServiceMethods].
+// one service is left to [analyzer.checkServiceMethods]. A pair with an mcp
+// block is reported at the block.
 func (c *projectChecks) checkProjectPathCollision() {
 	type routeEntry struct {
-		verb, route, shape   string
-		pos                  lexer.Position
-		pkg, service, method string
+		servedRoute
+		shape        string // of path
+		pkg, service string
 	}
-	var entries []routeEntry
+	var methods, blocks []routeEntry
 	for _, pkgName := range slices.Sorted(maps.Keys(c.proj.Packages)) {
 		pkg := c.proj.Packages[pkgName]
 		if pkg == nil {
@@ -140,44 +146,46 @@ func (c *projectChecks) checkProjectPathCollision() {
 			if si == nil {
 				continue
 			}
-			for _, m := range si.Methods {
-				rt := si.registeredRoute(m)
-				entries = append(entries, routeEntry{
-					verb: strings.ToUpper(m.Verb), route: rt, shape: route.Shape(rt),
-					pos: m.Pos, pkg: pkgName, service: svcName, method: m.Name,
-				})
+			for _, r := range si.routes() {
+				e := routeEntry{servedRoute: r, shape: route.Shape(r.path), pkg: pkgName, service: svcName}
+				if r.mcp {
+					blocks = append(blocks, e)
+				} else {
+					methods = append(methods, e)
+				}
 			}
 		}
 	}
-	// Same shape: each later declaration is reported against the first.
-	type routeKey struct{ verb, shape string }
-	first := map[routeKey]routeEntry{}
-	for _, e := range entries {
-		key := routeKey{e.verb, e.shape}
-		prev, dup := first[key]
-		if !dup {
-			first[key] = e
-			continue
-		}
-		if prev.pkg == e.pkg && prev.service == e.service {
-			continue
-		}
-		d := c.diag(e.pos, lexer.SeverityError, CodePathCollision,
-			"method %s.%s resolves to %s %s, which already binds %s.%s%s",
-			e.service, e.method, e.verb, e.route, prev.service, prev.method, packageNote(prev.pkg, e.pkg))
-		d.Related = related(prev.pos, "first declared here")
-	}
-	// Overlapping shapes: one diagnostic per pair, at the later declaration.
-	for i := 1; i < len(entries); i++ {
-		for j := 0; j < i; j++ {
-			a, b := entries[i], entries[j]
-			if a.verb != b.verb || a.shape == b.shape || !route.PatternsConflict(a.route, b.route) {
+	// A route is reported against the first one of its shape and against each
+	// one it overlaps; the blocks stand last, so a pair with one is reported
+	// there.
+	entries := slices.Concat(methods, blocks)
+	for i, e := range entries {
+		bound := false
+		for _, prev := range entries[:i] {
+			if e.verb != prev.verb {
 				continue
 			}
-			d := c.diag(a.pos, lexer.SeverityError, CodePathCollision,
-				"method %s.%s resolves to %s %s, which overlaps %s %s of %s.%s%s: both match the same paths and neither is more specific, so net/http rejects the pair at startup; give one route a distinct literal segment or move the variable to @query",
-				a.service, a.method, a.verb, a.route, b.verb, b.route, b.service, b.method, packageNote(b.pkg, a.pkg))
-			d.Related = related(b.pos, "overlaps this route")
+			path, shape := prev.path, prev.shape
+			if e.mcp { // between services a root route compares as it is written
+				path, shape = prev.pattern, route.Shape(prev.pattern)
+			}
+			switch {
+			case e.shape == shape && !bound:
+				bound = true
+				if prev.pkg == e.pkg && prev.service == e.service {
+					continue
+				}
+				d := c.diag(e.pos, lexer.SeverityError, CodePathCollision,
+					"%s resolves to %s %s, which already binds %s%s",
+					e.subject(), e.verb, e.path, prev.name, packageNote(prev.pkg, e.pkg))
+				d.Related = related(prev.pos, "first declared here")
+			case e.shape != shape && route.PatternsConflict(e.path, path):
+				d := c.diag(e.pos, lexer.SeverityError, CodePathCollision,
+					"%s resolves to %s %s, which overlaps %s %s of %s%s: both match the same paths and neither is more specific, so net/http rejects the pair at startup; give one route a distinct literal segment or move the variable to @query",
+					e.subject(), e.verb, e.path, prev.verb, prev.path, prev.name, packageNote(prev.pkg, e.pkg))
+				d.Related = related(prev.pos, "overlaps this route")
+			}
 		}
 	}
 }
@@ -243,9 +251,54 @@ func (c *projectChecks) checkBasePathFormat() {
 }
 
 // registeredRoute returns the route m, a method of the service, registers:
-// the basePath, the service's @prefix, then m's path.
+// the basePath, the service's @prefix, then m's path; or, m being a tool, the
+// one route of its mcp block.
 func (si *ServiceInfo) registeredRoute(m *ast.Method) string {
+	if si.MCP() {
+		return route.ResolveMCP(si.basePath, si.Primary)
+	}
 	return route.Resolve(si.basePath, si.Primary, m)
+}
+
+// servedRoute is the route of one method, or the one an mcp block has for all
+// its tools.
+type servedRoute struct {
+	verb string
+	path string // from [ServiceInfo.registeredRoute]
+	// pattern is what the ServeMux gets for path; the two differ for a
+	// service's root route, see [route.ServePath].
+	pattern string
+	pos     lexer.Position
+	name    string // `Orders.List`, or `mcp Shop`
+	mcp     bool
+}
+
+// subject opens a diagnostic about r.
+func (r servedRoute) subject() string {
+	if r.mcp {
+		return r.name
+	}
+	return "method " + r.name
+}
+
+// routes returns the routes si registers; none for an mcp block without tools.
+func (si *ServiceInfo) routes() []servedRoute {
+	if si.MCP() && len(si.Methods) > 0 {
+		path := si.registeredRoute(si.Methods[0])
+		return []servedRoute{{
+			verb: http.MethodPost, path: path, pattern: path,
+			pos: si.Primary.Pos, name: "mcp " + si.Primary.Name, mcp: true,
+		}}
+	}
+	var out []servedRoute
+	for _, m := range si.Methods {
+		out = append(out, servedRoute{
+			verb: strings.ToUpper(m.Verb), path: si.registeredRoute(m),
+			pattern: route.ServePath(si.basePath, si.Primary, m),
+			pos:     m.Pos, name: si.Primary.Name + "." + m.Name,
+		})
+	}
+	return out
 }
 
 // checkMethodPathParams reports a `{name}` in rt that no request field
@@ -390,10 +443,11 @@ func (a *analyzer) checkDuplicatePathVars(si *ServiceInfo, svcName string, m *as
 
 // methodRoutePathVars returns the path variables of m's registered route,
 // the basePath's and @prefix's included; services is the package's service
-// table.
+// table. A tool has none: only its block's middlewares read the block's
+// variables, and an argument of such a name stays one.
 func methodRoutePathVars(m *ast.Method, services map[string]*ServiceInfo) map[string]bool {
 	vars := map[string]bool{}
-	if m == nil {
+	if m == nil || m.Verb == ast.VerbTool {
 		return vars
 	}
 	owner := &ServiceInfo{}

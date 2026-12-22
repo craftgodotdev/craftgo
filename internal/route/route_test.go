@@ -79,6 +79,36 @@ func TestServePath(t *testing.T) {
 	}
 }
 
+// An mcp block's route is its @prefix, else its kebab-cased name, under the base path; one of "/"
+// takes its one path.
+func TestResolveMCP(t *testing.T) {
+	for _, c := range []struct{ base, prefix, want string }{
+		{"/api", "", "/api/shop-desk"},
+		{"", "", "/shop-desk"},
+		{"v1/{tenant}/", "", "/v1/{tenant}/shop-desk"},
+		{"/api", "/mcp/shop", "/api/mcp/shop"},
+		{"/api", "mcp/{shop}/", "/api/mcp/{shop}"},
+		{"/api", "/", "/api"},
+		{"/api", "/{$}", "/api/{$}"},
+		{"", "/", "/{$}"},
+		{"/", "/", "/{$}"},
+	} {
+		block := &ast.ServiceDecl{Name: "ShopDesk", MCP: true}
+		if c.prefix != "" {
+			block.Decorators = []*ast.Decorator{{Name: "prefix", Args: []*ast.DecoratorArg{{Value: &ast.StringLit{Value: c.prefix}}}}}
+		}
+		got := ResolveMCP(c.base, block)
+		if got != c.want {
+			t.Errorf("ResolveMCP(%q, prefix %q) = %q, want %q", c.base, c.prefix, got, c.want)
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET "+got, func(http.ResponseWriter, *http.Request) {})
+		if _, pattern := mux.Handler(getRequest(got + "/nope")); pattern != "" {
+			t.Errorf("%s also takes a path below it", got)
+		}
+	}
+}
+
 // getRequest is a GET of path, its `{$}` dropped.
 func getRequest(path string) *http.Request {
 	r, _ := http.NewRequest(http.MethodGet, "http://x"+strings.Replace(path, "{$}", "", 1), nil)

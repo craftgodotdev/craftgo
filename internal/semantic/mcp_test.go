@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
+	"github.com/craftgodotdev/craftgo/internal/wire"
 )
 
 // An mcp block is looked up as its own kind, and [ServiceInfo.MCP] tells it
@@ -124,6 +125,7 @@ func TestHTTPRulesSkipTools(t *testing.T) {
 		"form field":        {"type R { q string @form }", "", "request R", "the request has no `file`"},
 		"no-content status": {"type R { q string }", "@status(204)", "response R", "is a no-content status"},
 		"raw flags":         {"", "@rawRequest @rawResponse", "", "write @passthrough instead"},
+		"path field":        {"type R { id string @path }", "", "request R", "has @path binding but route"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			expectMsg(t, c.msg, c.types+"\nservice S { "+c.decs+" post Do /do { "+c.clauses+" } }")
@@ -141,5 +143,107 @@ func TestDuplicateTools(t *testing.T) {
 extend mcp A { @doc("x") tool One {} }`, CodeServiceDuplicateMethod)
 	if d.Msg != `duplicate tool "One"` || d.Pos.Line != 3 {
 		t.Errorf("got %+v, want the extend block's tool reported as a duplicate tool", d)
+	}
+}
+
+// What is wrong with the one route of an mcp block is reported once, at the
+// block; a block without tools registers no route.
+func TestMCPRouteReportedOnce(t *testing.T) {
+	for block, want := range map[string]struct{ code, msg string }{
+		"mcp Healthz": {CodePathHealthConflict, "mcp Healthz resolves to /healthz, which is a reserved health path"},
+		`@prefix("/mcp/{rest...}/x") mcp A`: {CodeRoutePattern, "mcp A resolves to /mcp/{rest...}/x, where {rest...} is not the last segment: " +
+			"net/http's ServeMux takes `{name...}` and `{$}` only at the end of a route, so registering it panics"},
+	} {
+		files := parseFiles(t, block+` { @doc("x") tool One {} @doc("x") tool Two {} }`)
+		_, diags := Analyze(files)
+		if len(diags) != 1 || !diags[0].IsError() || diags[0].Code != want.code || diags[0].Msg != want.msg || diags[0].Pos != files[0].Decls[0].DeclPos() {
+			t.Errorf("%s: diagnostics = %+v, want one error %s at the block: %s", block, diags, want.code, want.msg)
+		}
+		mustClean(t, block+" {}")
+	}
+}
+
+// The route of an mcp block collides with the routes a real ServeMux refuses
+// beside it, and each pair is reported at the block, whatever its name.
+func TestMCPRouteCollisions(t *testing.T) {
+	const tools = `{ @doc("x") tool One {} @doc("x") tool Two {} }`
+	for name, c := range map[string]struct {
+		basePath string
+		sources  []string
+		msg      string // "" for routes the mux takes together
+	}{
+		"a method's route": {"/api", []string{`@prefix("/mcp") mcp A ` + tools + ` service S { post Hook /mcp {} }`},
+			"mcp A resolves to POST /api/mcp, which already binds S.Hook"},
+		"a block of one tool": {"/api", []string{`@prefix("/mcp") mcp A { @doc("x") tool One {} } service S { post Hook /mcp {} }`},
+			"mcp A resolves to POST /api/mcp, which already binds S.Hook"},
+		"a method's route, of a name before the block's": {"/api", []string{`@prefix("/mcp") mcp Z ` + tools + ` service S { post Hook /mcp {} }`},
+			"mcp Z resolves to POST /api/mcp, which already binds S.Hook"},
+		"a route two methods share": {"/api", []string{`@prefix("/mcp") mcp A ` + tools + ` service S { post Hook /mcp {} post Again /mcp {} }`},
+			"mcp A resolves to POST /api/mcp, which already binds S.Hook"},
+		"a method's route in another package": {"/api", []string{`package a @prefix("/mcp") mcp A ` + tools, "package b service S { post Hook /mcp {} }"},
+			"mcp A resolves to POST /api/mcp, which already binds S.Hook (package b)"},
+		"another block's route": {"/api", []string{`@prefix("/mcp") mcp A ` + tools + ` @prefix("/mcp") mcp B ` + tools},
+			"mcp B resolves to POST /api/mcp, which already binds mcp A"},
+		"a block of one name in another package": {"/api", []string{`package a @group("a") mcp A ` + tools, `package b @group("b") mcp A ` + tools},
+			"mcp A resolves to POST /api/a, which already binds mcp A (package a)"},
+		"an overlap": {"/api", []string{`@prefix("/{tenant}/mcp") mcp A ` + tools + ` type R { y string } service S { post Hook /x/{y} { request R } }`},
+			"mcp A resolves to POST /api/{tenant}/mcp, which overlaps POST /api/x/{y} of S.Hook: both match the same paths and neither is more specific, " +
+				"so net/http rejects the pair at startup; give one route a distinct literal segment or move the variable to @query"},
+		"the root route": {"", []string{`@prefix("/") mcp A ` + tools + " service S { post Root / {} }"},
+			"mcp A resolves to POST /{$}, which already binds S.Root"},
+		"the root route of a base path": {"/api", []string{`@prefix("/{$}") mcp A ` + tools + " service S { post Root / {} }"},
+			"mcp A resolves to POST /api/{$}, which already binds S.Root"},
+		"a base path beside its root route": {"/api", []string{`@prefix("/") mcp A ` + tools + " service S { post Root / {} }"}, ""},
+		"the root route beside the others":  {"", []string{`@prefix("/") mcp A ` + tools + " type R { id string } service S { get Root / {} post Hook /hook {} post Other /{id} { request R } }"}, ""},
+		"another verb":                      {"/api", []string{`@prefix("/mcp") mcp A ` + tools + " service S { get Hook /mcp {} }"}, ""},
+		"blocks without tools":              {"/api", []string{`@prefix("/mcp") mcp A {} @prefix("/mcp") mcp B {} service S { post Hook /mcp {} }`}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := parseFiles(t, c.sources...)
+			proj, diags := AnalyzeProject(files, Options{BasePath: c.basePath})
+			var patterns []string
+			for _, pkg := range proj.Packages {
+				for _, si := range pkg.Services {
+					for _, r := range si.routes() {
+						patterns = append(patterns, r.verb+" "+r.pattern)
+					}
+				}
+			}
+			if refused := muxRefuses(patterns...); refused != (c.msg != "") {
+				t.Fatalf("net/http refuses %q: %v, want %v", patterns, refused, c.msg != "")
+			}
+			if c.msg == "" {
+				expectNoDiags(t, diags)
+				return
+			}
+			var last *ast.ServiceDecl
+			for _, f := range files {
+				for _, d := range f.Decls {
+					if sd, ok := d.(*ast.ServiceDecl); ok && sd.MCP {
+						last = sd
+					}
+				}
+			}
+			diags = slices.DeleteFunc(diags, func(d Diagnostic) bool { return d.Code != CodePathCollision })
+			if len(diags) != 1 || !diags[0].IsError() || diags[0].Msg != c.msg || diags[0].Pos != last.Pos {
+				t.Errorf("diagnostics = %+v, want one error %s at the last block: %s", diags, CodePathCollision, c.msg)
+			}
+		})
+	}
+}
+
+// A path variable of an mcp block's @prefix binds no argument: no tool needs a
+// field for it, and an argument of its name stays in the arguments.
+func TestMCPPrefixVariableBindsNoArgument(t *testing.T) {
+	pkg := mustClean(t, `type R { store string @doc("x")  id string @doc("x") }
+@prefix("/stores/{store}") mcp A { @doc("x") tool One { request R } @doc("x") tool Two {} }`)
+	fields := RequestFields(pkg.Services["A"].Methods[0], pkg, PackageResolver(pkg), nil)
+	if len(fields) != 2 {
+		t.Fatalf("tool One has %d arguments, want 2", len(fields))
+	}
+	for _, rf := range fields {
+		if rf.Binding != wire.BindBody || !rf.OnWireBody || rf.AutoBound {
+			t.Errorf("argument %s = %+v, want it in the arguments", rf.Field.Name, rf)
+		}
 	}
 }

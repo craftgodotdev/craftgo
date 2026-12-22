@@ -155,10 +155,13 @@ service S { get A /a { request Req } }`), opts)
 }
 
 // muxRefuses reports whether a real net/http ServeMux panics registering
-// pattern.
-func muxRefuses(pattern string) (refused bool) {
+// patterns, together.
+func muxRefuses(patterns ...string) (refused bool) {
 	defer func() { refused = recover() != nil }()
-	http.NewServeMux().Handle(pattern, http.NotFoundHandler())
+	mux := http.NewServeMux()
+	for _, pattern := range patterns {
+		mux.Handle(pattern, http.NotFoundHandler())
+	}
 	return false
 }
 
@@ -192,6 +195,11 @@ extend service S { get A /x/{id} { request R } }`, CodeDuplicatePathVar},
 		{"rest ending the route", "", `@prefix("/files/{rest...}") service S { @passthrough get A / {} }`, ""},
 		{"prefix variable", "/t/{tenant}", `type R { tenant string  org string }
 @prefix("/orgs/{org}") service S { get A /a { request R } }`, ""},
+		{"block variable inside a segment", "", `@prefix("/org-{org}") mcp S { @doc("x") tool A {} }`, CodeRoutePattern},
+		{"block rest before the end", "", `@prefix("/files/{rest...}/x") mcp S { @doc("x") tool A {} }`, CodeRoutePattern},
+		{"block repeats the basePath's variable", "/t/{id}", `@prefix("/o/{id}") mcp S { @doc("x") tool A {} }`, CodeDuplicatePathVar},
+		{"block rest ending the route", "", `@prefix("/files/{rest...}") mcp S { @doc("x") tool A {} }`, ""},
+		{"block variable", "/t/{tenant}", `@prefix("/orgs/{org}") mcp S { @doc("x") tool A {} }`, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.label, func(t *testing.T) {
@@ -252,6 +260,53 @@ service B { get B /x/{id} { request R } }`,
 				if d := findCode(diags, code); d != nil {
 					t.Errorf("%s: %s", code, d.Msg)
 				}
+			}
+		})
+	}
+}
+
+// Between services a root route compares as it is written, `/`, and a `{$}`
+// that ends another service's @prefix is not seen beside it.
+func TestPathRootBesideEndOfPrefixNotReported(t *testing.T) {
+	mustClean(t, `service A { get Root / {} }
+@prefix("/{$}") service B { get End / {} }`)
+}
+
+// What is wrong with a method's route is reported at the method, which the text
+// names with its service; the other route of a pair is related.
+func TestMethodRouteReports(t *testing.T) {
+	for name, c := range map[string]struct {
+		sources []string
+		want    []string // the diagnostic, then its note
+	}{
+		"health path": {[]string{"service S { get Healthz /healthz {} }"}, []string{
+			"test0.craftgo:1:13: method S.Healthz resolves to /healthz, which is a reserved health path",
+		}},
+		"rest before the end": {[]string{`@prefix("/f/{p...}") service S { @passthrough get One /x {} }`}, []string{
+			"test0.craftgo:1:47: method S.One resolves to /f/{p...}/x, where {p...} is not the last segment: " +
+				"net/http's ServeMux takes `{name...}` and `{$}` only at the end of a route, so registering it panics",
+		}},
+		"one route": {[]string{"package a service S { get One /l {} }", "package b service T { get Two /l {} }"}, []string{
+			"test1.craftgo:1:23: method T.Two resolves to GET /l, which already binds S.One (package a)",
+			"test0.craftgo:1:23: first declared here",
+		}},
+		"overlap": {[]string{"type R { a string } service S { get One /{a}/x { request R } } service T { get Two /y/{a} { request R } }"}, []string{
+			"test0.craftgo:1:76: method T.Two resolves to GET /y/{a}, which overlaps GET /{a}/x of S.One: both match the same paths and neither is more specific, " +
+				"so net/http rejects the pair at startup; give one route a distinct literal segment or move the variable to @query",
+			"test0.craftgo:1:33: overlaps this route",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, diags := AnalyzeProject(parseFiles(t, c.sources...), Options{})
+			var got []string
+			for _, d := range diags {
+				got = append(got, d.Error())
+				for _, r := range d.Related {
+					got = append(got, r.Pos.String()+": "+r.Msg)
+				}
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("got  %q\nwant %q", got, c.want)
 			}
 		})
 	}

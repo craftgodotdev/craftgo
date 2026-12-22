@@ -123,6 +123,18 @@ func TestBindingIsParam(t *testing.T) {
 	}
 }
 
+// A POST, PUT or PATCH carries a body, however its verb is cased, and so does a tool.
+func TestIsBodyVerb(t *testing.T) {
+	for verb, want := range map[string]bool{
+		"post": true, "PUT": true, "Patch": true, ast.VerbTool: true,
+		"get": false, "DELETE": false, "head": false, "": false,
+	} {
+		if got := IsBodyVerb(verb); got != want {
+			t.Errorf("IsBodyVerb(%q) = %v, want %v", verb, got, want)
+		}
+	}
+}
+
 func TestRequestFieldBinding(t *testing.T) {
 	field := func(name string, ds ...string) *ast.Field {
 		return &ast.Field{Name: name, Decorators: decs(ds...)}
