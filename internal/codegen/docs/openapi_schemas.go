@@ -159,7 +159,8 @@ func addEnumSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) 
 		descs := make([]string, 0, len(enumVals))
 		for _, v := range enumVals {
 			s.Enum = append(s.Enum, semantic.EnumMemberWire(v))
-			descs = append(descs, enumValueDescription(v))
+			// A schema has no per-value `deprecated`.
+			descs = append(descs, semantic.DescriptionOrDeprecated(v.Decorators, v.Doc))
 		}
 		if slices.ContainsFunc(descs, func(d string) bool { return d != "" }) {
 			s.Extensions = map[string]any{"x-enum-descriptions": descs}
@@ -167,19 +168,6 @@ func addEnumSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) 
 		s.Description = semantic.Description(ed.Decorators, ed.Doc)
 		names.put(doc, name, &openapi3.SchemaRef{Value: s})
 	}
-}
-
-// enumValueDescription returns v's doc, then, when it is deprecated, a note
-// saying so: a schema has no per-value `deprecated`.
-func enumValueDescription(v *ast.EnumValue) string {
-	desc := semantic.Description(v.Decorators, v.Doc)
-	if !semantic.IsDeprecated(v.Decorators) {
-		return desc
-	}
-	if reason := semantic.DeprecatedReason(v.Decorators); reason != "" {
-		return appendDescription(desc, "Deprecated: "+reason)
-	}
-	return appendDescription(desc, "Deprecated.")
 }
 
 // addScalarSchemas emits one schema per scalar: its primitive with its

@@ -54,6 +54,23 @@ func Description(decs []*ast.Decorator, doc []string) string {
 	return strings.Join(doc, "\n")
 }
 
+// DescriptionOrDeprecated is [Description], then, for a deprecated node, a
+// paragraph saying so with the reason: for a text that has no mark beside it.
+func DescriptionOrDeprecated(decs []*ast.Decorator, doc []string) string {
+	desc := Description(decs, doc)
+	if !IsDeprecated(decs) {
+		return desc
+	}
+	note := "Deprecated."
+	if reason := DeprecatedReason(decs); reason != "" {
+		note = "Deprecated: " + reason
+	}
+	if desc == "" {
+		return note
+	}
+	return desc + "\n\n" + note
+}
+
 // DescriptionLines is [Description] split at the author's line breaks; nil for
 // a node the design does not describe.
 func DescriptionLines(decs []*ast.Decorator, doc []string) []string {
