@@ -1,0 +1,136 @@
+// Package `mcp` pins what an `mcp` block serves: tools for AI clients at one
+// route of the server the services use, each run by its generated handler. It
+// shares its name with the runtime package a routes file imports.
+package mcp
+
+// RefundReq is taken by a method and by a tool.
+type RefundReq {
+	@doc("Order to pay back, as latest_order returns it.")
+	orderId string
+	@doc("Cents to pay back.")
+	amount  int    @gte(1)
+}
+
+@doc("No order has this id. Take the one latest_order returns.")
+error NotFound UnknownOrder
+
+@doc("The order has less than that. Pay back what is left.")
+error UnprocessableEntity OverTotal {
+	left int
+}
+
+@doc("The order is paid back in full.")
+error Conflict Settled
+
+@prefix("/refunds")
+service Refunds {
+	@doc("Takes the amount off the total of the order OrdersService answers.")
+	@errors(UnknownOrder, OverTotal, Settled)
+	post Refund / {
+		request  RefundReq
+		response runtime.RtOrder
+	}
+}
+
+enum OrderSort {
+	@doc("Newest first.")
+	Newest = "newest"
+	Total  = "total"
+}
+
+type TotalRange {
+	@doc("Lowest total, in cents.")
+	min int? @gte(0)
+}
+
+// FindOrdersReq is taken only by a tool, with the types it holds.
+type FindOrdersReq {
+	@doc("Words to look for.")
+	query string      @minLength(1)
+	@doc("How many to return.")
+	limit int?        @default(20) @range(1, 100)
+	@doc("Order of the result.")
+	sort  OrderSort?
+	@doc("Only orders in this range.")
+	total TotalRange?
+}
+
+type PinNoteReq {
+	@doc("What the note says.")
+	text string @maxLength(280)
+}
+
+@doc("Orders of the signed-in customer.")
+@prefix("/mcp/desk")
+@middlewares(ProfileAuth)
+mcp Desk {
+	// Answers with the logic of OrdersService, a service of another package.
+	@doc("The latest order.")
+	@readOnly
+	tool LatestOrder {
+		response runtime.RtOrder
+	}
+
+	// Answers with the logic of Refunds, whose Settled it does not name.
+	@doc("Pay back part of an order.")
+	@errors(UnknownOrder, OverTotal)
+	tool RefundOrder {
+		request  RefundReq
+		response runtime.RtOrder
+	}
+
+	// Echoes its arguments as the handler hands them over.
+	@doc("Find orders by the words in them.")
+	@readOnly
+	tool FindOrders {
+		request  FindOrdersReq
+		response FindOrdersReq
+	}
+}
+
+// Tools of an earlier list, in a folder of their own and at the block's route.
+@group("desk/old")
+@readOnly
+extend mcp Desk {
+	@doc("The newest order.")
+	@deprecated("Call latest_order.")
+	tool NewestOrder {
+		response runtime.RtOrder
+	}
+
+	@doc("The order of the day.")
+	@hidden
+	tool TodaysOrder {
+		response runtime.RtOrder
+	}
+}
+
+// ShopFloor is served at its name in kebab-case and open to every client:
+// ProfileAuth guards one of its tools.
+@doc("The shop floor.")
+@closedWorld
+mcp ShopFloor {
+	@doc("Close the shop.")
+	@summary("Lock up")
+	@idempotent
+	@middlewares(ProfileAuth)
+	tool CloseShop {}
+
+	@doc("Pin a note to the board.")
+	@additive
+	tool PinNote {
+		request  PinNoteReq
+	}
+
+	// No delivery comes, so a call runs into its deadline.
+	@doc("Wait for the next delivery.")
+	@readOnly
+	@timeout(50ms)
+	tool AwaitDelivery {}
+
+	// Takes longer than the default handler timeout a test gives its server.
+	@doc("Count the stock.")
+	@readOnly
+	@timeout(1m)
+	tool CountStock {}
+}

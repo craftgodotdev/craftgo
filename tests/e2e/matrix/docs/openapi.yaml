@@ -4976,6 +4976,14 @@ components:
     Out:
       description: Out deletes the session cookie.
       type: object
+    OverTotalErr:
+      description: UnprocessableEntity error response (HTTP 422).
+      properties:
+        left:
+          type: integer
+      required:
+      - left
+      type: object
     OverloadedErr:
       description: ServiceUnavailable error response (HTTP 503).
       properties:
@@ -6363,6 +6371,36 @@ components:
       - nulColor
       - depColor
       type: object
+    RefundReq:
+      description: RefundReq is taken by a method and by a tool.
+      properties:
+        amount:
+          description: Cents to pay back.
+          minimum: 1
+          type: integer
+        orderId:
+          description: Order to pay back, as latest_order returns it.
+          type: string
+      required:
+      - orderId
+      - amount
+      type: object
+    RefundReqBody:
+      description: RefundReq is taken by a method and by a tool.
+      properties:
+        amount:
+          description: Cents to pay back.
+          minimum: 1
+          type: integer
+        orderId:
+          description: Order to pay back, as latest_order returns it.
+          type: string
+      required:
+      - orderId
+      - amount
+      type: object
+    RefundRespBody:
+      $ref: '#/components/schemas/RtOrder'
     Rename:
       description: Rename is a body beside the id its route fills.
       properties:
@@ -7098,6 +7136,17 @@ components:
     SessionID:
       minLength: 1
       type: string
+    SettledErr:
+      description: Conflict error response (HTTP 409).
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+      - code
+      - message
+      type: object
     Severity:
       description: |-
         Severity classifies a log/event line. The four levels follow the
@@ -7881,6 +7930,17 @@ components:
           type: string
       required:
       - id
+      type: object
+    UnknownOrderErr:
+      description: NotFound error response (HTTP 404).
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+      - code
+      - message
       type: object
     UnsignedReq:
       description: UnsignedReq wraps NumberUnsigned.
@@ -12613,6 +12673,43 @@ paths:
           description: OK
       tags:
       - RawModesService
+  /refunds:
+    post:
+      description: Takes the amount off the total of the order OrdersService answers.
+      operationId: Refund
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundReqBody'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundRespBody'
+          description: Created
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnknownOrderErr'
+          description: NotFound
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettledErr'
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverTotalErr'
+          description: UnprocessableEntity
+      tags:
+      - Refunds
   /report-card/all:
     get:
       description: Lists every report card; its body component is ReportCardListRespBody.
@@ -14361,6 +14458,7 @@ tags:
 - name: Presence
 - name: raw/v1
 - name: RawModesService
+- name: Refunds
 - description: ReportCard is the service Report's names run into.
   name: ReportCard
 - description: |-
