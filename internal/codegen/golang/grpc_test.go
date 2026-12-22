@@ -109,8 +109,8 @@ func TestValidateProtoOutputsRejectsCollidingRPCNames(t *testing.T) {
 	}
 }
 
-// A proto service and a DSL service that would share one logic directory
-// are rejected before anything is written.
+// A proto service and a DSL service or mcp block that would share one logic
+// directory are rejected before anything is written.
 func TestValidateProtoOutputsRejectsASharedServiceDirectory(t *testing.T) {
 	cfg := scaffoldConfig(t)
 	set := loadProtos(t, cfg)
@@ -126,6 +126,15 @@ func TestValidateProtoOutputsRejectsASharedServiceDirectory(t *testing.T) {
 	if err := ValidateProtoOutputs(other, nil, cfg); err != nil {
 		t.Fatalf("no protos rejected: %v", err)
 	}
+	block := analyzeProject(t, "package hello\nmcp Greeter {\n\t@doc(\"Say hi.\")\n\ttool Hi {}\n}")
+	err = ValidateProtoOutputs(block, set, cfg)
+	if err == nil || !strings.Contains(err.Error(), "greet.Greeter and mcp Greeter both generate into ./internal/service/greeter") {
+		t.Fatalf("err = %v", err)
+	}
+	grouped := analyzeProject(t, "package hello\nmcp Greeter {}\n@group(\"tools\")\nextend mcp Greeter {\n\t@doc(\"Say hi.\")\n\ttool Hi {}\n}")
+	if err := ValidateProtoOutputs(grouped, set, cfg); err != nil {
+		t.Fatalf("a block without a tool in its own directory rejected: %v", err)
+	}
 
 	// Under fileCase camel, directories that differ only in case are one on a case-insensitive
 	// file system.
@@ -135,6 +144,11 @@ func TestValidateProtoOutputsRejectsASharedServiceDirectory(t *testing.T) {
 	dsl := analyzeProject(t, "package hello\ntype Hi { id string }\nservice UserApi {\n\tget Hi /hi { response Hi }\n}")
 	err = ValidateProtoOutputs(dsl, protos, camel)
 	if err == nil || !strings.Contains(err.Error(), "x.Userapi and service UserApi generate into ./internal/service/userapi and ./internal/service/userApi, one directory on a case-insensitive file system") {
+		t.Fatalf("err = %v", err)
+	}
+	block = analyzeProject(t, "package hello\nmcp UserApi {\n\t@doc(\"Say hi.\")\n\ttool Hi {}\n}")
+	err = ValidateProtoOutputs(block, protos, camel)
+	if err == nil || !strings.Contains(err.Error(), "x.Userapi and mcp UserApi generate into") {
 		t.Fatalf("err = %v", err)
 	}
 }

@@ -4,7 +4,7 @@ package {{.Package}}
 {{- range .Doc}}
 // {{.}}
 {{- end}}
-// {{.Method}} returns the {{.Verb}} {{.Method}} handler.
+// {{.Method}} returns the {{if .ToolName}}handler of tool {{.ToolName}}{{else}}{{.Verb}} {{.Method}} handler{{end}}.
 func {{.Method}}(svcCtx *svccontext.ServiceContext) http.HandlerFunc {
 {{- if .PartLimits}}
 	_limits := map[string]int64{ {{- range $i, $l := .PartLimits}}{{if $i}}, {{end}}{{$l.Name}}: {{$l.Limit}}{{end -}} }

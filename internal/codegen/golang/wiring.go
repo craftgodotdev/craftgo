@@ -14,7 +14,7 @@ import (
 type wiringData struct {
 	ImportDecl string
 	HasRoutes  bool
-	// Guards has one startup check per middleware a method runs.
+	// Guards has one startup check per middleware a method or a tool runs.
 	Guards []middlewareGuard
 }
 

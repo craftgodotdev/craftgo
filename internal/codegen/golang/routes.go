@@ -142,7 +142,7 @@ func generateRoutes(pkg *semantic.Package, cfg *config.Config, projectRoot strin
 }
 
 // generateProjectRoutesUmbrella writes output.routes/routes.go, whose RegisterAll calls every
-// segment's RegisterRoutes; no file is written when no service has a method.
+// segment's RegisterRoutes; a design without routes gets no file.
 func generateProjectRoutesUmbrella(proj *semantic.Project, cfg *config.Config, projectRoot string) error {
 	entries := slices.DeleteFunc(slices.Collect(projectSegments(proj, cfg.Output.FileCase)), func(s segment) bool { return !s.registers() })
 	if len(entries) == 0 {

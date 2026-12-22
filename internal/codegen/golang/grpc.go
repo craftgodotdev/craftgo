@@ -161,7 +161,7 @@ func (s *importSet) protoType(ref protodesign.TypeRef) string {
 // ValidateProtoOutputs rejects gRPC output that would collide: an RPC file named like the server
 // struct's or one the go command treats apart, a logic type named like another RPC's constructor
 // (`X` beside `NewX`), an RPC named like the log.Logger its logic type embeds, or a proto service
-// writing into a DSL service's output.service directory.
+// writing into the output.service directory of a DSL service or mcp block.
 func ValidateProtoOutputs(proj *semantic.Project, protos *protodesign.Set, cfg *config.Config) error {
 	if protos == nil {
 		return nil
@@ -194,9 +194,9 @@ func ValidateProtoOutputs(proj *semantic.Project, protos *protodesign.Set, cfg *
 	for _, svc := range protos.Services {
 		if owner, ok := owners[strings.ToLower(svc.Dir)]; ok {
 			if owner.dir != svc.Dir {
-				return fmt.Errorf("proto service %s and service %s generate into %s/%s and %s/%s, one directory on a case-insensitive file system - rename one", svc.FullName, owner.name, cfg.Output.Service, svc.Dir, cfg.Output.Service, owner.dir)
+				return fmt.Errorf("proto service %s and %s %s generate into %s/%s and %s/%s, one directory on a case-insensitive file system - rename one", svc.FullName, owner.svc.Primary.Keyword(), owner.name, cfg.Output.Service, svc.Dir, cfg.Output.Service, owner.dir)
 			}
-			return fmt.Errorf("proto service %s and service %s both generate into %s/%s - rename one", svc.FullName, owner.name, cfg.Output.Service, svc.Dir)
+			return fmt.Errorf("proto service %s and %s %s both generate into %s/%s - rename one", svc.FullName, owner.svc.Primary.Keyword(), owner.name, cfg.Output.Service, svc.Dir)
 		}
 	}
 	return nil
