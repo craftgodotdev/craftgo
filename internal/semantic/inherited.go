@@ -48,7 +48,7 @@ func inheritedFrom(e *ast.ServiceDecl) []*ast.Decorator {
 // @middlewares, @security and @tags chains combine through
 // [ServiceInfo.InheritedDecorators].
 func (svc *ServiceInfo) Decorators(m *ast.Method) []*ast.Decorator {
-	return blockMethodDecorators(svc.blockOf(m), m)
+	return BlockMethodDecorators(svc.blockOf(m), m)
 }
 
 // Hidden reports whether @hidden leaves m, a method of svc, out of the
@@ -66,9 +66,9 @@ func (svc *ServiceInfo) covers(name string, m *ast.Method) bool {
 		svc.Primary != nil && ast.HasDecorator(svc.Primary.Decorators, name)
 }
 
-// blockMethodDecorators is [ServiceInfo.Decorators] for m, a method of block
+// BlockMethodDecorators is [ServiceInfo.Decorators] for m, a method of block
 // b (nil for none).
-func blockMethodDecorators(b *ast.ServiceDecl, m *ast.Method) []*ast.Decorator {
+func BlockMethodDecorators(b *ast.ServiceDecl, m *ast.Method) []*ast.Decorator {
 	inherited := blockInherited(b)
 	if len(inherited) == 0 {
 		return m.Decorators

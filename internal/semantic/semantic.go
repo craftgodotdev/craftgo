@@ -241,7 +241,7 @@ func (a *analyzer) checkMethodCombinations(svc *ast.ServiceDecl, m *ast.Method) 
 	svcName := svc.Name
 	decs := m.Decorators
 	if si := a.pkg.Services[svcName]; si != nil && si.Primary != nil {
-		decs = blockMethodDecorators(svc, m)
+		decs = BlockMethodDecorators(svc, m)
 	}
 	a.checkRawModeRedundancy(svcName, m, decs)
 	a.checkBodyBindingVerb(svcName, m)

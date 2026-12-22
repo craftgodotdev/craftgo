@@ -82,6 +82,49 @@ func TestABlockAcrossFiles(t *testing.T) {
 	}
 }
 
+// A word of an mcp block says what it means there, in an `extend mcp` too; a
+// service's clauses keep their own text, under an `extend` without its word too.
+func TestHoverOnTheWordsOfAnMCPBlock(t *testing.T) {
+	const src = "package x\n\ntype Req { id string }\n\nservice S { get A /a { request Req } }\n\n" +
+		"mcp M {\n\ttool T {\n\t\trequest Req\n\t\tresponse Req\n\t}\n}\n\nextend mcp M { tool U { response Req } }\n\n" +
+		"extend S { get B /b { response Req } }\n"
+	for at, want := range map[string]string{
+		"|mcp M {\n":       "Model Context Protocol",
+		"|tool T":          "by its snake_case name",
+		"|request Req\n":   "the arguments the AI gives the tool",
+		"|response Req\n":  "the AI gets its JSON as text",
+		"extend |mcp":      "Model Context Protocol",
+		"U { |response":    "the AI gets its JSON as text",
+		"A /a { |request":  "the type a method binds and validates",
+		"B /b { |response": "the type a method returns",
+	} {
+		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); !strings.Contains(got, want) {
+			t.Errorf("hover at %q = %q, want it to mention %q", at, got, want)
+		}
+	}
+}
+
+// A tool's name shows the name, the `@doc` and the deprecation an AI client is
+// told, never a comment, whatever else is spelt like it; a method's name shows
+// nothing.
+func TestHoverOnATool(t *testing.T) {
+	const src = "package x\n\ntype Req { id string }\n\nservice S { get Fetch /f {} }\n\n" +
+		"mcp M {\n\t// Not told.\n\t@doc(\"Lists them.\")\n\ttool ListSKUs { request Req }\n\n\t// Not told.\n\ttool string {}\n}\n\n" +
+		"@deprecated(\"Call list_skus.\")\nextend mcp M {\n\t@doc(\"Another.\")\n\ttool Req {}\n\n\ttool {}\n}\n"
+	for at, want := range map[string]string{
+		"tool List|SKUs": "**`list_skus`** - Lists them.",
+		"tool str|ing":   "**`string`**",
+		"tool R|eq":      "**`req`** - Another.\n\nDeprecated: Call list_skus.",
+		"request R|eq":   "```craftgo\ntype Req\n```",
+		"get Fe|tch":     "",
+		"tool |{":        "",
+	} {
+		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); got != want {
+			t.Errorf("hover at %q = %q, want %q", at, got, want)
+		}
+	}
+}
+
 // The outline spells a block with its own word and lists its tools.
 func TestOutlineOfAnMCPBlock(t *testing.T) {
 	view := parseSnapshot("t.craftgo", "package x\n\nmcp Desk {\n\ttool Track { request Req response Resp }\n\ttool Ask {}\n}\n\nextend mcp Desk {}\n")
