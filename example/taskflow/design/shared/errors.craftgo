@@ -17,6 +17,7 @@ error Forbidden ForbiddenErr {
 	need string @doc("The role or scope the caller is missing.")
 }
 
+@doc("There is no such resource. List what exists and use an id from there.")
 error NotFound ResourceNotFound {
 	resource string
 	id       ID

@@ -6,6 +6,7 @@ import (
 	"github.com/craftgodotdev/craftgo/pkg/server"
 
 	adminserviceAdminroutes "github.com/craftgodotdev/craftgo/example/taskflow/internal/routes/admin"
+	assistantroutes "github.com/craftgodotdev/craftgo/example/taskflow/internal/routes/assistant"
 	attachmentserviceroutes "github.com/craftgodotdev/craftgo/example/taskflow/internal/routes/attachment_service"
 	projectserviceProjectV1routes "github.com/craftgodotdev/craftgo/example/taskflow/internal/routes/project/v1"
 	projectserviceProjectV2routes "github.com/craftgodotdev/craftgo/example/taskflow/internal/routes/project/v2"
@@ -16,6 +17,7 @@ import (
 // RegisterAll registers every service's routes on srv.
 func RegisterAll(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 	adminserviceAdminroutes.RegisterRoutes(srv, svcCtx)
+	assistantroutes.RegisterRoutes(srv, svcCtx)
 	attachmentserviceroutes.RegisterRoutes(srv, svcCtx)
 	projectserviceProjectV1routes.RegisterRoutes(srv, svcCtx)
 	projectserviceProjectV2routes.RegisterRoutes(srv, svcCtx)

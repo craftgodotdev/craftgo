@@ -295,6 +295,17 @@ func (s *Store) GetTask(projectID, id shared.ID) (*tasks.Task, error) {
 	return t, nil
 }
 
+// FindTask returns a task by its id alone, for a caller without its project.
+func (s *Store) FindTask(id shared.ID) (*tasks.Task, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	t, ok := s.tasks[id]
+	if !ok {
+		return nil, notFound("task", id)
+	}
+	return t, nil
+}
+
 func (s *Store) ListTasks(req *tasks.ListTasksReq) (*shared.Page[tasks.Task], error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
