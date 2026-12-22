@@ -43,7 +43,7 @@ Every type's struct gets a `Validate()` method, so a field whose Go name is `Val
 | `float64`  | `float64`  |                                      |
 | `bool`     | `bool`     |                                      |
 | `datetime` | `time.Time` | RFC 3339 string in JSON; body fields only |
-| `file`     | `*multipart.FileHeader` | a multipart part: a request's top-level field only, never in a response, an error body or an event payload |
+| `file`     | `*multipart.FileHeader` | a multipart part: a request's top-level field only, never in a response, an error body, an event payload or a tool's request |
 | `cookie`   | `*http.Cookie` | a cookie the logic sets in full: a `@cookie` field of a response or an error body only (see [Cookie attributes](/guide/decorators#field-bindings)) |
 | `any`      | `any`      | an opaque JSON value; see the table below |
 
@@ -164,7 +164,7 @@ type UserList {
 }
 ```
 
-Generic type parameters are bare identifiers starting with an uppercase letter - no constraint or variance syntax. The Go output uses standard Go 1.18+ generics with an implicit `any` constraint; each concrete instantiation also becomes a flat schema in OpenAPI (`Page<User>` emits a component named `PageOfUser`). Inside the generic's body a type parameter hides any declaration of the same name, as in Go. `extend` only applies to `service` - there is no `extend type` / `extend enum`.
+Generic type parameters are bare identifiers starting with an uppercase letter - no constraint or variance syntax. The Go output uses standard Go 1.18+ generics with an implicit `any` constraint; each concrete instantiation also becomes a flat schema in OpenAPI (`Page<User>` emits a component named `PageOfUser`). Inside the generic's body a type parameter hides any declaration of the same name, as in Go. `extend` only applies to `service` and `mcp` - there is no `extend type` / `extend enum`.
 
 A type **argument** cannot carry a trailing `?` (`Page<User?>` is rejected): the optionality has no well-defined position once the argument is substituted into the decl's body, so the Go type and the OpenAPI schema would disagree. Declare the nullability on a concrete field of the generic instead (`type Box<T> { item T? }`, used as `Box<User>`).
 
