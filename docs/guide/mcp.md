@@ -259,6 +259,8 @@ A client that is no browser sends no `Origin` and needs none of this. A page of 
 
 A tool's logic has the `ServiceContext` a method's has. To do what a method does, call that method's logic, as in `orders.NewListOrdersService(l.ctx, l.svcCtx).ListOrders(req)`, rather than writing it twice.
 
+For a whole project, read `example/taskflow` in the repository: its assistant runs the logic of the services beside it, and `mcp_test.go` shows a tool changing what the HTTP API returns.
+
 ## What is not there
 
 - Tools are all a block serves: there are no prompts, resources or progress messages.

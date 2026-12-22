@@ -21,7 +21,8 @@ breaking change to the DSL or the generated layout bumps the major version.
   what a tool does. The new `pkg/mcp` runtime serves the block over Streamable
   HTTP and names the tool and its status on the access line, with the new
   `server.AddAccessFields`. `mcp` and `tool` are not reserved: a field or a
-  package may still take either as its name. See the MCP guide.
+  package may still take either as its name. See the MCP guide and
+  `example/taskflow`.
 
 ## [1.11.0] - 2026-10-11 [UTC+7]
 

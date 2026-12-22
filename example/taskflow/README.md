@@ -18,6 +18,7 @@ The reference build uses an in-memory store, so it runs with nothing installed:
 cd example/taskflow
 go run .
 # API   → http://localhost:8080/api/v1/projects
+# MCP   → http://localhost:8080/api/mcp/assistant
 # Docs  → http://localhost:8080/docs
 # Ready → http://localhost:8080/readyz
 ```
@@ -29,6 +30,12 @@ curl -X POST localhost:8080/api/projects/v1 \
   -d '{"key":"acme","name":"ACME Website"}'
 
 curl localhost:8080/api/projects/v1
+
+# find it as an AI client does, by calling a tool
+curl localhost:8080/api/mcp/assistant \
+  -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"find_projects","arguments":{"name":"acme"}}}'
 ```
 
 ## Deploy with Docker
@@ -59,6 +66,14 @@ non-root, distroless binary that self-healthchecks via `taskflow -healthcheck`.
   (v2 evolves the shape with `ownerId` + `description`) from one binary.
 - Generic pagination envelope `Page<T>` returned by every list endpoint.
 - `@group("admin")` nests the admin service's generated code under `admin/`.
+- **Tools for AI clients**: the `mcp` block in `design/assistant/` lets a model
+  find projects and tasks, add a task and move it. It is one more route on the
+  same server, and each tool runs the logic of an HTTP method, so the API
+  returns what a tool changed (`mcp_test.go` shows it). To connect Claude Code:
+  `claude mcp add --transport http taskflow http://localhost:8080/api/mcp/assistant`.
+  The block has the `AuthRequired` of the services, a stub here that lets every
+  request through; once yours reads a token, add
+  `--header "Authorization: Bearer $TOKEN"`.
 
 **DSL surface** — scalars (`ID`, `Slug`, `Email`, `HexColor`, `Points`), string
 and int enums, mixins (`Timestamps`, `PageParams`), typed errors with bodies,
@@ -82,6 +97,7 @@ design/                 the DSL (source of truth)
   shared/               scalars, mixins, generics, errors, middlewares
   project/              ONE package: v1 primary service + v2 `extend` block
   tasks/  attachments/  admin/
+  assistant/            the mcp block: tools over project/ and tasks/
 internal/
   types/                generated (project/, tasks/, ... — one dir per package)
   transport/ routes/ service/   generated; project/ is nested project/{v1,v2}
