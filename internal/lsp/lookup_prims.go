@@ -76,7 +76,7 @@ func infoOf(d ast.Decl) declInfo {
 	case *ast.EventDecl:
 		return declInfo{"event " + v.Name, v.Doc, protocol.SymbolKindEvent, protocol.CompletionItemKindEvent}
 	case *ast.ServiceDecl:
-		summary := "service " + v.Name
+		summary := v.Keyword() + " " + v.Name
 		if v.Extend {
 			summary = "extend " + summary
 		}

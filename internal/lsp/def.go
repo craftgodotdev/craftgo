@@ -130,7 +130,7 @@ func lookupKindAt(view snapshotView, idx int) semantic.DeclKind {
 }
 
 // headerName returns the index of the name the header of the declaration at
-// keyword kw declares, or extends for `extend service Name`.
+// keyword kw declares or, for an `extend`, extends.
 func headerName(view snapshotView, kw int) int {
 	switch view.kind(kw) {
 	case lexer.KwError, lexer.KwExtend:
@@ -140,14 +140,15 @@ func headerName(view snapshotView, kw int) int {
 }
 
 // isMemberName reports whether identifier idx, in the body of the
-// declaration at keyword kw, names no declaration: a field, a method or a
-// word of its route, or a type parameter of kw's type.
+// declaration at keyword kw, names no declaration: a field, a tool, a method
+// or a word of its route, or a type parameter of kw's type.
 func isMemberName(view snapshotView, kw, idx int) bool {
 	tok := view.tokens[idx]
 	if f, _ := findFieldAtPos(view.file, tok.Pos); f != nil {
 		return true
 	}
-	if declSites[view.kind(kw)].block == blockService && (view.kind(idx-1).IsVerb() || inRoute(view, idx)) {
+	prev := view.kind(idx - 1)
+	if prev == lexer.KwTool || declSites[view.kind(kw)].block == blockService && (prev.IsVerb() || inRoute(view, idx)) {
 		return true
 	}
 	return qualifiedNameAt(view, idx) == tok.Text && slices.Contains(typeParamsAt(view, kw), tok.Text)

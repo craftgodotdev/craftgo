@@ -152,6 +152,7 @@ var declSites = map[lexer.Kind]declSite{
 	lexer.KwMiddleware: {names: semantic.MiddlewareDecls, self: semantic.LvlMiddleware},
 	lexer.KwService:    {names: semantic.ServiceDecls, self: semantic.LvlService, member: semantic.LvlMethod, block: blockService},
 	lexer.KwExtend:     {names: semantic.ServiceDecls, self: semantic.LvlService, member: semantic.LvlMethod, block: blockService},
+	lexer.KwMCP:        {names: semantic.MCPDecls, self: semantic.LvlMCP, member: semantic.LvlTool},
 	lexer.KwEvent:      {names: semantic.EventDecls, self: semantic.LvlEvent, block: blockEvent},
 }
 

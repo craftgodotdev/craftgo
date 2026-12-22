@@ -29,6 +29,7 @@ var declSiteFixtures = map[lexer.Kind]struct{ self, member string }{
 	// An `extend service` takes the method decorators its blocks share plus
 	// @group, which decorator completion narrows the service level to.
 	lexer.KwExtend: {"", "service S { get A /a {} }\nextend service S {\n\t@D\n\tget G /g {}\n}\n"},
+	lexer.KwMCP:    {"@D\nmcp M { @doc(\"t\") tool G {} }\n", "mcp M {\n\t@doc(\"t\") @D\n\ttool G {}\n}\n"},
 	lexer.KwEvent:  {"@D\nevent V { payload P }\ntype P { a string }\n", "event V {\n\t@D\n\tpayload P\n}\ntype P { a string }\n"},
 }
 
