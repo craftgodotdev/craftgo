@@ -125,6 +125,18 @@ func ToolName(name string) string {
 	return FileNameWords(FileCaseSnake, splitWords(name, true))
 }
 
+// ToolTitle returns the words of a tool's [ToolName] as a title, an acronym as
+// it is written: `TrackParcel` → `Track parcel`, `ListSKUs` → `List SKUs`.
+func ToolTitle(name string) string {
+	words := splitWords(name, true)
+	for i, w := range words {
+		if lower := strings.ToLower(w); i > 0 && w[1:] == lower[1:] {
+			words[i] = lower
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 // FileNameWords is [FileName] for pre-split words, so a caller can append a
 // literal word: kebab `auth-middleware`, snake `auth_middleware`, camel `authMiddleware`.
 func FileNameWords(style string, words []string) string {

@@ -89,7 +89,7 @@ func buildOpenAPIDoc(pkg *semantic.Package, tools []operation, cfg *config.Confi
 		OpenAPI: "3.1.0",
 		Info: &openapi3.Info{
 			Title:       cmp.Or(cfg.OpenAPI.Title, pkg.Name, "design"),
-			Version:     cmp.Or(cfg.OpenAPI.Version, "0.1.0"),
+			Version:     cfg.OpenAPI.APIVersion(),
 			Description: cfg.OpenAPI.Description,
 		},
 		Paths:      &openapi3.Paths{},

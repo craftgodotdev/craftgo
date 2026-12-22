@@ -101,6 +101,18 @@ service S { post Make /make { request Req } }`)
 	mustContainAll(t, collapseSpace(raw), `if len(w.V) == 0 || string(w.V) == "null" { return "v" }`)
 }
 
+// A text with a backquote, which would end a raw string, is spelled as a quoted one.
+func TestRawString(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"a":1}`:  "`{\"a\":1}`",
+		"a `word`": "\"a `word`\"",
+	} {
+		if got := rawString(in); got != want {
+			t.Errorf("rawString(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
 // A segment whose bodies all decode straight writes no wire file.
 func TestBodyFileOnlyWhenAWireStructIs(t *testing.T) {
 	pkg := analyze(t, `package design

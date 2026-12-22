@@ -96,16 +96,16 @@ func (svc *ServiceInfo) InheritedDecorators(m *ast.Method, name string) (service
 	ownIgnored := ast.HasDecorator(m.Decorators, chainIgnores[name])
 	ignored = ownIgnored || ast.HasDecorator(inherited, chainIgnores[name])
 	if !ignored && svc.Primary != nil {
-		service = decoratorsNamed(svc.Primary.Decorators, name)
+		service = DecoratorsNamed(svc.Primary.Decorators, name)
 	}
 	if !ownIgnored {
-		member = decoratorsNamed(inherited, name)
+		member = DecoratorsNamed(inherited, name)
 	}
-	return service, append(member, decoratorsNamed(m.Decorators, name)...), ignored
+	return service, append(member, DecoratorsNamed(m.Decorators, name)...), ignored
 }
 
-// decoratorsNamed returns the decorators of ds called name, in order.
-func decoratorsNamed(ds []*ast.Decorator, name string) []*ast.Decorator {
+// DecoratorsNamed returns the decorators of ds called name, in order.
+func DecoratorsNamed(ds []*ast.Decorator, name string) []*ast.Decorator {
 	var out []*ast.Decorator
 	for _, d := range ds {
 		if d != nil && d.Name == name {

@@ -1,0 +1,217 @@
+package golang
+
+import (
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/craftgodotdev/craftgo/internal/ast"
+	"github.com/craftgodotdev/craftgo/internal/config"
+)
+
+// genBlocks writes the routes of the design sources, each tool's schema naming the tool, and
+// returns the project root.
+func genBlocks(t *testing.T, cfg *config.Config, sources ...string) string {
+	t.Helper()
+	proj, root := analyzeProject(t, sources...), t.TempDir()
+	schemas := map[*ast.Method]string{}
+	for s := range projectSegments(proj, cfg.Output.FileCase) {
+		for m := range s.methods() {
+			schemas[m] = `{"title":"` + m.Name + `"}`
+		}
+	}
+	for _, name := range proj.PackageNames() {
+		if err := generateRoutes(proj.Packages[name], cfg, root, buildProjectResolver(proj, cfg, name), schemas); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := generateProjectRoutesUmbrella(proj, cfg, root); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// The routes file of an mcp block matches its golden: one route, and of each tool what the design
+// says, but for a `//` comment.
+func TestGenerateMCPRoute(t *testing.T) {
+	root := genBlocks(t, sampleConfig(), `package shop
+
+middleware SignedIn
+middleware Audit
+middleware Limit
+
+type ParcelReq {
+	@doc("Parcel id.")
+	parcel string
+}
+
+@doc("Ask for the number on the shipping mail.")
+error NotFound ParcelMissing
+
+// The block is for the shop's own AI.
+@doc(`+"`"+`
+Shopping for the signed-in customer.
+Look a product up first.
+`+"`"+`)
+@prefix("/ai")
+@middlewares(SignedIn)
+mcp Assistant {
+	// The API of the carrier is slow.
+	@doc("Where a parcel is now.")
+	@summary("Parcel status")
+	@errors(shared.Busy, ParcelMissing)
+	@middlewares(SignedIn, Audit)
+	@readOnly
+	@closedWorld
+	@timeout(5s)
+	tool TrackParcel { request ParcelReq }
+
+	@doc(" Say \"open\". ")
+	@summary(" ")
+	@middlewares(SignedIn)
+	tool ListSKUs {}
+}
+
+@group("v2")
+@middlewares(shop.Limit)
+@deprecated("Use track_parcel.")
+extend mcp Assistant {
+	@doc("Where a parcel was.")
+	@middlewares(Audit, Limit)
+	@additive
+	@idempotent
+	@hidden
+	tool FindParcel { request ParcelReq }
+}`, `package shared
+@doc("Try again in a minute.")
+error Conflict Busy`)
+	src := readGen(t, root, "internal/routes/assistant/routes.go")
+	mustParseGo(t, src)
+	expectGolden(t, "routes-assistant.go", src)
+}
+
+// A block has one routes file, in the directory of its first tool, for the tools of every @group:
+// their transport packages go by two names where the groups spell one.
+func TestMCPRouteStandsWithTheFirstTool(t *testing.T) {
+	root := genBlocks(t, sampleConfig(), `package shop
+
+mcp Assistant {}
+
+@group("a/b")
+extend mcp Assistant {
+	@doc("Say open.")
+	tool Ping {}
+}
+
+@group("a_b")
+extend mcp Assistant {
+	@doc("Say closed.")
+	tool Pong {}
+}`)
+	src := readGen(t, root, "internal/routes/a/b/routes.go")
+	mustParseGo(t, src)
+	mustContainAll(t, src,
+		"// RegisterRoutes registers the Assistant routes on srv.",
+		`transportAB "github.com/example/app/internal/transport/a/b"`,
+		`transportAB2 "github.com/example/app/internal/transport/a_b"`,
+		"transportAB.Ping(svcCtx)",
+		"transportAB2.Pong(svcCtx)",
+	)
+	for _, dir := range []string{"a_b", "assistant"} {
+		if _, err := os.Stat(filepath.Join(root, "internal/routes", dir)); !os.IsNotExist(err) {
+			t.Errorf("routes/%s must not exist: %v", dir, err)
+		}
+	}
+	all := readGen(t, root, "internal/routes/routes.go")
+	mustParseGo(t, all)
+	if n := strings.Count(all, ".RegisterRoutes(srv, svcCtx)"); n != 1 {
+		t.Errorf("want 1 umbrella call for the block, got %d:\n%s", n, all)
+	}
+}
+
+// A service and mcp blocks sharing a @group share one routes file.
+func TestMCPBlocksShareTheRoutesFileOfTheirGroup(t *testing.T) {
+	cfg := sampleConfig()
+	cfg.OpenAPI = config.OpenAPI{Version: "2.0.0"}
+	root := genBlocks(t, cfg, `package shop
+
+@group("shared")
+@prefix("/")
+@doc(" ")
+mcp Clerk {
+	@doc("Say open.")
+	tool Ping {}
+}
+
+// Clients do not read this.
+@group("shared")
+@closedWorld
+mcp Desk {
+	@doc("Say closed.")
+	tool Pong {}
+}
+
+@group("shared")
+service Orders {
+	get List /orders {}
+}`)
+	src := readGen(t, root, "internal/routes/shared/routes.go")
+	mustParseGo(t, src)
+	mustContainAll(t, src,
+		"// RegisterRoutes registers the Clerk, Desk and Orders routes of group shared on srv.",
+		`srv.Handle("GET /orders", transportShared.List(svcCtx))`,
+		`srv.Handle("POST /{$}", mcp.Handler(srv, mcp.Info{`,
+		`srv.Handle("POST /desk", mcp.Handler(srv, mcp.Info{`,
+		"transportShared.Ping(svcCtx)",
+		"transportShared.Pong(svcCtx)",
+		`Version: "2.0.0",`,
+		"ClosedWorld: true,",
+	)
+	mustContainNone(t, src, "Instructions")
+}
+
+// The @errors of a tool give the @doc of each error once, by the code the error answers with. An
+// error without text says nothing, and two of one code say both.
+func TestMCPErrorTexts(t *testing.T) {
+	proj := analyzeProject(t, `package shop
+@doc("Ask for the number.")
+error NotFound Missing
+@doc(" ")
+error NotFound Blank
+// The model does not read this.
+error NotFound Bare
+
+mcp Assistant {
+	@doc("Say open.")
+	@errors(Missing, Blank, Closed, Bare)
+	@errors(shop.Missing, shared.Missing)
+	tool Ping {}
+}`, `package shared
+@doc("Give another number.")
+error NotFound Missing
+@doc("Come back tomorrow. ")
+error Conflict Closed`)
+	svc := proj.Packages["shop"].Services["Assistant"]
+	got := errorTexts(svc.Decorators(svc.Methods[0]), "shop", proj)
+	want := map[string]string{
+		"MISSING": "Ask for the number.\nGive another number.",
+		"CLOSED":  "Come back tomorrow.",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("errorTexts = %q, want %q", got, want)
+	}
+}
+
+// The Go target shares no code with the document's: codegen hands it the schemas of the tools.
+func TestTheGoTargetDoesNotImportTheDocsTarget(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, out)
+	}
+	if strings.Contains(string(out), "internal/codegen/docs") {
+		t.Error("codegen/golang imports codegen/docs")
+	}
+}

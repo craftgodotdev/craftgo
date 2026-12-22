@@ -156,6 +156,22 @@ func TestToolNameKeepsPluralAcronyms(t *testing.T) {
 	}
 }
 
+// A tool's title is its name in words, an acronym as it is written.
+func TestToolTitle(t *testing.T) {
+	for name, want := range map[string]string{
+		"TrackParcel": "Track parcel",
+		"ListSKUs":    "List SKUs",
+		"HTTPPing":    "HTTP ping",
+		"GetOrderURL": "Get order URL",
+		"GetAVideoV2": "Get a video v2",
+		"Search":      "Search",
+	} {
+		if got := ToolTitle(name); got != want {
+			t.Errorf("ToolTitle(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestFileNameWordsSuffix(t *testing.T) {
 	// An appended literal word takes the case's separator.
 	words := append(SplitFieldName("AuthRequired"), "middleware")

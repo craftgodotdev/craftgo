@@ -217,6 +217,34 @@ service S { get Get /g { response Resp } }`, setup: func(*config.Config) {}},
 	}
 }
 
+// A tool gets the schema of its arguments on a run that writes no document
+// too, from types whose component names the document would refuse.
+func TestAToolHasItsSchemaWithoutTheDocument(t *testing.T) {
+	proj := analyzeProject(t, `package p
+type Order { id string }
+type PageOfOrder { hijacked string }
+type Page<T> { items T[] }
+type Resp { real Page<Order>  fake PageOfOrder }
+service S { get Get /g { response Resp } }
+mcp Desk {
+	@doc("Look.")
+	tool Look { request Resp }
+}`)
+	dir := t.TempDir()
+	if err := Generate(Inputs{Design: proj}, eventsConfig(), dir, config.LangGo); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, "internal", "routes", "desk", "routes.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"InputSchema: `{", `"items":`, `"hijacked":`} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("no %s in the routes of the block:\n%s", want, src)
+		}
+	}
+}
+
 // A new main.go embeds the OpenAPI document when the run writes it or finds
 // it on disk, and only then: `--target go` on a fresh project embeds none.
 func TestMainEmbedsTheDocumentOnlyWhenOneExists(t *testing.T) {

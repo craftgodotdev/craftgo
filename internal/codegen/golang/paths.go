@@ -163,6 +163,12 @@ func (s segment) methods() iter.Seq[*ast.Method] {
 	}
 }
 
+// registers reports whether s has a routes.go. The tools of an mcp block share one route, which
+// stands in the segment of the first.
+func (s segment) registers() bool {
+	return !s.svc.MCP() || semantic.MethodGroupOf(s.svc, s.svc.Methods[0]) == s.group
+}
+
 // segments yields pkg's services once per @group their methods use, in service and group order.
 func segments(pkg *semantic.Package, fileCase string) iter.Seq[segment] {
 	return func(yield func(segment) bool) {

@@ -38,7 +38,7 @@ service Orders {
 	cfg := sampleConfig()
 	cfg.Output.Middleware = "./internal/middleware"
 	root := t.TempDir()
-	if err := Generate(proj, nil, cfg, root); err != nil {
+	if err := Generate(proj, nil, cfg, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	read := func(rel string) string {

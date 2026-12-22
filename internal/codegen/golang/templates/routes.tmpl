@@ -1,9 +1,54 @@
 package {{.Package}}
 
 {{.ImportDecl}}
-// RegisterRoutes registers the {{.Service}} routes{{if .Group}} of group {{.Group}}{{end}} on srv.
+// RegisterRoutes registers the {{.Service}} routes{{if and .Group .Routes}} of group {{.Group}}{{end}} on srv.
 func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 {{- range .Routes}}
 	srv.Handle({{printf "%q" .Pattern}}, {{.HandlerCall}}{{if .Middlewares}}, {{.Middlewares}}{{end}})
+{{- end}}
+{{- range .Blocks}}
+	srv.Handle({{printf "%q" .Pattern}}, mcp.Handler(srv, mcp.Info{
+		Name:    {{printf "%q" .Name}},
+		Version: {{printf "%q" .Version}},
+{{- if .Instructions}}
+		Instructions: {{printf "%q" .Instructions}},
+{{- end}}
+	}
+{{- range .Tools}}, mcp.Tool{
+		Name:        {{printf "%q" .Name}},
+		Title:       {{printf "%q" .Title}},
+		Description: {{printf "%q" .Description}},
+		InputSchema: {{.InputSchema}},
+{{- if .ReadOnly}}
+		ReadOnly: true,
+{{- end}}
+{{- if .Additive}}
+		Additive: true,
+{{- end}}
+{{- if .Idempotent}}
+		Idempotent: true,
+{{- end}}
+{{- if .ClosedWorld}}
+		ClosedWorld: true,
+{{- end}}
+{{- if .Hidden}}
+		Hidden: true,
+{{- end}}
+{{- if .Timeout}}
+		Timeout: {{.Timeout}},
+{{- end}}
+{{- if .Errors}}
+		Errors: map[string]string{
+{{- range $code, $doc := .Errors}}
+			{{printf "%q" $code}}: {{printf "%q" $doc}},
+{{- end}}
+		},
+{{- end}}
+{{- if .Middlewares}}
+		Middlewares: server.NewChain({{.Middlewares}}),
+{{- end}}
+		Handler: {{.Handler}},
+	}
+{{- end}}){{if .Middlewares}}, {{.Middlewares}}{{end}})
 {{- end}}
 }

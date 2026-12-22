@@ -21,8 +21,14 @@ import (
 // once and without its package qualifier; middleware names are unique across the project.
 func middlewareNames(svc *semantic.ServiceInfo, m *ast.Method) []string {
 	service, member, _ := svc.InheritedDecorators(m, "middlewares")
+	return middlewareRefs(slices.Concat(service, member))
+}
+
+// middlewareRefs lists the middlewares the @middlewares decorators ds name, in order, each once and
+// without its package qualifier.
+func middlewareRefs(ds []*ast.Decorator) []string {
 	var names []string
-	for _, d := range slices.Concat(service, member) {
+	for _, d := range ds {
 		for _, n := range ast.ArgNames(d) {
 			if name := n.Value[strings.LastIndexByte(n.Value, '.')+1:]; !slices.Contains(names, name) {
 				names = append(names, name)
@@ -113,18 +119,22 @@ type routesData struct {
 	Group      string
 	ImportDecl string
 	Routes     []routeEntry
+	Blocks     []mcpEntry
 }
 
-// generateRoutes writes one output.routes/<segment>/routes.go per segment pkg's services occupy;
-// services sharing a segment through @group share its RegisterRoutes.
-func generateRoutes(pkg *semantic.Package, cfg *config.Config, projectRoot string) error {
+// generateRoutes writes one output.routes/<segment>/routes.go per segment pkg's services register
+// in; services sharing a segment through @group share its RegisterRoutes. schemas holds the JSON
+// Schema of each tool's arguments.
+func generateRoutes(pkg *semantic.Package, cfg *config.Config, projectRoot string, r *projectResolver, schemas map[*ast.Method]string) error {
 	bySeg := map[string][]segment{}
 	for s := range segments(pkg, cfg.Output.FileCase) {
-		bySeg[s.dir] = append(bySeg[s.dir], s)
+		if s.registers() {
+			bySeg[s.dir] = append(bySeg[s.dir], s)
+		}
 	}
 	// The analyser rejects a segment shared across DSL packages or repeating a method name.
 	for _, dir := range slices.Sorted(maps.Keys(bySeg)) {
-		if err := generateRoutesForSegment(bySeg[dir], cfg, projectRoot); err != nil {
+		if err := generateRoutesForSegment(bySeg[dir], cfg, projectRoot, r, schemas); err != nil {
 			return err
 		}
 	}
@@ -134,7 +144,7 @@ func generateRoutes(pkg *semantic.Package, cfg *config.Config, projectRoot strin
 // generateProjectRoutesUmbrella writes output.routes/routes.go, whose RegisterAll calls every
 // segment's RegisterRoutes; no file is written when no service has a method.
 func generateProjectRoutesUmbrella(proj *semantic.Project, cfg *config.Config, projectRoot string) error {
-	entries := slices.Collect(projectSegments(proj, cfg.Output.FileCase))
+	entries := slices.DeleteFunc(slices.Collect(projectSegments(proj, cfg.Output.FileCase)), func(s segment) bool { return !s.registers() })
 	if len(entries) == 0 {
 		return nil
 	}
@@ -166,9 +176,9 @@ type routesAllData struct {
 	Registrars []string
 }
 
-// generateRoutesForSegment writes the routes.go of the segment contribs share: each contributor's
-// methods in source order, all through the segment's one transport package.
-func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoot string) error {
+// generateRoutesForSegment writes the routes.go of the segment contribs share: each service's
+// methods in source order, all through the segment's one transport package, then the mcp blocks.
+func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoot string, r *projectResolver, schemas map[*ast.Method]string) error {
 	lead := contribs[0]
 	out := outputsOf(cfg)
 	imports := newImportSet(cfg.Package, nil, goImport{}, routesNames)
@@ -181,6 +191,10 @@ func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoo
 		Group:   lead.group,
 	}
 	for _, c := range contribs {
+		if c.svc.MCP() {
+			data.Blocks = append(data.Blocks, buildMCPEntry(c, cfg, r, imports, schemas))
+			continue
+		}
 		for m := range c.methods() {
 			full := route.ServePath(cfg.OpenAPI.BasePath, c.svc.Primary, m)
 			mws := middlewareNames(c.svc, m)

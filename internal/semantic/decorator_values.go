@@ -31,7 +31,7 @@ func CrossFieldNames(d *ast.Decorator) []string { return distinctNames(d) }
 
 // ErrorRefs returns the distinct error names of every `@errors` in ds, in
 // order.
-func ErrorRefs(ds []*ast.Decorator) []string { return distinctNames(decoratorsNamed(ds, "errors")...) }
+func ErrorRefs(ds []*ast.Decorator) []string { return distinctNames(DecoratorsNamed(ds, "errors")...) }
 
 // distinctNames returns the names ds list, each once, in order.
 func distinctNames(ds ...*ast.Decorator) []string {

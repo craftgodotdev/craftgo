@@ -122,6 +122,43 @@ const routesOnlyManifest = `output:
   openapi:    "-"
 `
 
+// toolsOnlyDesign declares no HTTP method: its one route is an mcp block's, whose tools all sit in
+// a @group. Its package has the name of the runtime package that route imports.
+const toolsOnlyDesign = `package mcp
+
+middleware Guard
+
+type FindReq {
+	word string @minLength(1) @doc("The ` + "`word`" + ` to look for.")
+}
+
+type Thing {
+	id string
+}
+
+@doc("Look for another word.")
+error NotFound NoThing
+
+@middlewares(Guard)
+mcp Desk {
+}
+
+@group("desk/v2")
+@middlewares(Guard)
+extend mcp Desk {
+	@doc("Find a thing by a word.")
+	@errors(NoThing)
+	@timeout(5s)
+	tool FindThing {
+		request  FindReq
+		response Thing
+	}
+
+	@doc("Say the desk is open.")
+	tool Ping {}
+}
+`
+
 // scaffoldShape is one generated project: the design that produces it,
 // the gen-once files it must contain, and whether the compiler links it
 // or only type-checks it.
@@ -169,6 +206,17 @@ var scaffoldShapes = []scaffoldShape{
 			"svccontext/svccontext.go": "svccontext.go.tmpl",
 			"internal/service/thing_service/get_thing.go": "service.tmpl",
 		},
+	},
+	{
+		name:     "tools only",
+		manifest: routesOnlyManifest,
+		design:   toolsOnlyDesign,
+		goScaffolds: map[string]string{
+			"main.go":                                "main.tmpl",
+			"internal/service/desk/v2/find_thing.go": "service.tmpl",
+			"internal/service/desk/v2/ping.go":       "service.tmpl",
+		},
+		link: true,
 	},
 	{
 		// With no HTTP method no main.go is written; the rest must still compile.

@@ -179,7 +179,7 @@ func runValidateGen(t *testing.T, src string) string {
 // genRoutes writes pkg's routes files and the umbrella as a single-package project.
 func genRoutes(t *testing.T, pkg *semantic.Package, cfg *config.Config, root string) error {
 	t.Helper()
-	if err := generateRoutes(pkg, cfg, root); err != nil {
+	if err := generateRoutes(pkg, cfg, root, nil, nil); err != nil {
 		return err
 	}
 	proj := &semantic.Project{Packages: map[string]*semantic.Package{pkg.Name: pkg}}

@@ -139,7 +139,11 @@ func emit(in Inputs, cfg *config.Config, projectRoot string, sel map[string]bool
 		}
 	}
 	if sel[config.LangGo] {
-		if err := golang.Generate(in.Design, in.Protos, cfg, projectRoot); err != nil {
+		schemas, err := docs.ToolSchemas(in.Design)
+		if err != nil {
+			return fmt.Errorf("tool schemas: %w", err)
+		}
+		if err := golang.Generate(in.Design, in.Protos, cfg, projectRoot, schemas); err != nil {
 			return err
 		}
 	}

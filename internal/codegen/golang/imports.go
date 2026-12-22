@@ -35,6 +35,7 @@ const localAlias = "types"
 // The runtime packages generated files import.
 const (
 	serverImport        = "github.com/craftgodotdev/craftgo/pkg/server"
+	mcpImport           = "github.com/craftgodotdev/craftgo/pkg/mcp"
 	rpcImport           = "github.com/craftgodotdev/craftgo/pkg/rpc"
 	logImport           = "github.com/craftgodotdev/craftgo/pkg/log"
 	eventsRuntimeImport = "github.com/craftgodotdev/craftgo/pkg/events"
@@ -50,7 +51,7 @@ var (
 	eventsNames     = []string{"craftevents", "fmt"}
 	grpcMethodNames = []string{"context", "rpc", "grpc", "service"}
 	wiringGRPCNames = []string{"context", "rpc", "svccontext", "ctx", "srv", "svcCtx"}
-	routesNames     = []string{"time", "server", "svccontext", "srv", "svcCtx"}
+	routesNames     = []string{"time", "server", "mcp", "svccontext", "srv", "svcCtx"}
 	typesNames      = []string{"wire"}
 	errorsNames     = []string{"json", "http", "strconv", "wire", "e", "w", "body", "cs", "_d", "_c"}
 	validateNames   = append([]string{"fmt", "regexp", "utf8", "reflect", "mime", "strings", "v", "item", "seen", "_mt", "multipart"}, formatPackages()...)
