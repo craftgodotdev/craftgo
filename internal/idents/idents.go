@@ -42,7 +42,11 @@ func GoFieldName(name string) string {
 // SplitFieldName splits s into words on `_`, `-` and camelCase boundaries.
 // A run of capitals stays one word until the capital that starts a lowercase
 // word: `HTTPRequest` → `HTTP`, `Request`.
-func SplitFieldName(s string) []string {
+func SplitFieldName(s string) []string { return splitWords(s, false) }
+
+// splitWords is [SplitFieldName]; plurals keeps a plural acronym one word:
+// `ListSKUs` → `List`, `SKUs`, not `List`, `SK`, `Us`.
+func splitWords(s string, plurals bool) []string {
 	if s == "" {
 		return nil
 	}
@@ -68,13 +72,29 @@ func SplitFieldName(s string) []string {
 			case isUpper(r) && isLower(prev):
 				flush()
 			case isUpper(r) && isUpper(prev) && i+1 < len(runes) && isLower(runes[i+1]):
-				flush()
+				if !plurals || !endsPlural(current.String(), runes[i:]) {
+					flush()
+				}
 			}
 		}
 		current.WriteRune(r)
 	}
 	flush()
 	return parts
+}
+
+// endsPlural reports whether rest, what follows the capitals caps in a name,
+// opens with the end of a plural acronym: the `Us` of `SKUs`. An `As` or `Is`
+// before another word is a word itself behind three capitals or a common
+// initialism, `PDFAsImage`, and ends an acronym behind fewer, `APIsByOwner`.
+func endsPlural(caps string, rest []rune) bool {
+	switch {
+	case rest[1] != 's' || len(rest) > 2 && rest[2] >= 'a' && rest[2] <= 'z':
+		return false
+	case len(rest) > 2 && (rest[0] == 'A' || rest[0] == 'I'):
+		return len(caps) < 3 && !commonInitialisms[strings.ToLower(caps)]
+	}
+	return true
 }
 
 // KebabCase lowercases the words of [SplitFieldName] and joins them with `-`:
@@ -96,6 +116,13 @@ const (
 // → `create-user`; "" is [DefaultFileCase].
 func FileName(name, style string) string {
 	return FileNameWords(style, SplitFieldName(name))
+}
+
+// ToolName returns the name AI clients know a tool by, in snake_case whatever
+// `output.fileCase` says: `TrackParcel` → `track_parcel`. It keeps the plural
+// acronym a file name tears: `ListSKUs` → `list_skus`, in `list_sk_us.go`.
+func ToolName(name string) string {
+	return FileNameWords(FileCaseSnake, splitWords(name, true))
 }
 
 // FileNameWords is [FileName] for pre-split words, so a caller can append a

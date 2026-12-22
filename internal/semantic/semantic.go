@@ -128,7 +128,7 @@ func (a *analyzer) runDecoratorPhase(files []*ast.File) {
 }
 
 // runShapePhase checks the structural rules: field, enum, method, mixin,
-// route and event shapes.
+// route, event and tool shapes.
 func (a *analyzer) runShapePhase(files []*ast.File) {
 	a.checkFieldUniqueness()
 	a.checkEnums()
@@ -143,6 +143,7 @@ func (a *analyzer) runShapePhase(files []*ast.File) {
 	a.checkFilePosition()
 	a.checkCookiePosition()
 	a.checkEvents()
+	a.checkTools()
 }
 
 // runRefPhase checks every type reference.

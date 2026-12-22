@@ -125,7 +125,7 @@ const (
 	// sits in a type a request, a response or an error body holds as a nested value.
 	CodeBindingNested = "binding/nested"
 	// CodeFilePosition fires when a `file` sits below a request's top level, or in a response, an
-	// error body or an event payload.
+	// error body, an event payload or a tool's request.
 	CodeFilePosition = "binding/file-position"
 	// CodeCookiePosition fires when a `cookie` is not the type of a `@cookie` field a response or
 	// an error body sets: in a request, without `@cookie`, or in an array, a map or a generic
@@ -203,6 +203,19 @@ const (
 	CodeEventContractFormat = "event/contract-format"
 	// CodeEventDuplicate fires when one package declares two events of the same name.
 	CodeEventDuplicate = "event/duplicate-name"
+	// CodeToolDocMissing fires when a tool has no `@doc`, or one without text.
+	CodeToolDocMissing = "tool/doc-missing"
+	// CodeToolBinding fires when a tool's request or response reaches a field bound to `@path`, `@query`,
+	// `@header`, `@cookie` or `@form`.
+	CodeToolBinding = "tool/binding"
+	// CodeToolArgumentName fires when an AI client refuses the name of a tool's argument.
+	CodeToolArgumentName = "tool/argument-name"
+	// CodeToolRecursiveRequest fires when a tool's request reaches a type that contains itself.
+	CodeToolRecursiveRequest = "tool/recursive-request"
+	// CodeToolNameClash fires when two tools of one mcp block have one name for an AI client.
+	CodeToolNameClash = "tool/name-clash"
+	// CodeToolNameLength fires when the name an AI client knows a tool by is longer than it takes.
+	CodeToolNameLength = "tool/name-length"
 )
 
 // related returns a one-entry [lexer.Related] list.

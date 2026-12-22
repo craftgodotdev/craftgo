@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 	"strings"
 	"testing"
@@ -48,6 +49,20 @@ extend mcp A { @doc("x") tool Two {} }`)
 	} {
 		if got := c.svc.MCP(); got != c.want {
 			t.Errorf("(%+v).MCP() = %v, want %v", c.svc, got, c.want)
+		}
+	}
+}
+
+// A loop over the blocks of one kind stops where its body does.
+func TestBlockLoopsStop(t *testing.T) {
+	proj, diags := AnalyzeProject(parseFiles(t, "package a service S {} service T {} mcp A {} mcp B {}", "package b mcp C {}"), Options{})
+	expectNoDiags(t, diags)
+	pkg := proj.Packages["a"]
+	for _, loop := range []iter.Seq2[string, *ServiceInfo]{pkg.httpServices(), pkg.blocks(true)} {
+		n := 0
+		loop(func(string, *ServiceInfo) bool { n++; return false })
+		if n != 1 {
+			t.Errorf("the loop went on to %d blocks, want 1", n)
 		}
 	}
 }

@@ -154,21 +154,15 @@ func (a *analyzer) dedupeKeyProblem(t *ast.TypeRef, view, path string, seen map[
 // every member, mixin members included, must be compared by value, and no
 // member may be a pointer. A revisited instance is a cycle and passes.
 func (a *analyzer) structDedupeProblem(t *ast.TypeRef, view, path string, seen map[string]bool) string {
-	pkg, sym := a.proj.resolve(view, t.Named.Name)
-	if pkg == nil || pkg.Types[sym] == nil {
-		return ""
-	}
-	td := pkg.Types[sym]
-	args, key := a.proj.walkedInstance(pkg, td, t.Named)
-	if seen[key] {
+	td, key := a.proj.walkedStruct(view, t.Named)
+	if td == nil || seen[key] {
 		return ""
 	}
 	seen[key] = true
 	if path == "" {
 		path = t.String()
 	}
-	fields, _ := a.proj.flattenFields(view, pkg.Name, td.Body, td.TypeParams, args, nil)
-	for _, ff := range fields {
+	for _, ff := range a.proj.walkedFields(view, t.Named) {
 		m := ff.Field
 		member := path + "." + m.Name
 		if ResolveField(m, a.proj.Packages[view], a.proj).GoPointer() {

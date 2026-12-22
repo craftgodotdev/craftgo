@@ -123,10 +123,13 @@ func (p *Package) ServiceNames() []string {
 
 // httpServices returns p's services by name, in name order, without its mcp
 // blocks: a tool is no HTTP operation, and none of its fields binds.
-func (p *Package) httpServices() iter.Seq2[string, *ServiceInfo] {
+func (p *Package) httpServices() iter.Seq2[string, *ServiceInfo] { return p.blocks(false) }
+
+// blocks returns p's mcp blocks, or its services, by name, in name order.
+func (p *Package) blocks(mcp bool) iter.Seq2[string, *ServiceInfo] {
 	return func(yield func(string, *ServiceInfo) bool) {
 		for _, name := range p.ServiceNames() {
-			if si := p.Services[name]; !si.MCP() && !yield(name, si) {
+			if si := p.Services[name]; si.MCP() == mcp && !yield(name, si) {
 				return
 			}
 		}

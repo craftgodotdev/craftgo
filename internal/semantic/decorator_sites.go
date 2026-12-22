@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -103,6 +104,7 @@ func (a *analyzer) checkDecoratorSites(files []*ast.File) {
 	for _, s := range decoratorSites(files) {
 		a.checkDecoratorDuplicates(s)
 		a.checkPlacement(s)
+		a.checkHintConflicts(s)
 		a.checkDecoratorArgs(s)
 		a.checkDecoratorRefs(s)
 		if f := s.field; f != nil {
@@ -164,6 +166,33 @@ func (a *analyzer) checkDecoratorDuplicates(s decoratorSite) {
 			continue
 		}
 		seen[d.Name] = d.Pos
+	}
+}
+
+// checkHintConflicts rejects @additive and @idempotent, which say how a call
+// changes things, beside the @readOnly of a tool or of an `extend mcp` block,
+// at the later of the two. A pair the block writes is reported there alone.
+func (a *analyzer) checkHintConflicts(s decoratorSite) {
+	decs := slices.Concat(s.inherited, s.decs)
+	readOnly := ast.FindDecorator(decs, "readOnly")
+	if readOnly == nil || !s.allows("readOnly") {
+		return
+	}
+	for _, name := range []string{"additive", "idempotent"} {
+		hint := ast.FindDecorator(decs, name)
+		if hint == nil {
+			continue
+		}
+		first, later := readOnly, hint
+		if comparePos(hint.Pos, readOnly.Pos) < 0 {
+			first, later = hint, readOnly
+		}
+		if slices.Contains(s.inherited, later) {
+			continue
+		}
+		d := a.diag(later.Pos, decoratorEnd(later), lexer.SeverityError, CodeDecoratorConflict,
+			"@%s on %s says how a call changes things, but @readOnly says it changes nothing - drop one of the two", name, s.label)
+		d.Related = related(first.Pos, "@"+first.Name+" declared here")
 	}
 }
 
