@@ -12,10 +12,10 @@ import (
 )
 
 // operationUses is what [dropHiddenOnly] weighs: the methods `@hidden` leaves
-// out and the documented ones, and the operations of the hidden ones, built
-// aside with the `<stem>ReqBody` and `<stem>RespBody` components they ref;
-// and what [dropBodylessRequests] does: whether a documented operation takes
-// a body from each request type.
+// out, the tools among them, and the documented ones, and the operations of
+// the hidden methods, built aside with the `<stem>ReqBody` and
+// `<stem>RespBody` components they ref; and what [dropBodylessRequests] does:
+// whether a documented operation takes a body from each request type.
 type operationUses struct {
 	hidden, shown []operation
 	built         []*openapi3.Operation

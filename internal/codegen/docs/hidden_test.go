@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -195,5 +196,97 @@ service S {
 	}, &config.Config{})
 	if _, ok := doc.Components.Schemas["Base"]; !ok {
 		t.Errorf("Base dropped; schemas = %v", slices.Sorted(maps.Keys(doc.Components.Schemas)))
+	}
+}
+
+// A tool is no operation: the document of a design with an mcp block is, byte for byte, the one it
+// has without the block and what only its tools use - a type, an enum, a scalar, a map key, a
+// generic instance, a mixin, an error - whatever the names of the block and its tools.
+func TestToolsLeaveTheDocument(t *testing.T) {
+	const app = `package shop
+type Shared { id string }
+type Orphan { note string }
+type Page<T> { items T[] }
+error Conflict Clash
+@doc("Orders.")
+service Orders {
+	@errors(Clash)
+	post Find /find { request Shared  response Page<Shared> }
+	get Track /track { response Shared }
+}`
+	const toolTypes = `package shop
+enum Kind { Big  Small }
+enum Key { A  B }
+scalar Code string
+type Base { base string }
+type Only {
+	Base
+	kind   Kind
+	code   Code
+	by     map<Key, int>
+	kinds  Page<Kind>
+	shared Shared
+}
+type Hint { text string }
+error NotFound Missing { hint Hint }
+`
+	document := func(src map[string]string) string {
+		t.Helper()
+		doc, err := buildProjectDocument(analyzeFiles(t, src), &config.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := marshalDocument(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	want := document(map[string]string{"shop/shop.craftgo": app})
+	mustContainAll(t, want, "title: shop", "ClashErr:", "Orphan:", "PageOfShared:", "FindReqBody:", "operationId: Find\n", "- Orders")
+	for name, tools := range map[string]map[string]string{
+		"in the services' package": {"shop/tools.craftgo": toolTypes + `
+@doc("Shopping.")
+mcp Assistant {
+	@doc("Find.") @errors(Missing, Clash) tool Find { request Only  response Page<Only> }
+}
+extend mcp Assistant {
+	@doc("Track.") tool Track { request Shared  response Shared }
+}`},
+		"in a package before it": {"ai/ai.craftgo": `package ai
+@doc("Shopping.")
+mcp Assistant { @doc("Find.") tool Find { request shop.Shared  response shop.Page<shop.Shared> } }`},
+	} {
+		tools["shop/shop.craftgo"] = app
+		if got := document(tools); got != want {
+			t.Errorf("tools %s change the document:\n%s", name, firstDiff(want, got))
+		}
+	}
+}
+
+// A design of tools and no method has an empty document of the unused declarations, named after its
+// first package that holds more than mcp blocks, else after its first.
+func TestDocumentOfToolsAlone(t *testing.T) {
+	const (
+		block = "@doc(\"A.\") mcp %s { @doc(\"Do.\") tool Do { %s } }"
+		app   = "package app\ntype Req { id string }\ntype Unused { id string }"
+	)
+	for _, c := range []struct {
+		ai, app, title string
+		schemas        []string
+	}{
+		{"package ai\n" + fmt.Sprintf(block, "A", "request app.Req"), app, "app", []string{"Unused"}},
+		{"package ai\n" + fmt.Sprintf(block, "A", ""), "package app\n" + fmt.Sprintf(block, "B", ""), "ai", nil},
+		{"package ai\ntype Kept { id string }\n" + fmt.Sprintf(block, "A", "request app.Req"), app, "ai", []string{"Kept", "Unused"}},
+		{"package ai", app, "ai", []string{"Req", "Unused"}},
+	} {
+		doc, err := buildProjectDocument(analyzeFiles(t, map[string]string{"ai/ai.craftgo": c.ai, "app/app.craftgo": c.app}), &config.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		schemas := slices.Sorted(maps.Keys(doc.Components.Schemas))
+		if doc.Info.Title != c.title || doc.Paths.Len() != 0 || !slices.Equal(schemas, c.schemas) {
+			t.Errorf("%s: title %q, %d paths, schemas %v; want %q, none, %v", c.ai, doc.Info.Title, doc.Paths.Len(), schemas, c.title, c.schemas)
+		}
 	}
 }

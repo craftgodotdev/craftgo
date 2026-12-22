@@ -69,7 +69,8 @@ func buildProjectDocument(proj *semantic.Project, cfg *config.Config) (*openapi3
 	if dups := projectMergeCollisions(proj); len(dups) > 0 {
 		return nil, mergeCollisionError(dups)
 	}
-	return buildOpenAPIDoc(mergeProjectForOpenAPI(proj), cfg)
+	pkg, tools := mergeProjectForOpenAPI(proj)
+	return buildOpenAPIDoc(pkg, tools, cfg)
 }
 
 // mergeCollisionError is the error for the names [projectMergeCollisions]
@@ -78,9 +79,9 @@ func mergeCollisionError(dups []string) error {
 	return fmt.Errorf("cross-package OpenAPI name collision: %s - a type/enum/error/scalar in one package disambiguates to a component name another package already declares, which would silently drop one schema and advertise the wrong shape. Rename one of the clashing declarations", strings.Join(dups, ", "))
 }
 
-// buildOpenAPIDoc builds pkg's document; its title, unless the manifest sets
-// one, is the package name, else "design".
-func buildOpenAPIDoc(pkg *semantic.Package, cfg *config.Config) (*openapi3.T, error) {
+// buildOpenAPIDoc builds pkg's document, without what only tools use; its
+// title, unless the manifest sets one, is the package name, else "design".
+func buildOpenAPIDoc(pkg *semantic.Package, tools []operation, cfg *config.Config) (*openapi3.T, error) {
 	if errs := validateSecuritySchemes(cfg, usedSecuritySchemes(pkg)); len(errs) > 0 {
 		return nil, fmt.Errorf("security scheme errors:\n  %s", strings.Join(errs, "\n  "))
 	}
@@ -101,6 +102,7 @@ func buildOpenAPIDoc(pkg *semantic.Package, cfg *config.Config) (*openapi3.T, er
 	names := &schemaNames{}
 	addSchemas(doc, pkg, registry, names)
 	ops, uses, shared := addPaths(doc, pkg, registry, names)
+	uses.hidden = append(uses.hidden, tools...)
 	if base := serverPath(cfg.OpenAPI.BasePath); base != "" {
 		doc.Servers = openapi3.Servers{basePathServer(base, ops, registry.resolver)}
 	}
