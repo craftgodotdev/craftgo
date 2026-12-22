@@ -6,7 +6,8 @@ description: How a craftgo project fits together - the files you write, what cra
 # Architecture
 
 craftgo is a design-first framework for Go. You describe your types, their
-validators, your HTTP services and your event contracts in a small DSL.
+validators, your HTTP services, the tools AI clients call and your event
+contracts in a small DSL.
 `craftgo gen` turns that design into ordinary Go - structs with `Validate()`
 methods, `net/http` handlers, one descriptor per event contract - plus an
 OpenAPI document. The generated code calls craftgo's runtime packages and your
@@ -23,7 +24,8 @@ they import come out the other.
 Three things, and craftgo never overwrites any of them.
 
 - **`design/<package>/*.craftgo`** - the design: types, validators, enums,
-  errors, HTTP services, event contracts. See [DSL Basics](/guide/dsl-basics).
+  errors, HTTP services, tools for AI clients, event contracts. See
+  [DSL Basics](/guide/dsl-basics).
 - **`design/craftgo.design.yaml`** - the manifest: where each generated
   artefact lands, and the OpenAPI metadata. See
   [Configuration](/guide/configuration).
@@ -54,9 +56,10 @@ Four kinds of artefact, each from the same design.
   and the typed errors. A package that declares no type, scalar, enum or error
   gets no folder, and `validate.go` is written for a package that declares a
   type or an enum, a scalar with validators, or an error with fields.
-- **Transport, routes and wiring** - one `http.HandlerFunc` factory per method,
-  the per-service route registration, and `wiring.Register`, the single call
-  `main.go` makes to attach the design to the server.
+- **Transport, routes and wiring** - one `http.HandlerFunc` factory per method
+  or tool, the per-service route registration, in which an `mcp` block is one
+  route, and `wiring.Register`, the single call `main.go` makes to attach the
+  design to the server.
 - **`events.go`** - one file per design package that declares an `event`: a
   contract constant and an `events.Event[T]` descriptor per event, and nothing
   else. Which events a deployable listens to is its own Go.
@@ -74,13 +77,15 @@ pb code with the plugins' own header), and `openapi.yaml` with
 ## Runtime
 
 The generated code is written against two packages you import, `pkg/server`
-and `pkg/events`; the scaffolds also use `pkg/log` and `pkg/telemetry`, and the
-gRPC half `pkg/rpc`.
+and `pkg/events`; the scaffolds also use `pkg/log` and `pkg/telemetry`, the
+routes of an `mcp` block `pkg/mcp`, and the gRPC half `pkg/rpc`.
 
 - **`pkg/server`** wraps `*http.ServeMux`. Routes register with Go 1.22 pattern
   syntax, middleware is plain `func(http.Handler) http.Handler`, and the
   built-ins (access log, recovery, CORS, compression, timeouts) are ordinary
   middleware. See [Runtime](/guide/runtime).
+- **`pkg/mcp`** answers AI clients on the route of an `mcp` block, and runs a
+  tool's generated handler for each call. See [MCP](/guide/mcp).
 - **`pkg/events`** is the event runtime: the `Bus`, the descriptors generated
   code declares, the middleware chain, and `Plan()`. It knows nothing about any
   broker. See [Events](/guide/events).

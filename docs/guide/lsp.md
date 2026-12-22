@@ -71,6 +71,7 @@ Hover over an identifier to see its declaration and doc comment. Works on:
 
 - Decorators (`@length`, `@format`, `@default`, ...) - shows purpose, allowed sites, argument shape
 - Type references inside fields - shows the declaration's header line (`type Contact`, `enum Status`) and its `//` doc comment
+- Tools of an `mcp` block - shows what an AI client is told: the name it calls and the `@doc`
 - HTTP verbs, built-in primitives, error categories, field names, and middleware and error names inside `@middlewares(...)` / `@errors(...)`
 
 ### Diagnostics
@@ -86,8 +87,12 @@ Errors appear inline as you type:
 - `decorator/typemismatch` - validator on the wrong primitive (`@length` on `int`)
 - `field/duplicate` - same field name twice
 - `service/duplicate-route` - two methods of one service on the same verb + route
-- `path/collision` - two methods, in any services, whose routes net/http's ServeMux cannot both register: the same route up to its variable names, or two that match a common path with neither more specific (`{name...}` is less specific than any other segment, a literal more specific than `{name}`, and `{name}` shares no path with `{$}`)
+- `path/collision` - two routes, of methods in any services or of `mcp` blocks, that net/http's ServeMux cannot both register: the same route up to its variable names, or two that match a common path with neither more specific (`{name...}` is less specific than any other segment, a literal more specific than `{name}`, and `{name}` shares no path with `{$}`)
 - `enum/value-collision` - two values produce the same Go constant (warning)
+- `tool/doc-missing` - a tool of an `mcp` block has no `@doc` for an AI client to pick it by
+- `tool/argument-doc-missing` - an argument of a tool has no `@doc` (warning)
+- `tool/unknown-name` - a text an AI client reads names a tool the block does not list (warning)
+- `tool/binding` - a tool's request or response holds a field bound with `@path`, `@query`, `@header`, `@cookie` or `@form`
 
 A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at the top of the manifest, naming the key, and an edit that stops the manifest from loading shows the error there.
 
@@ -97,7 +102,7 @@ A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at 
 
 ### Rename
 
-Rename a type, enum, scalar, error, middleware, event or service from its name or any reference to it; every reference in the project follows. A new name the declaration cannot hold is refused: a reserved word, a built-in type such as `string`, a name another declaration already has, or one starting in lower case for anything but a service.
+Rename a type, enum, scalar, error, middleware, event, service or `mcp` block from its name or any reference to it; every reference in the project follows. A new name the declaration cannot hold is refused: a reserved word, a built-in type such as `string`, a name another declaration already has, or one starting in lower case for anything but a service or an `mcp` block.
 
 ### Format
 

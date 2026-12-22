@@ -41,6 +41,10 @@ Every `craftgo gen` writes `docs/openapi.yaml` covering:
 - `servers` - the `openapi.basePath`, as the routes take it: `api`, `/api/`
   and `//api` are all `/api`
 
+The tools of an [`mcp` block](/guide/mcp) are not in it: a client asks the block
+itself for them. The types only tools use are left out, as those only `@hidden`
+methods use are.
+
 ## Validity
 
 The output is consumed cleanly by:
