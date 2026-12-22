@@ -73,7 +73,7 @@ type ReturnOrderReq {
 error Conflict SlotTaken
 ```
 
-The response types and the `SignedIn` middleware are declared as they are for a service. `@readOnly` and `@closedWorld` are [hints](#hints) to the client. The [registry](/reference/decorator-registry) lists the decorators a block and a tool take.
+The response types and the `SignedIn` middleware are declared as they are for a service. `@readOnly` and `@closedWorld` are [hints](#hints) to the client. The [registry](/reference/decorator-registry#mcp-level) lists the decorators a block and a tool take.
 
 - **The route** is `POST` on the block's `@prefix`, or on its name in kebab-case when it has none, under `openapi.basePath`: with the `/api` that `craftgo init` writes, `POST /api/mcp/assistant`.
 - **The name** a client calls is the tool's in snake_case, `return_order`, whatever `output.fileCase` says. The title it shows is `@summary`, or else the name in words, `Return order`.
@@ -267,4 +267,4 @@ A tool's logic has the `ServiceContext` a method's has. To do what a method does
 - The list of tools is fixed while the server runs, and nothing tells an open session of a new one.
 - An HTTP request holds one message, and the server keeps nothing from one to the next. A batch, several messages in one JSON array, is refused with 400.
 
-The runtime is `pkg/mcp`; its API is on the [Runtime API](/reference/runtime-api) page.
+The runtime is `pkg/mcp`; its API is on the [Runtime API](/reference/runtime-api#mcp-runtime) page.

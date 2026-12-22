@@ -48,7 +48,7 @@ Each setter returns `*Server` for chaining, except the deprecated `SetJSONCodec`
 | `SetHandleNotFound(h http.Handler)` | Answer the requests the mux would answer 404, which otherwise get 404 `{"message":"not found"}`; nil restores that default. A method mismatch keeps its 405 `{"message":"method not allowed"}` with `Allow`. |
 | `SetDefaultReadTimeout(d)` / `SetDefaultWriteTimeout(d)` | The `*http.Server`'s deadlines for reading a whole request, 30s by default (`server.readTimeout` in `config.yaml`), and for writing a whole response, none (0) by default so streaming and long downloads are not cut. 0 sets none. |
 | `SetDefaultMaxBodySize(bytes)` | Body cap for each route `Handle` registers afterwards, unless its `WithLimits` sets one (a method's `@maxBodySize`). `DefaultMaxBodySize`, 10 MiB, by default (`server.maxBodySize` in `config.yaml`); 0 sets none. |
-| `SetDefaultHandlerTimeout(d)` | Request-context deadline for each route `Handle` registers afterwards, unless its `WithLimits` sets one (a method's `@timeout`). 0, the default, sets none. |
+| `SetDefaultHandlerTimeout(d)` / `DefaultHandlerTimeout() time.Duration` | Request-context deadline for each route `Handle` registers afterwards, unless its `WithLimits` sets one (a method's `@timeout`). 0, the default, sets none. |
 | `SetDefaultMaxHeaderSize(kb)` | The `*http.Server`'s cap on request headers, in kilobytes; 32 by default. |
 
 ### Health checks
@@ -76,7 +76,7 @@ type Middleware func(http.Handler) http.Handler
 | Constructor | Purpose |
 |---|---|
 | `Recovery(logger)` | Converts a panic into 500 `{"message":"internal server error"}` and logs it (`panic recovered`) with its stack. Once the response has started it logs the panic and aborts the connection instead, so the client sees the response cut off. A panic with `http.ErrAbortHandler` goes on to `net/http`, which aborts the connection without logging it. `Handler()` installs it itself, logging to `log.Default()`: outside every `Use` middleware and inside the `WithTelemetry` middleware, so the panic line carries the request's trace ids. |
-| `AccessLog(logger, opts...)` | One `http access` line at Info per request: `method`, `path`, `status` (499 for a client that left before anything was written), `latency`, plus the `trace_id` / `span_id` an outer tracing middleware (`WithTelemetry`) put on the context. A request whose handler panics gets no line; `Recovery` logs the panic instead. `AccessLogSkipPaths(paths...)` keeps chosen routes out; `AccessLogFields(fn)` appends fields `fn` derives from the request (client address, user agent, the matched `r.Pattern`). |
+| `AccessLog(logger, opts...)` | One `http access` line at Info per request: `method`, `path`, `status` (499 for a client that left before anything was written), `latency`, plus the `trace_id` / `span_id` an outer tracing middleware (`WithTelemetry`) put on the context. A request whose handler panics gets no line; `Recovery` logs the panic instead. `AccessLogSkipPaths(paths...)` keeps chosen routes out; `AccessLogFields(fn)` appends fields `fn` derives from the request (client address, user agent, the matched `r.Pattern`), and `AddAccessFields(w, fields...)`, called with the writer a handler got, those only the handler knows. |
 | `BodyLimit(maxBytes)` | Caps request bodies at `maxBytes`: a declared `Content-Length` above it is answered 413 `{"message":"request entity too large"}` before the handler runs, and a read past it fails with an `*http.MaxBytesError`, which `WriteValidationError` answers 413 the same way without calling the validation hook. |
 | `Timeout(d)` | Deprecated: use `srv.SetDefaultHandlerTimeout(d)`, or `WithLimits` for one route. Runs the handler under `http.TimeoutHandler`: 503 on deadline, and a buffered response that cannot flush. |
 
@@ -841,6 +841,42 @@ conn, err := rpc.Dial(addr, rpc.WithClientStatsHandler(tel.GRPCClientHandler()))
 | `WithDialOptions(opts ...grpc.DialOption)` | Straight to `grpc.NewClient`. |
 
 `tel.GRPCClientHandler()` is the caller-side twin of `GRPCServerHandler()`. Without it a gRPC client sends no `traceparent`, so the service it calls starts a trace of its own.
+
+## MCP runtime
+
+The tools of an [`mcp` block](/guide/mcp) are served by `github.com/craftgodotdev/craftgo/pkg/mcp`, over the protocol's Go SDK. The generated `routes.go` calls its one function:
+
+```go
+func Handler(srv *server.Server, info Info, tools ...Tool) http.Handler
+```
+
+The handler answers a `POST` route of `srv` over the Streamable HTTP transport: one JSON answer to one message, and no session. It is tested with the protocol versions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28. `Handler` reads the server's default handler timeout, so set that first, as for `Handle`. It panics on two tools of one name and on a tool no client can call.
+
+`Info` is what the block tells of itself: `Name`, `Version` and `Instructions`. A `Tool` has these fields:
+
+| Field | Description |
+|---|---|
+| `Name`, `Title`, `Description` | What a client calls, shows, and gives the model to pick by. |
+| `InputSchema` | The JSON Schema of the arguments, an object. The model reads all of it; a call is held to the names it allows, at any depth, and the handler checks the values. |
+| `ReadOnly`, `Additive`, `Idempotent`, `ClosedWorld` | The [hints](/guide/mcp#hints). For one that is not set a client is told the opposite, except that a `ReadOnly` tool never counts as destructive. |
+| `Hidden` | Out of the list; a call to it is answered. |
+| `Timeout` | The deadline of a call; 0 is the server's default handler timeout. |
+| `Errors` | By error code, the text the model reads in place of the error's message. |
+| `Middlewares` | The [chain](#chain) around each call, one whose arguments are refused included. |
+| `Handler` | Answers a call. It gets the request of the route - context, headers and path variables - with the arguments for a JSON body. The body it writes is the text of the result, a status of 300 or more is a failed call, and headers are dropped. |
+
+What a client gets from the route:
+
+| Request | Answer |
+|---|---|
+| A call, failed or not | 200; the result of a failed one has `isError` set. |
+| A call to a name the block does not have | The protocol's error -32602, `unknown tool "gone"`, with a 200, or a 400 from version 2026-07-28 on. |
+| `Accept` without both `application/json` and `text/event-stream` | 400, as plain text. |
+| A `Content-Type` other than `application/json` | 415, as plain text. |
+| A body that is no message of the protocol | 400, as plain text. |
+| A batch: a JSON array of messages | 400 `{"message":"batch requests are not supported"}`. |
+| Another method, such as the `GET` that asks for a stream | 405 `{"message":"method not allowed"}`. |
+| A browser page of another origin that [`SetCORS`](#cors) does not allow | 403 `{"message":"cross-origin request"}`. A page counts as one when it reaches a loopback address under another `Host`, as through a proxy on the same machine. |
 
 ## Related packages
 

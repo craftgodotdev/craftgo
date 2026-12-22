@@ -16,14 +16,16 @@ A decorator's **level** is where it may be written. Applying one at the wrong le
 | scalar | `scalar` declaration |
 | middleware | `middleware` declaration |
 | event | an `event` declaration (file level) |
+| mcp | an `mcp` block (file level) |
+| tool | a tool inside an `mcp` block |
 
 ## Documentation & lifecycle
 
 | Decorator | Levels | Args | Effect |
 |---|---|---|---|
-| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum, method or a service's tag. The editor hover shows a declaration's `//` comment, not `@doc`. |
-| `@deprecated` / `@deprecated("why")` | file, type, field, service, method, enum-value, middleware, event, error-field | `(string?)` | Marks the construct deprecated: OpenAPI's `deprecated` flag on a type, field or operation (a service's marks each of its operations), and a Go `// Deprecated:` paragraph on a type or field. An enum value's reason joins its description in the schema's `x-enum-descriptions`. No generated effect on a file, middleware or event. |
-| `@example(v)` | field, error-field | `(literal \| [literals])` | Example value rendered in the field's OpenAPI schema; an object literal is refused. |
+| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum, method or a service's tag. The editor hover shows a declaration's `//` comment, not `@doc`, except on a tool. The model behind an AI client reads the `@doc`, never the comment, of an `mcp` block, its tools, their arguments and the errors they name; see [MCP level](#mcp-level). |
+| `@deprecated` / `@deprecated("why")` | file, type, field, service, method, enum-value, middleware, event, error-field, tool | `(string?)` | Marks the construct deprecated: OpenAPI's `deprecated` flag on a type, field or operation (a service's marks each of its operations), and a Go `// Deprecated:` paragraph on a type or field. An enum value's reason joins its description in the schema's `x-enum-descriptions`, and a tool's ends its description. No generated effect on a file, middleware or event. |
+| `@example(v)` | field, error-field | `(literal \| [literals])` | Example value rendered in the field's OpenAPI schema and in a tool's argument schema; an object literal is refused. |
 | `@version("1.2.3")` | file | `(string)` | OpenAPI document version (overrides `openapi.version` in the manifest); the first file in path order that carries one wins. |
 
 ## Field validation - string
@@ -146,13 +148,43 @@ See the [Events guide](/guide/events) for the full picture.
 
 `@key`, `@consumerGroup` and `@consumeMiddlewares` are not decorators: the deployable decides all three, not the shared design - the ordering key is an argument to the publish call (`orders.Placed.Publish(ctx, bus, payload, craftevents.WithKey(id))`), the group an argument to `orders.Placed.Subscribe(bus, group, fn)`, and the chain `bus.Use(...)` where the bus is built. Writing one draws `decorator/removed` with that note, also on LSP hover. See [Groups](/guide/events#groups) and [Middleware](/guide/events#middleware).
 
+## MCP level
+
+See the [MCP guide](/guide/mcp) for the full picture. On an `mcp` block:
+
+| Decorator | Args | Effect |
+|---|---|---|
+| `@doc("...")` | `(string)` | The instructions a client gives the model beside the tools. |
+| `@prefix("/mcp/desk")` | `(string)` | The block's one route, in place of its name in kebab-case. |
+| `@middlewares(A, B)` | variadic idents / array | Run on the route, before the tool is known, so a client that one refuses does not get the list of tools either. |
+| `@group("desk/v2")` | `(string)` | Directory of the handlers and stubs of the block's tools, in place of its own. The route stays. |
+| `@closedWorld` | - | Every tool of the block reaches nothing outside the application. |
+
+On a tool:
+
+| Decorator | Args | Effect |
+|---|---|---|
+| `@doc("...")` | `(string)` | What the model picks the tool by; a tool without one is `tool/doc-missing`. |
+| `@summary("...")` | `(string)` | The title a client shows, in place of the tool's name in words. |
+| `@readOnly` | - | Hint: it changes nothing. `decorator/conflict` beside `@additive` or `@idempotent`. |
+| `@additive` | - | Hint: it only adds, and overwrites or deletes nothing. |
+| `@idempotent` | - | Hint: the same call again changes nothing more. |
+| `@closedWorld` | - | Hint: it reaches nothing outside the application. |
+| `@errors(SlotTaken)` | variadic error idents / array | Errors whose `@doc` the model reads when a call fails with them; one without a `@doc` warns `tool/error-doc-missing`. |
+| `@timeout(10s)` | `(duration)` | Deadline of a call, in place of the global `server.handlerTimeout`; the model reads `gateway timeout`. |
+| `@middlewares(A)` | variadic idents / array | Run around the tool, inside those of the block. A refusal is a failed call. |
+| `@deprecated` / `@deprecated("why")` | `(string?)` | Ends the description with `Deprecated: why`. |
+| `@hidden` | - | Out of the list a client gets; a call to it is still answered. |
+
+An `extend mcp` block takes `@group` and, for each of its tools, what a tool takes but `@doc` and `@summary`. Nothing else applies to a tool: it is no OpenAPI operation, its answer has no status, and its call is held to the global `server.maxBodySize`.
+
 ## Not supported
 
 `@consumes`, `@produces`, `@accepts` are intentionally **absent**. craftgo's transport hardcodes `application/json` for request decode and response encode (plus `multipart/form-data` when a `file` field is present), so a content-negotiation decorator would parse but have no effect. To emit or accept another format, hand that side to logic with `@rawResponse` / `@rawRequest`; the block on that side stays the documented contract.
 
 ## Argument forms
 
-- **Flag** (`@positive`, `@uniqueItems`, `@nullable`, `@sensitive`, `@passthrough`, `@rawRequest`, `@rawResponse`, `@ignore*`) take no parentheses. Writing empty `()` raises `decorator/flag-empty-parens`.
+- **Flag** (`@positive`, `@uniqueItems`, `@nullable`, `@sensitive`, `@hidden`, `@passthrough`, `@rawRequest`, `@rawResponse`, `@ignore*`, `@readOnly`, `@additive`, `@idempotent`, `@closedWorld`) take no parentheses. Writing empty `()` raises `decorator/flag-empty-parens`.
 - **Variadic** decorators (`@middlewares`, `@tags`, `@security`, `@errors`, `@mimeTypes`, `@requiresOneOf`, `@mutuallyExclusive`) accept either a comma list `(A, B, C)` or a single array literal. The array's elements follow each decorator's kind: `@middlewares`, `@security` and `@errors` take identifiers (`([A, B, C])`), `@tags`, `@requiresOneOf` and `@mutuallyExclusive` identifiers or strings, and `@mimeTypes` strings.
 - **Durations** (`@timeout`) take one number with one unit - `ns`, `us`/`µs` (the micro sign or the Greek mu), `ms`, `s`, `m` or `h`, a fraction allowed (`1.5h`), up to `2562047h` - or a bare integer read as seconds. `1h30m` is a parse error; write `90m`. So is a duration past `2562047h` (`duration ... is out of range`).
 - **Strings** are `"..."`, with the escapes `\n`, `\t`, `\r`, `\"`, `\\` and `\u{HEX}`, or raw `` `...` `` literals, whose line ends, `\r\n` or a lone `\r` included, read as `\n`. No string holds a control character other than tab, line feed and carriage return, a byte order mark or a noncharacter (`U+FFFE`, `U+FFFF`, ...), escaped or written as is: either is a parse error at the string.

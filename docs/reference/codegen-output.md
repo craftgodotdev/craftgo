@@ -24,11 +24,11 @@ internal/
 │   ├── validate.go              Validate() method per type
 │   ├── enums.go                 enum types and const values
 │   └── errors.go                typed error values
-├── transport/<svc>/             REGEN - one folder per service
-│   ├── <method>.go              http.HandlerFunc per method
+├── transport/<svc>/             REGEN - one folder per service or mcp block
+│   ├── <method>.go              http.HandlerFunc per method or tool
 │   └── bodies.gen.go            wire structs a JSON body with a required member decodes into
 ├── service/<svc>/               GEN-ONCE - your business logic
-│   └── <method>.go              the stub you fill in (HTTP methods and RPCs alike)
+│   └── <method>.go              the stub you fill in (HTTP methods, tools and RPCs alike)
 ├── pb/<dir>/                    PLUGIN - protoc-gen-go + protoc-gen-go-grpc, per .proto directory
 │   ├── <file>.pb.go             messages
 │   └── <file>_grpc.pb.go        client, server interface, Unimplemented server
@@ -56,7 +56,7 @@ config/                          GEN-ONCE - runtime config loader
 └── example.config.yaml
 
 docs/openapi.yaml                REGEN - OpenAPI 3.1 spec
-main.go                          GEN-ONCE - wired entry point, when the design declares an HTTP route or a proto service
+main.go                          GEN-ONCE - wired entry point, when the design declares an HTTP route, a tool or a proto service
 ```
 
 `enums.go` and `errors.go` are written only for a package that declares an enum or an error.
@@ -82,7 +82,7 @@ Enum types and their constants (`TodoStatusOpen`, …) — membership validation
 
 ### `transport/<svc>/<method>.go` (regen)
 
-One `func <Method>(svcCtx) http.HandlerFunc` per method. The handler:
+One `func <Method>(svcCtx) http.HandlerFunc` per method, or per tool of an `mcp` block. The handler:
 
 1. Pre-fills the `@default` of each `@query`, `@header`, `@cookie` and `@form` field (before binding, so a value the request carries overrides the default),
 2. Decodes the request (JSON body, or binds `@path` / `@query` / `@header` / `@cookie` / `@form` fields with the right casts). A JSON body with a required member decodes first into its wire struct, one per type it reaches, in `bodies.gen.go` beside the handlers: a pointer per member, so a member left out or sent as `null` answers 400 `<json path>: required`; the struct's `to` copies it into the request and fills the `@default` of each member left out or sent as `null`, at any depth,
@@ -143,6 +143,8 @@ The code `protoc-gen-go` and `protoc-gen-go-grpc` write for every `.proto` under
 ### `routes/` (regen)
 
 `routes/<svc>/routes.go` registers each method on the mux via `srv.Handle("VERB /path", transport.X(svcCtx), mws...)`, applying declared middleware. `routes/routes.go` is the umbrella that calls every per-service `RegisterRoutes`.
+
+The `routes.go` of an `mcp` block registers its one route, `srv.Handle("POST /path", mcp.Handler(srv, info, tools...), mws...)`, with every tool of the block, those of its `extend mcp` blocks included - see [MCP](/guide/mcp#what-is-generated).
 
 ### `wiring/wiring.go` (regen)
 
