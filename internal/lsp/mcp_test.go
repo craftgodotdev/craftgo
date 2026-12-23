@@ -13,12 +13,14 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
 
-// blockForms spell a design once with a service and once with an mcp block:
-// BLOCK is the word of the block, MEMBER what declares a member of it, WORD that
-// member's word, UPPER the word in upper case and OTHER the other block's.
+// blockForms spell a design once with a service and once with an mcp block of
+// each kind of member: BLOCK is the word of the block, MEMBER what declares a
+// member of it, WORD that member's word, UPPER the word in upper case and OTHER
+// the other block's.
 var blockForms = []*strings.Replacer{
 	strings.NewReplacer("BLOCK", "service", "MEMBER", "post", "WORD", "post", "UPPER", "POST", "OTHER", "tool"),
 	strings.NewReplacer("BLOCK", "mcp", "MEMBER", `@doc("d") tool`, "WORD", "tool", "UPPER", "TOOL", "OTHER", "post"),
+	strings.NewReplacer("BLOCK", "mcp", "MEMBER", `@doc("d") prompt`, "WORD", "prompt", "UPPER", "PROMPT", "OTHER", "post"),
 }
 
 // renameAt answers `textDocument/rename` at the cursor mark of marked, as
@@ -130,6 +132,42 @@ func TestHoverOnAsk(t *testing.T) {
 	}
 }
 
+// The words of a prompt say what they mean there, whatever member stands before
+// it, and those of a tool beside it keep their text.
+func TestHoverOnTheWordsOfAPrompt(t *testing.T) {
+	const src = "package x\n\ntype Req { q string }\nscalar Text string\n\nmcp M {\n\tprompt P {\n\t\trequest Req\n\t\tresponse Text\n\t}\n\n" +
+		"\ttool T { request Req response Req }\n}\n\nextend mcp M { prompt Q { response Text } }\n"
+	for at, want := range map[string]string{
+		"|prompt P":          "a text the user of an AI client picks",
+		"|request Req\n":     "the arguments the user gives the prompt",
+		"|response Text\n":   "the text the prompt puts into the conversation",
+		"T { |request":       "the arguments the AI gives the tool",
+		"Req |response Req":  "the AI gets its JSON as text",
+		"M { |prompt Q":      "a text the user of an AI client picks",
+		"Q { |response Text": "the text the prompt puts into the conversation",
+		"|mcp M {\n":         "tools and prompts for AI clients",
+	} {
+		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); !strings.Contains(got, want) {
+			t.Errorf("hover at %q = %q, want it to mention %q", at, got, want)
+		}
+	}
+}
+
+// The name of a prompt shows what a client is told of it, as a tool's does.
+func TestHoverOnAPrompt(t *testing.T) {
+	const src = "package x\n\nscalar Text string\n\nmcp M {\n\t// Not told.\n\t@doc(\"Find a gift.\")\n\tprompt GiftIdeas { response Text }\n}\n\n" +
+		"@deprecated\nextend mcp M {\n\tprompt Text { response Text }\n}\n"
+	for at, want := range map[string]string{
+		"prompt Gift|Ideas": "**`gift_ideas`** - Find a gift.",
+		"prompt T|ext":      "**`text`** - Deprecated.",
+		"response T|ext":    "```craftgo\nscalar Text string\n```",
+	} {
+		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); got != want {
+			t.Errorf("hover at %q = %q, want %q", at, got, want)
+		}
+	}
+}
+
 // A tool's name shows the name, the `@doc` and the deprecation an AI client is
 // told, never a comment, whatever else is spelt like it; a method's name shows
 // nothing.
@@ -159,7 +197,7 @@ func TestAClauseAcrossFiles(t *testing.T) {
 		"ask/ask.craftgo": "package ask\n\ntype Ask { ask string }\n",
 		"shop/a.craftgo":  "package shop\n\ntype Ask { ask ask.Ask }\n",
 		"shop/b.craftgo": "package shop\n\nmcp Desk {\n\t@doc(\"d\")\n\ttool Ask { ask Ask }\n}\n\n" +
-			"extend mcp Desk {\n\t@doc(\"d\")\n\ttool AskAgain {\n\t\task ask.Ask\n\t\tresponse Ask\n\t}\n}\n",
+			"extend mcp Desk {\n\t@doc(\"d\")\n\ttool AskAgain {\n\t\task ask.Ask\n\t\tresponse Ask\n\t}\n\n\t@doc(\"d\")\n\tprompt Ask {\n\t\trequest Ask\n\t}\n}\n",
 	}
 	design := designProject(t, files)
 	path := filepath.Join(design, "shop", "b.craftgo")
@@ -169,7 +207,7 @@ func TestAClauseAcrossFiles(t *testing.T) {
 	}{
 		"ask |Ask }": {"a.craftgo", map[string]string{
 			"a.craftgo": strings.Replace(files["shop/a.craftgo"], "type Ask", "type Sure", 1),
-			"b.craftgo": strings.NewReplacer("ask Ask", "ask Sure", "response Ask", "response Sure").Replace(files["shop/b.craftgo"]),
+			"b.craftgo": strings.NewReplacer("ask Ask", "ask Sure", "request Ask", "request Sure", "response Ask", "response Sure").Replace(files["shop/b.craftgo"]),
 		}},
 		"ask.|Ask": {"ask.craftgo", map[string]string{
 			"ask.craftgo": strings.Replace(files["ask/ask.craftgo"], "type Ask", "type Sure", 1),
@@ -201,6 +239,24 @@ func TestOutlineOfAnMCPBlock(t *testing.T) {
 	want := []string{"Interface: mcp Desk", "Method: tool Track (Req → Resp)", "Method: tool Ask", "Interface: extend mcp Desk"}
 	if !slices.Equal(got, want) {
 		t.Errorf("outline = %q, want %q", got, want)
+	}
+}
+
+// The outline spells a prompt with its own word, and rename takes no member and
+// no word, whatever it is spelt like.
+func TestPromptsInTheOutlineAndRename(t *testing.T) {
+	const src = "package x\n\nscalar Text string\n\nmcp Desk {\n\ttool Text { response Text }\n\tprompt GiftIdeas { request Req response Text }\n\tprompt prompt {}\n}\n"
+	var got []string
+	for _, m := range documentSymbols(parseSnapshot("t.craftgo", src))[1].Children {
+		got = append(got, m.Detail)
+	}
+	if want := []string{"tool Text (→ Text)", "prompt GiftIdeas (Req → Text)", "prompt prompt"}; !slices.Equal(got, want) {
+		t.Errorf("outline = %q, want %q", got, want)
+	}
+	for _, at := range []string{"tool |Text", "|prompt GiftIdeas", "prompt |GiftIdeas", "|prompt prompt", "prompt |prompt"} {
+		if got, err := renameAt(t, filepath.Join(t.TempDir(), "t.craftgo"), strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1), "Other"); got != nil || err != nil {
+			t.Errorf("rename at %q = %q, %v, want none", at, got, err)
+		}
 	}
 }
 
@@ -277,8 +333,10 @@ func TestHalfTypedBlocksReadAlike(t *testing.T) {
 				}
 				got = append(got, fmt.Sprintf("%d syntax errors, symbols %q, Req named %d times", broken, names, len(uses.([]protocol.Location))))
 			}
-			if got[0] != got[1] {
-				t.Errorf("with a service: %s\nwith an mcp block: %s", got[0], got[1])
+			for _, mcp := range got[1:] {
+				if got[0] != mcp {
+					t.Errorf("with a service: %s\nwith an mcp block: %s", got[0], mcp)
+				}
 			}
 		})
 	}
@@ -309,6 +367,31 @@ func TestMCPWordsStayNames(t *testing.T) {
 	}
 }
 
+// So do the words of the members and `ask`, below a member that takes them for
+// a type as well.
+func TestMemberWordsStayNames(t *testing.T) {
+	const design = "package WORD\n\nmcp Desk {\n\t@doc(\"d\")\n\ttool Track {\n\t\trequest WORD.Item\n\t\tresponse\n\t\tWORD.Item\n\t}\n}\n\n" +
+		"service WORD { get A /WORD/{WORD} { request Q } }\n\nextend service WORD { get B /WORD {} }\n\n" +
+		"type Q {\n\tWORD string\n\tid WORD.Item @query\n}\n\nenum E {\n\tWORD\n}\n\nscalar Item string\n"
+	kinds := []semantic.DeclKind{
+		0, semantic.TypeRefDecls, semantic.TypeRefDecls, semantic.ServiceDecls, 0, 0, semantic.ServiceDecls, 0, 0, semantic.TypeRefDecls, 0,
+	}
+	for _, word := range []string{"ask", "prompt"} {
+		src := strings.ReplaceAll(design, "WORD", word)
+		view := parseSnapshot("t.craftgo", src)
+		for i, want := range kinds {
+			if got := lookupKindAt(view, nthToken(t, view, word, i+1)); got != want {
+				t.Errorf("%s #%d resolves among %v, want %v", word, i+1, got, want)
+			}
+		}
+		for _, d := range bufferDiagnostics(src) {
+			if code, _ := d.Code.(string); strings.HasPrefix(code, "syntax/") {
+				t.Errorf("a design that names things %s: %s", word, d.Message)
+			}
+		}
+	}
+}
+
 // cutDSL is a design with every word of an mcp block, in the places they stand
 // as names too.
 const cutDSL = `package ask
@@ -323,9 +406,12 @@ mcp Desk {
 		ask      Form
 		response Order
 	}
+
+	@timeout(5s)
+	prompt GiftIdeas { request prompt.Req response Text }
 }
 
-extend mcp Desk { @doc("d") tool ask { ask ask.Form } }
+extend mcp Desk { @doc("d") tool ask { ask ask.Form } prompt prompt { response prompt } }
 `
 
 // No request panics or fails at any byte of a design that ends there, nor at any

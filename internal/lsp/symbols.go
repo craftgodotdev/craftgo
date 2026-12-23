@@ -77,8 +77,8 @@ func documentSymbols(view snapshotView) []protocol.DocumentSymbol {
 }
 
 // declSymbol returns the outline entry of d, with a type's fields, an enum's
-// values, a service's methods and an mcp block's tools as children and an
-// event's payload in its detail.
+// values and the members of a service or an mcp block as children and an event's
+// payload in its detail.
 func declSymbol(src string, d ast.Decl) protocol.DocumentSymbol {
 	info := infoOf(d)
 	name := spanRange(src, d.DeclNamePos(), len(d.DeclName()))

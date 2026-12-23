@@ -129,6 +129,7 @@ func keywordCompletions(want ...string) []protocol.CompletionItem {
 		{"head", "head ${1:Name} /${2:path} {\n\tresponse ${3:Resp}\n}"},
 		{"options", "options ${1:Name} /${2:path} {\n\tresponse ${3:Resp}\n}"},
 		{"tool", "tool ${1:Name} {\n\trequest  ${2:Req}\n\tresponse ${3:Resp}\n}"},
+		{"prompt", "prompt ${1:Name} {\n\trequest  ${2:Req}\n\tresponse ${3:Text}\n}"},
 		{"true", ""},
 		{"false", ""},
 		{"null", ""},

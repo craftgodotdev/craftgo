@@ -87,8 +87,8 @@ func (r *request) completionsAt(c cursor) []protocol.CompletionItem {
 	}
 	view := r.view()
 	prev, mid := view.token(c.prev), view.token(c.at)
-	// A route's words are the author's.
-	if routeAtCursor(view, c) {
+	// The words of a route and the name of a member are the author's.
+	if routeAtCursor(view, c) || inMemberHeader(view, c) {
 		return nil
 	}
 	// Right after `{` with nothing typed (mid may be the closing `}`).
@@ -140,11 +140,13 @@ const (
 	blockMethod
 	// blockTool is the body of a tool.
 	blockTool
+	// blockPrompt is the body of a prompt.
+	blockPrompt
 	blockEvent
 )
 
 // declSite is what a declaration keyword opens: the kinds of declaration its
-// header names, the decorator level of the declaration, the level of its
+// header names, the decorator level of the declaration, the levels of its
 // body's members (0 when they take none) and the completion block of that
 // body.
 type declSite struct {
@@ -164,14 +166,15 @@ var declSites = map[lexer.Kind]declSite{
 	lexer.KwMiddleware: {names: semantic.MiddlewareDecls, self: semantic.LvlMiddleware},
 	lexer.KwService:    {names: semantic.ServiceDecls, self: semantic.LvlService, member: semantic.LvlMethod, block: blockService},
 	lexer.KwExtend:     {names: semantic.ServiceDecls, self: semantic.LvlService, member: semantic.LvlMethod, block: blockService},
-	lexer.KwMCP:        {names: semantic.MCPDecls, self: semantic.LvlMCP, member: semantic.LvlTool, block: blockMCP},
+	lexer.KwMCP:        {names: semantic.MCPDecls, self: semantic.LvlMCP, member: semantic.LvlMCPMember, block: blockMCP},
 	lexer.KwEvent:      {names: semantic.EventDecls, self: semantic.LvlEvent, block: blockEvent},
 }
 
 // memberBlocks holds the completion block of the body of each member of an mcp
 // block, by [ast.Method.Verb].
 var memberBlocks = map[string]completionBlock{
-	ast.VerbTool: blockTool,
+	ast.VerbTool:   blockTool,
+	ast.VerbPrompt: blockPrompt,
 }
 
 // isDeclKeyword reports whether k starts a declaration.
@@ -225,7 +228,7 @@ func mcpBlockAt(view snapshotView, kw int) *ast.ServiceDecl {
 var (
 	fileKeywords    = []string{"package", "type", "enum", "error", "scalar", "service", "mcp", "extend", "middleware", "event"}
 	serviceKeywords = []string{"get", "post", "put", "patch", "delete", "head", "options"}
-	mcpKeywords     = []string{"tool"}
+	mcpKeywords     = []string{"tool", "prompt"}
 	methodKeywords  = []string{"request", "response"}
 	toolKeywords    = []string{"request", "ask", "response"}
 	eventKeywords   = []string{"payload"}
@@ -243,7 +246,7 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 		return keywordCompletions(serviceKeywords...)
 	case blockMCP:
 		return keywordCompletions(mcpKeywords...)
-	case blockMethod:
+	case blockMethod, blockPrompt:
 		return keywordCompletions(methodKeywords...)
 	case blockTool:
 		return keywordCompletions(toolKeywords...)
@@ -254,10 +257,11 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 }
 
 // blockOffersKeysWhenOpened reports whether a just-opened b lists its keys:
-// only service, mcp, method, tool and event bodies open on a short closed set.
+// only the bodies of a service, an mcp block, their members and an event open on
+// a short closed set.
 func blockOffersKeysWhenOpened(b completionBlock) bool {
 	switch b {
-	case blockService, blockMCP, blockMethod, blockTool, blockEvent:
+	case blockService, blockMCP, blockMethod, blockTool, blockPrompt, blockEvent:
 		return true
 	}
 	return false
@@ -302,6 +306,24 @@ func routeAtCursor(view snapshotView, c cursor) bool {
 				return true
 			}
 		default:
+			return false
+		}
+	}
+	return false
+}
+
+// inMemberHeader reports whether the cursor is behind the word of a member of an
+// mcp block, on its line, and before the body, where only the member's name
+// stands.
+func inMemberHeader(view snapshotView, c cursor) bool {
+	if kw, _ := enclosingDecl(view, c.lead()); view.kind(kw) != lexer.KwMCP {
+		return false
+	}
+	for i := c.prev; i >= 0 && view.tokens[i].Pos.Line == c.line; i-- {
+		switch k := view.kind(i); {
+		case k.IsMCPMember():
+			return true
+		case k == lexer.LBrace:
 			return false
 		}
 	}
@@ -371,13 +393,15 @@ func isScalarPrimitivePosition(view snapshotView, c cursor) bool {
 }
 
 // guessLevel returns the decorator site level of a `@` at the cursor: inside a
-// body the level of its members, after a trailing declaration's head on its
-// line that declaration's, else that of the declaration below, or the file's
-// above `package` and past the last declaration.
+// body the level of its members, in an mcp block of the one it is on, after a
+// trailing declaration's head on its line that declaration's, else that of the
+// declaration below, or the file's above `package` and past the last declaration.
 func guessLevel(view snapshotView, c cursor) semantic.Level {
 	kw, depth := enclosingDecl(view, c.lead())
 	site := declSites[view.kind(kw)]
 	switch {
+	case depth == 1 && site.block == blockMCP:
+		return cmp.Or(decoratedMember(view, kw, c), site.member)
 	case depth == 1:
 		return site.member
 	case depth > 1:
@@ -391,9 +415,24 @@ func guessLevel(view snapshotView, c cursor) semantic.Level {
 	return semantic.LvlFile
 }
 
+// decoratedMember returns the level of the member that the decorator at c, in
+// the mcp block at keyword kw, is on, or 0 when none is typed below it.
+func decoratedMember(view snapshotView, kw int, c cursor) semantic.Level {
+	at, _ := decoratorAtCursor(view, c)
+	for _, m := range mcpBlockAt(view, kw).Methods() {
+		for _, d := range m.Decorators {
+			if d.Pos == view.tokens[at].Pos {
+				return semantic.MemberLevel(m)
+			}
+		}
+	}
+	return 0
+}
+
 // siteBelow returns the site of the first declaration after the cursor at brace
 // depth 0, and whether it is an `extend`; the site is zero when `package` comes
-// first, when none follows and when the cursor is inside a body.
+// first, when none follows and when the cursor is inside a body. The members of
+// an `extend mcp` site are those the block holds, if any.
 func siteBelow(view snapshotView, c cursor) (site declSite, extend bool) {
 	depth := 0
 	for i := range view.outsideParens(c.off) {
@@ -407,7 +446,11 @@ func siteBelow(view snapshotView, c cursor) (site declSite, extend bool) {
 			}
 			depth--
 		case depth == 0 && k == lexer.KwExtend && view.kind(i+1) == lexer.KwMCP:
-			return declSites[lexer.KwMCP], true
+			site = declSites[lexer.KwMCP]
+			if block := mcpBlockAt(view, i+1); block != nil {
+				_, site.member = semantic.BlockLevels(block)
+			}
+			return site, true
 		case depth == 0 && (k == lexer.KwPackage || isDeclKeyword(k)):
 			return declSites[k], k == lexer.KwExtend
 		}

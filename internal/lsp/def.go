@@ -140,15 +140,15 @@ func headerName(view snapshotView, kw int) int {
 }
 
 // isMemberName reports whether identifier idx, in the body of the
-// declaration at keyword kw, names no declaration: a field, a tool, a method
-// or a word of its route, or a type parameter of kw's type.
+// declaration at keyword kw, names no declaration: a field, a member of an mcp
+// block, a method or a word of its route, or a type parameter of kw's type.
 func isMemberName(view snapshotView, kw, idx int) bool {
 	tok := view.tokens[idx]
 	if f, _ := findFieldAtPos(view.file, tok.Pos); f != nil {
 		return true
 	}
 	prev := view.kind(idx - 1)
-	if prev == lexer.KwTool || declSites[view.kind(kw)].block == blockService && (prev.IsVerb() || inRoute(view, idx)) {
+	if prev.IsMCPMember() || declSites[view.kind(kw)].block == blockService && (prev.IsVerb() || inRoute(view, idx)) {
 		return true
 	}
 	return qualifiedNameAt(view, idx) == tok.Text && slices.Contains(typeParamsAt(view, kw), tok.Text)

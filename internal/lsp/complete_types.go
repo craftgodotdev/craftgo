@@ -286,8 +286,12 @@ func (r *request) clauseTypeCompletions(kw int) []protocol.CompletionItem {
 // clauseTakes returns the rule of the clause of the keyword at token kw on what
 // it can name, d of package pkg; nil when it has none of its own.
 func (r *request) clauseTakes(kw int) func(pkg string, d ast.Decl) bool {
-	if isAsk(r.view(), kw) {
+	view := r.view()
+	switch {
+	case isAsk(view, kw):
 		return r.project().proj.IsForm
+	case view.kind(kw) == lexer.KwResponse && blockAt(view, view.cursorOn(kw)) == blockPrompt:
+		return func(_ string, d ast.Decl) bool { return semantic.IsText(d) }
 	}
 	return nil
 }

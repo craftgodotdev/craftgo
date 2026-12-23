@@ -34,24 +34,31 @@ type blockKeyword struct {
 }
 
 // memberKeywordDocs documents the words of an event and of an mcp block, and
-// the clauses of a method.
+// the clauses of a method; those of a prompt read otherwise than those of the
+// block around it.
 var memberKeywordDocs = map[blockKeyword]string{
 	{blockEvent, lexer.KwEvent}:      "**`event Name { payload Type }`** - a contract this design declares, at file level: a service publishes HTTP, never events. Codegen emits one descriptor for it - publish and subscribe both go through that; transport, codec and which deployable listens are runtime wiring, not part of the contract.",
 	{blockEvent, lexer.KwPayload}:    "**`payload Type`** - the type an event contract carries. Must name a `type` declaration.",
 	{blockService, lexer.KwRequest}:  "**`request Type`** - the type a method binds and validates from the request.",
 	{blockService, lexer.KwResponse}: "**`response Type`** - the type a method returns; the framework encodes it.",
-	{blockMCP, lexer.KwMCP}:          "**`mcp Name { tool ... }`** - tools an AI client calls over the Model Context Protocol, all at one route: the block's `@prefix`, or its kebab-cased name. Its `@doc` is the server's instructions.",
+	{blockMCP, lexer.KwMCP}:          "**`mcp Name { ... }`** - tools and prompts for AI clients, over the Model Context Protocol, all at one route: the block's `@prefix`, or its kebab-cased name. Its `@doc` is the server's instructions.",
 	{blockMCP, lexer.KwTool}:         "**`tool Name { request Type ask Type response Type }`** - one tool, which an AI client calls by its snake_case name. Its `@doc` tells the AI what it is for.",
+	{blockMCP, lexer.KwPrompt}:       "**`prompt Name { request Type response Type }`** - a text the user of an AI client picks, often as a slash command, by its snake_case name. Its `@doc` tells the user what it is for.",
 	{blockMCP, lexer.KwRequest}:      "**`request Type`** - the arguments the AI gives the tool, each described by its `@doc`; validated before the logic runs.",
 	{blockMCP, lexer.KwAsk}:          "**`ask Type`** - the form the logic of a tool can put to the user with `mcp.Ask`, one input for each field: the field's name in words is its label, its `@doc` explains it. The logic runs again from its start once the user has answered, so it writes nothing before it asks.",
 	{blockMCP, lexer.KwResponse}:     "**`response Type`** - the type a tool returns; the AI gets its JSON as text.",
+	{blockPrompt, lexer.KwRequest}:   "**`request Type`** - the arguments the user gives the prompt, each one value and described by its `@doc`; validated before the logic runs.",
+	{blockPrompt, lexer.KwResponse}:  "**`response Type`** - the text the prompt puts into the conversation, a scalar over `string`.",
 }
 
-// memberKeywordHover renders a keyword's doc when it sits in its own
-// declaration; an `extend` counts as what it extends.
+// memberKeywordHover renders a keyword's doc when it sits in its own member of
+// an mcp block or its own declaration; an `extend` counts as what it extends.
 func memberKeywordHover(view snapshotView, idx int, tok lexer.Token) *protocol.Hover {
 	kw, _ := enclosingDecl(view, idx+1)
-	doc, ok := memberKeywordDocs[blockKeyword{declSites[view.kind(kw)].block, tok.Kind}]
+	doc, ok := memberKeywordDocs[blockKeyword{memberBlockAt(view, kw, tok.Pos.Offset), tok.Kind}]
+	if !ok {
+		doc, ok = memberKeywordDocs[blockKeyword{declSites[view.kind(kw)].block, tok.Kind}]
+	}
 	if !ok {
 		return nil
 	}
@@ -103,9 +110,9 @@ func hoverForToken(view snapshotView, idx int, tok lexer.Token) *protocol.Hover 
 		return h
 	}
 	if tok.Kind == lexer.Ident {
-		// A tool's own name shows the tool.
-		if block, m := findToolAtPos(view.file, tok.Pos); m != nil {
-			return toolHover(block, m, rangeOf(view.src, tok))
+		// The name of a member of an mcp block shows the member.
+		if block, m := findMemberAtPos(view.file, tok.Pos); m != nil {
+			return memberHover(block, m, rangeOf(view.src, tok))
 		}
 		// Any other identifier spelt like a built-in gets its doc.
 		if sp, ok := prims.Lookup(tok.Text); ok {
@@ -195,13 +202,13 @@ func fieldHover(parent string, f *ast.Field, r protocol.Range) *protocol.Hover {
 	}
 }
 
-// findToolAtPos returns the tool whose name token starts at pos and the block
-// that declares it.
-func findToolAtPos(f *ast.File, pos lexer.Position) (*ast.ServiceDecl, *ast.Method) {
+// findMemberAtPos returns the member of an mcp block whose name token starts at
+// pos and the block that declares it.
+func findMemberAtPos(f *ast.File, pos lexer.Position) (*ast.ServiceDecl, *ast.Method) {
 	for _, d := range f.Decls {
 		block, _ := d.(*ast.ServiceDecl)
 		for _, m := range block.Methods() {
-			if m.Verb == ast.VerbTool && m.NamePos == pos {
+			if block.MCP && m.NamePos == pos {
 				return block, m
 			}
 		}
@@ -209,9 +216,9 @@ func findToolAtPos(f *ast.File, pos lexer.Position) (*ast.ServiceDecl, *ast.Meth
 	return nil, nil
 }
 
-// toolHover renders what an AI client is told of m, a tool of block: the name
-// it calls m by, m's `@doc` and that m is deprecated.
-func toolHover(block *ast.ServiceDecl, m *ast.Method, r protocol.Range) *protocol.Hover {
+// memberHover renders what an AI client is told of m, a member of block: the
+// name it knows m by, m's `@doc` and that m is deprecated.
+func memberHover(block *ast.ServiceDecl, m *ast.Method, r protocol.Range) *protocol.Hover {
 	body := "**`" + idents.ToolName(m.Name) + "`**"
 	if doc := semantic.DescriptionOrDeprecated(semantic.BlockMethodDecorators(block, m), nil); doc != "" {
 		body += " - " + doc
