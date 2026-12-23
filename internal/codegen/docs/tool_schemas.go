@@ -107,7 +107,7 @@ func enumMeanings(ed *ast.EnumDecl) string {
 		if named {
 			line += " = " + v.Name
 		}
-		desc := strings.Join(strings.Fields(semantic.DescriptionOrDeprecated(v.Decorators, nil)), " ")
+		desc := enumValueMeaning(v)
 		if desc != "" {
 			line += ": " + desc
 		}
@@ -118,8 +118,12 @@ func enumMeanings(ed *ast.EnumDecl) string {
 	return strings.Join(lines, "\n")
 }
 
-// schemaJSON returns s as JSON on one line, its keys sorted and `<`, `>` and
-// `&` as themselves, which encoding/json escapes for HTML.
+// enumValueMeaning returns the `@doc` of v, and that it is deprecated, on one line.
+func enumValueMeaning(v *ast.EnumValue) string {
+	return strings.Join(strings.Fields(semantic.DescriptionOrDeprecated(v.Decorators, nil)), " ")
+}
+
+// schemaJSON returns the [jsonText] of s, its keys sorted.
 func schemaJSON(s *openapi3.Schema) (string, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
@@ -131,9 +135,15 @@ func schemaJSON(s *openapi3.Schema) (string, error) {
 	if err := dec.Decode(&tree); err != nil {
 		return "", err
 	}
+	return jsonText(tree)
+}
+
+// jsonText returns v as JSON on one line, `<`, `>` and `&` as themselves, which
+// encoding/json escapes for HTML.
+func jsonText(v any) (string, error) {
 	var out strings.Builder
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)
-	err = enc.Encode(tree)
+	err := enc.Encode(v)
 	return strings.TrimSuffix(out.String(), "\n"), err
 }

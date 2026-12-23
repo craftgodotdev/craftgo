@@ -123,9 +123,9 @@ type routesData struct {
 }
 
 // generateRoutes writes one output.routes/<segment>/routes.go per segment pkg's services register
-// in; services sharing a segment through @group share its RegisterRoutes. schemas holds the JSON
-// Schema of each tool's arguments.
-func generateRoutes(pkg *semantic.Package, cfg *config.Config, projectRoot string, r *projectResolver, schemas map[*ast.Method]string) error {
+// in; services sharing a segment through @group share its RegisterRoutes. docs holds the [ClientDoc]
+// of each member of the mcp blocks that has one.
+func generateRoutes(pkg *semantic.Package, cfg *config.Config, projectRoot string, r *projectResolver, docs map[*ast.Method]ClientDoc) error {
 	bySeg := map[string][]segment{}
 	for s := range segments(pkg, cfg.Output.FileCase) {
 		if s.registers() {
@@ -134,7 +134,7 @@ func generateRoutes(pkg *semantic.Package, cfg *config.Config, projectRoot strin
 	}
 	// The analyser rejects a segment shared across DSL packages or repeating a method name.
 	for _, dir := range slices.Sorted(maps.Keys(bySeg)) {
-		if err := generateRoutesForSegment(bySeg[dir], cfg, projectRoot, r, schemas); err != nil {
+		if err := generateRoutesForSegment(bySeg[dir], cfg, projectRoot, r, docs); err != nil {
 			return err
 		}
 	}
@@ -178,7 +178,7 @@ type routesAllData struct {
 
 // generateRoutesForSegment writes the routes.go of the segment contribs share: each service's
 // methods in source order, all through the segment's one transport package, then the mcp blocks.
-func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoot string, r *projectResolver, schemas map[*ast.Method]string) error {
+func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoot string, r *projectResolver, docs map[*ast.Method]ClientDoc) error {
 	lead := contribs[0]
 	out := outputsOf(cfg)
 	imports := newImportSet(cfg.Package, nil, goImport{}, routesNames)
@@ -192,7 +192,7 @@ func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoo
 	}
 	for _, c := range contribs {
 		if c.svc.MCP() {
-			data.Blocks = append(data.Blocks, buildMCPEntry(c, cfg, r, imports, schemas))
+			data.Blocks = append(data.Blocks, buildMCPEntry(c, cfg, r, imports, docs))
 			continue
 		}
 		for m := range c.methods() {

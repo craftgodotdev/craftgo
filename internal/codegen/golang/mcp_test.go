@@ -17,10 +17,10 @@ import (
 func genBlocks(t *testing.T, cfg *config.Config, sources ...string) string {
 	t.Helper()
 	proj, root := analyzeProject(t, sources...), t.TempDir()
-	schemas := map[*ast.Method]string{}
+	schemas := map[*ast.Method]ClientDoc{}
 	for s := range projectSegments(proj, cfg.Output.FileCase) {
 		for m := range s.methods() {
-			schemas[m] = `{"title":"` + m.Name + `"}`
+			schemas[m] = ClientDoc{InputSchema: `{"title":"` + m.Name + `"}`, FormSchema: `{"title":"` + m.Name + ` form"}`}
 		}
 	}
 	for _, name := range proj.PackageNames() {
@@ -91,6 +91,46 @@ error Conflict Busy`)
 	src := readGen(t, root, "internal/routes/assistant/routes.go")
 	mustParseGo(t, src)
 	expectGolden(t, "routes-assistant.go", src)
+}
+
+// The routes file of a block whose tools ask their user matches its golden: one that asks with a form
+// has the schema of the form, wherever the design declares the tool, and any other has none.
+func TestGenerateMCPMembers(t *testing.T) {
+	root := genBlocks(t, sampleConfig(), `package shop
+
+middleware SignedIn
+middleware Audit
+
+type OrderReq { id string }
+
+@doc("Help with orders.")
+@middlewares(SignedIn)
+mcp Concierge {
+	@doc("Give money back.")
+	@timeout(30s)
+	tool RefundOrder {
+		response shared.Order
+		ask      shared.Form
+		request  OrderReq
+	}
+
+	@doc("Look an order up.")
+	@readOnly
+	tool FindOrder { request OrderReq  response shared.Order }
+}
+
+@group("orders")
+@middlewares(Audit)
+extend mcp Concierge {
+	@doc("Cancel an order.")
+	@hidden
+	tool CancelOrder { ask shared.Form }
+}`, `package shared
+type Form { reason string }
+type Order { id string }`)
+	src := readGen(t, root, "internal/routes/concierge/routes.go")
+	mustParseGo(t, src)
+	expectGolden(t, "routes-concierge.go", src)
 }
 
 // A block has one routes file, in the directory of its first tool, for the tools of every @group:

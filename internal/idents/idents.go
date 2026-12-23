@@ -125,12 +125,16 @@ func ToolName(name string) string {
 	return FileNameWords(FileCaseSnake, splitWords(name, true))
 }
 
-// ToolTitle returns the words of a tool's [ToolName] as a title, an acronym as
-// it is written: `TrackParcel` → `Track parcel`, `ListSKUs` → `List SKUs`.
+// ToolTitle returns the words of a member's [ToolName], or of the name of a field
+// or an enum value a form asks for, as a title, an acronym as it is written:
+// `TrackParcel` → `Track parcel`, `ListSKUs` → `List SKUs`, `giftWrap` → `Gift wrap`.
 func ToolTitle(name string) string {
 	words := splitWords(name, true)
 	for i, w := range words {
-		if lower := strings.ToLower(w); i > 0 && w[1:] == lower[1:] {
+		switch lower := strings.ToLower(w); {
+		case i == 0:
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		case w[1:] == lower[1:]:
 			words[i] = lower
 		}
 	}

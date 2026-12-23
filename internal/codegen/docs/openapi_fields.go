@@ -304,9 +304,18 @@ func schemaNumber(s *openapi3.Schema, key string) (*big.Rat, bool) {
 // digit: 2^53.
 var exactFloatInts = new(big.Int).Lsh(big.NewInt(1), 53)
 
-// setNumber writes v as numeric keyword key: an integer beyond 2^53 through
-// Extensions, which marshal as plain keywords, as its exact digits, which a
-// float64 would round; any other number as a float64, in the kin-openapi
+// jsonNumber returns v as encoding/json writes it best: an integer beyond 2^53
+// as its exact digits, which a float64 would round, any other number as a float64.
+func jsonNumber(v *big.Rat) any {
+	if v.IsInt() && v.Num().CmpAbs(exactFloatInts) > 0 {
+		return json.Number(v.Num().String())
+	}
+	f, _ := v.Float64()
+	return f
+}
+
+// setNumber writes v as numeric keyword key: digits of [jsonNumber] through
+// Extensions, which marshal as plain keywords, and a float64 in the kin-openapi
 // field for key when there is one.
 func setNumber(s *openapi3.Schema, key string, v *big.Rat) {
 	delete(s.Extensions, key)
@@ -314,16 +323,10 @@ func setNumber(s *openapi3.Schema, key string, v *big.Rat) {
 	if field != nil {
 		*field = nil
 	}
-	var value any
-	if v.IsInt() && v.Num().CmpAbs(exactFloatInts) > 0 {
-		value = json.Number(v.Num().String())
-	} else {
-		f, _ := v.Float64()
-		if field != nil {
-			*field = &f
-			return
-		}
-		value = f
+	value := jsonNumber(v)
+	if f, ok := value.(float64); ok && field != nil {
+		*field = &f
+		return
 	}
 	if s.Extensions == nil {
 		s.Extensions = map[string]any{}

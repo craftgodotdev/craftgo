@@ -1,7 +1,7 @@
 // Package docs emits the OpenAPI 3.1 document of a design's HTTP surface and
-// the argument schemas of its tools ([ToolSchemas]). The document merges the
-// project's packages into one component namespace; both come from the analysed
-// project and the manifest alone.
+// the schemas of what its tools take ([ToolSchemas]) and ask the user for
+// ([FormSchemas]). The document merges the project's packages into one component
+// namespace; all come from the analysed project and the manifest alone.
 package docs
 
 import (

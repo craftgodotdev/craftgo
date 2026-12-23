@@ -20,11 +20,17 @@ type mcpEntry struct {
 	Middlewares                 string
 }
 
-// toolEntry is one mcp.Tool of an [mcpEntry]; InputSchema, Timeout and Handler are Go expressions,
-// Timeout "" for none, and Middlewares is as in [routeEntry].
+// ClientDoc is what the types of a member of an mcp block tell its clients: of a tool the JSON
+// Schema of its arguments and that of the form it asks the user with, "" for none.
+type ClientDoc struct {
+	InputSchema, FormSchema string
+}
+
+// toolEntry is one mcp.Tool of an [mcpEntry]; the schemas, Timeout and Handler are Go expressions,
+// FormSchema and Timeout "" for none, and Middlewares is as in [routeEntry].
 type toolEntry struct {
 	Name, Title, Description                            string
-	InputSchema                                         string
+	InputSchema, FormSchema                             string
 	ReadOnly, Additive, Idempotent, ClosedWorld, Hidden bool
 	Timeout                                             string
 	Errors                                              map[string]string
@@ -34,7 +40,7 @@ type toolEntry struct {
 // buildMCPEntry renders the mcp block of s: every tool it has, whatever segment the tool's handler
 // is in. The block's @middlewares run on the route and a tool's own around the tool, without those
 // the route ran.
-func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *importSet, schemas map[*ast.Method]string) mcpEntry {
+func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *importSet, docs map[*ast.Method]ClientDoc) mcpEntry {
 	imports.use(mcpImport)
 	block := s.svc.Primary
 	onRoute := middlewareRefs(semantic.DecoratorsNamed(block.Decorators, "middlewares"))
@@ -55,7 +61,7 @@ func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *i
 			Name:        idents.ToolName(m.Name),
 			Title:       cmp.Or(strings.TrimSpace(summary), idents.ToolTitle(m.Name)),
 			Description: strings.TrimSpace(semantic.DescriptionOrDeprecated(decs, nil)),
-			InputSchema: rawString(schemas[m]),
+			InputSchema: rawString(docs[m].InputSchema),
 			ReadOnly:    ast.HasDecorator(decs, "readOnly"),
 			Additive:    ast.HasDecorator(decs, "additive"),
 			Idempotent:  ast.HasDecorator(decs, "idempotent"),
@@ -64,6 +70,9 @@ func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *i
 			Errors:      errorTexts(decs, s.pkg.Name, r.Project()),
 			Middlewares: buildMiddlewareArgs(own),
 			Handler:     imports.add(transportAlias(group), dir.pkg) + "." + m.Name + "(svcCtx)",
+		}
+		if m.Ask != nil {
+			t.FormSchema = rawString(docs[m].FormSchema)
 		}
 		if d, ok := semantic.DurationArg(firstArg(decs, "timeout")); ok {
 			imports.use("time")

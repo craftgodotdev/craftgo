@@ -290,3 +290,71 @@ func TestDocumentOfToolsAlone(t *testing.T) {
 		}
 	}
 }
+
+// documentOf returns the document of the design in src.
+func documentOf(t *testing.T, src map[string]string) string {
+	t.Helper()
+	doc, err := buildProjectDocument(analyzeFiles(t, src), &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := marshalDocument(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+// What a tool asks the user for is in no operation: a type, an enum, a scalar, a mixin or a generic
+// instance only a form uses leaves the document, one of another package too, and what a method uses
+// as well stays as it is.
+func TestFormsLeaveTheDocument(t *testing.T) {
+	const app = `package shop
+scalar Note string @maxLength(80)
+enum Why { Broken  Late }
+type Base { note Note }
+type Orphan { id string }
+type TrackReq { why Why }
+service Orders {
+	post Find /find { request Base }
+	get Track /track/{why} { request TrackReq  response Base }
+}`
+	want := documentOf(t, map[string]string{"shop/shop.craftgo": app})
+	mustContainAll(t, want, "Base:", "Note:", "Why:", "Orphan:", "FindReqBody:")
+	got := documentOf(t, map[string]string{
+		"shop/shop.craftgo": app,
+		"shop/assistant.craftgo": `package shop
+scalar Cents int64
+enum Pay { Card  Cash }
+type Form<T> { Base  why Why  more T }
+type Refund { Form<Cents>  pay Pay }
+@doc("Shopping.")
+mcp Assistant { @doc("Refund.") tool Refund { ask Refund } }
+extend mcp Assistant {
+	@doc("Swap.") tool Swap { ask Form<support.Size> }
+	@doc("Say.") tool Say { ask support.Reply }
+}`,
+		"support/s.craftgo": `package support
+scalar Text string
+enum Size { Big  Small }
+type Reply { text Text  base shop.Note }`,
+	})
+	if got != want {
+		t.Errorf("the forms change the document:\n%s", firstDiff(want, got))
+	}
+}
+
+// A form is dropped under the name the document gives it where two packages share one.
+func TestAFormOfASharedNameLeavesTheDocument(t *testing.T) {
+	doc := genDoc(t, map[string]string{
+		"shop/shop.craftgo": `package shop
+type Form { id string }
+service Orders { get Find /find { response Form } }
+@doc("Shopping.")
+mcp Assistant { @doc("Refund.") tool Refund { ask forms.Form } }`,
+		"forms/forms.craftgo": "package forms\ntype Form { why string }",
+	}, &config.Config{})
+	if got, want := slices.Sorted(maps.Keys(doc.Components.Schemas)), []string{"FindRespBody", "ShopForm"}; !slices.Equal(got, want) {
+		t.Errorf("schemas = %v, want %v", got, want)
+	}
+}

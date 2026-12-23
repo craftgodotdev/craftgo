@@ -172,6 +172,23 @@ func TestToolTitle(t *testing.T) {
 	}
 }
 
+// A field and an enum value, which may start in lower case, have a title as a tool has.
+func TestToolTitleOfAField(t *testing.T) {
+	for name, want := range map[string]string{
+		"note":           "Note",
+		"giftWrap":       "Gift wrap",
+		"address_line_2": "Address line 2",
+		"orderIDs":       "Order IDs",
+		"SKUs":           "SKUs",
+		"CashOnDelivery": "Cash on delivery",
+		"x":              "X",
+	} {
+		if got := ToolTitle(name); got != want {
+			t.Errorf("ToolTitle(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestFileNameWordsSuffix(t *testing.T) {
 	// An appended literal word takes the case's separator.
 	words := append(SplitFieldName("AuthRequired"), "middleware")

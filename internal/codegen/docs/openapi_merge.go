@@ -247,7 +247,7 @@ func (m *merger) members(home string, body []ast.TypeMember, params map[string]s
 	return out
 }
 
-// service copies si with each method's request, response and `@errors`
+// service copies si with each method's request, ask, response and `@errors`
 // names renamed.
 func (m *merger) service(home string, si *semantic.ServiceInfo) *semantic.ServiceInfo {
 	out := *si
@@ -261,6 +261,7 @@ func (m *merger) service(home string, si *semantic.ServiceInfo) *semantic.Servic
 	for i, method := range si.Methods {
 		cp := *method
 		cp.Request = m.ref(home, method.Request, nil, semantic.TypeRefDecls)
+		cp.Ask = m.ref(home, method.Ask, nil, semantic.TypeRefDecls)
 		if method.Response != nil && method.Response.Type != nil {
 			resp := *method.Response
 			resp.Type = m.ref(home, method.Response.Type, nil, semantic.TypeRefDecls)

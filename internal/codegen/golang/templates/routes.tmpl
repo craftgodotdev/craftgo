@@ -19,6 +19,9 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Title:       {{printf "%q" .Title}},
 		Description: {{printf "%q" .Description}},
 		InputSchema: {{.InputSchema}},
+{{- if .FormSchema}}
+		FormSchema: {{.FormSchema}},
+{{- end}}
 {{- if .ReadOnly}}
 		ReadOnly: true,
 {{- end}}
