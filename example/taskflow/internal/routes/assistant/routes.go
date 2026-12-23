@@ -78,5 +78,19 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 			{Name: "days", Description: "How many days back to look for done tasks.\n\nDefault: 1"},
 		},
 		Handler: transport.Standup(svcCtx),
+	}, mcp.Resource{
+		Name:        "project",
+		Title:       "Project",
+		Description: "One project, by the id find_projects returns: its key, name, status and number of tasks.",
+		URI:         "assistant://projects/{id}",
+		MIMEType:    "application/json",
+		Handler:     transport.Project(svcCtx),
+	}, mcp.Resource{
+		Name:        "task_guide",
+		Title:       "Task guide",
+		Description: "How the team works with tasks: what each status means and when a task moves.",
+		URI:         "assistant://task-guide",
+		MIMEType:    "text/plain",
+		Handler:     transport.TaskGuide(svcCtx),
 	}), svcCtx.RequestID, svcCtx.RateLimit, svcCtx.AuthRequired)
 }

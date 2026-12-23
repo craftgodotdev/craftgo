@@ -1,6 +1,6 @@
-// Tools and a prompt for AI clients, over the projects and their tasks. The block
-// is one more route on the server the services use, and its tools run the logic
-// of their methods.
+// Tools, a prompt and resources for AI clients, over the projects and their
+// tasks. The block is one more route on the server the services use, and runs the
+// logic of their methods.
 package assistant
 
 // PageLimit stands in for shared.PageParams, which binds to the query string: a
@@ -70,7 +70,7 @@ type StandupReq {
 
 // The middlewares are those of the services whose logic the tools run. AccessLog
 // is left out: server.AccessLog in main.go logs each call already, with the name
-// of its tool or prompt.
+// of its tool, prompt or resource.
 @doc("The team's projects and their tasks. Every task is in a project, so start with find_projects.")
 @prefix("/mcp/assistant")
 @middlewares(shared.RequestID, shared.RateLimit, shared.AuthRequired)
@@ -119,6 +119,17 @@ mcp Assistant {
 	@doc("Write the standup of a project: what got done, what is going on, what is stuck and what comes next.")
 	prompt Standup {
 		request  StandupReq
+		response Text
+	}
+
+	@doc("One project, by the id find_projects returns: its key, name, status and number of tasks.")
+	resource Project /projects/{id} {
+		request  project.GetProjectReq
+		response project.Project
+	}
+
+	@doc("How the team works with tasks: what each status means and when a task moves.")
+	resource TaskGuide {
 		response Text
 	}
 }

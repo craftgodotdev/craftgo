@@ -83,6 +83,12 @@ non-root, distroless binary that self-healthchecks via `taskflow -healthcheck`.
   `/mcp__taskflow__standup "ACME Website"`, with the quotes around a name that has
   a space. It looks nothing up itself: it tells the model what to do with the tools
   of the block, and what shape the standup has.
+- **Resources**: data an AI client reads by its URI. `Project` is the JSON of
+  the API's `GetProject` at `assistant://projects/{id}`; its URI has a variable,
+  so the list of resources leaves it out, and a client reads it once it has an id.
+  `TaskGuide`, at `assistant://task-guide`, says what each status means and when a
+  task moves. It is in that list, and in Claude Code the user can mention it with
+  `@`.
 
 **DSL surface** — scalars (`ID`, `Slug`, `Email`, `HexColor`, `Points`), string
 and int enums, mixins (`Timestamps`, `PageParams`), typed errors with bodies,
@@ -106,7 +112,7 @@ design/                 the DSL (source of truth)
   shared/               scalars, mixins, generics, errors, middlewares
   project/              ONE package: v1 primary service + v2 `extend` block
   tasks/  attachments/  admin/
-  assistant/            the mcp block: tools and a prompt over project/ and tasks/
+  assistant/            the mcp block: tools, a prompt and resources over project/ and tasks/
 internal/
   types/                generated (project/, tasks/, ... — one dir per package)
   transport/ routes/ service/   generated; project/ is nested project/{v1,v2}

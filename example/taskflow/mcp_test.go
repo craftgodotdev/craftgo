@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -80,6 +81,16 @@ func standup(t *testing.T, session *mcp.ClientSession, args map[string]string) s
 		t.Fatalf("standup: %v", err)
 	}
 	return res.Messages[0].Content.(*mcp.TextContent).Text
+}
+
+// read returns the text of the resource at uri.
+func read(t *testing.T, session *mcp.ClientSession, uri string) string {
+	t.Helper()
+	res, err := session.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: uri})
+	if err != nil {
+		t.Fatalf("read %s: %v", uri, err)
+	}
+	return res.Contents[0].Text
 }
 
 // get returns what the API answers a GET with.
@@ -272,6 +283,47 @@ func TestStandupLooksBackTheDaysAskedFor(t *testing.T) {
 		// Midnight may pass while the prompt runs.
 		if !strings.Contains(text, before) && !strings.Contains(text, day()) {
 			t.Errorf("the text for %v does not name %s:\n%s", tt.args, before, text)
+		}
+	}
+}
+
+// A client that has the id of a project reads what the API returns for it, and
+// an id the API does not find is no resource.
+func TestProjectReadsAsTheAPIReturnsIt(t *testing.T) {
+	svc, _ := bootEvents(t)
+	api := bootServer(t, svc)
+	session := connect(t, api, nil)
+	id, _ := addProject(t, svc, "apollo", 1)
+
+	var got project.Project
+	if err := json.Unmarshal([]byte(read(t, session, "assistant://projects/"+string(id))), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := get[project.Project](t, api+"/projects/v1/"+string(id)); !reflect.DeepEqual(got, want) {
+		t.Errorf("the resource is %+v, and GET returns %+v", got, want)
+	}
+
+	_, err := session.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "assistant://projects/gone"})
+	if err == nil || !strings.Contains(err.Error(), "Resource not found") {
+		t.Errorf("a project that is not there reads as %v, want not found", err)
+	}
+}
+
+// The guide is what a client lists by itself, and it has a line on every status.
+func TestTaskGuideExplainsEveryStatus(t *testing.T) {
+	svc, _ := bootEvents(t)
+	session := connect(t, bootServer(t, svc), nil)
+	list, err := session.ListResources(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("list resources: %v", err)
+	}
+	if len(list.Resources) != 1 {
+		t.Fatalf("a client lists %d resources, want the guide alone", len(list.Resources))
+	}
+	guide := read(t, session, list.Resources[0].URI)
+	for _, status := range []tasks.TaskStatus{tasks.TaskStatusTodo, tasks.TaskStatusInProgress, tasks.TaskStatusBlocked, tasks.TaskStatusDone} {
+		if !strings.Contains(guide, "\n"+string(status)+": ") {
+			t.Errorf("the guide does not explain %s:\n%s", status, guide)
 		}
 	}
 }
