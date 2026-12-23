@@ -141,6 +141,21 @@ func TestOutlineOfAnMCPBlock(t *testing.T) {
 	}
 }
 
+// The outline of a tool shows its form between its request and its response,
+// and nothing for a clause without its type.
+func TestOutlineOfAnAsk(t *testing.T) {
+	view := parseSnapshot("t.craftgo", "package x\n\nmcp Desk {\n\ttool Refund { request Req response Order ask forms.Refund }\n"+
+		"\ttool Close { ask Sure }\n\ttool Open { ask Sure response Resp }\n\ttool Half { request Req ask }\n}\n")
+	var got []string
+	for _, tool := range documentSymbols(view)[0].Children {
+		got = append(got, tool.Detail)
+	}
+	want := []string{"tool Refund (Req ask forms.Refund → Order)", "tool Close (ask Sure)", "tool Open (ask Sure → Resp)", "tool Half (Req)"}
+	if !slices.Equal(got, want) {
+		t.Errorf("outline = %q, want %q", got, want)
+	}
+}
+
 // A buffer being typed has as many syntax errors, the same outline and the same
 // references with an mcp block as with a service in its place.
 func TestHalfTypedBlocksReadAlike(t *testing.T) {

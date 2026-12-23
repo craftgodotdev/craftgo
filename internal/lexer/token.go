@@ -64,6 +64,7 @@ const (
 
 	KwMCP
 	KwTool
+	KwAsk
 
 	// Punctuation.
 
@@ -101,7 +102,7 @@ var kindNames = map[Kind]string{
 	VerbGet: "get", VerbPost: "post", VerbPut: "put", VerbPatch: "patch",
 	VerbDelete: "delete", VerbHead: "head", VerbOptions: "options",
 
-	KwMCP: "mcp", KwTool: "tool",
+	KwMCP: "mcp", KwTool: "tool", KwAsk: "ask",
 
 	LBrace: "{", RBrace: "}", LParen: "(", RParen: ")",
 	LBracket: "[", RBracket: "]", LAngle: "<", RAngle: ">",

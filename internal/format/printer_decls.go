@@ -362,11 +362,9 @@ func (p *Printer) Method(m *ast.Method) {
 	}
 	last := p.header(m.Pos, words...)
 	var clauses []memberClause
-	if m.Request != nil {
-		clauses = append(clauses, memberClause{keyword: "request  ", line: m.Request.Pos.Line, ref: m.Request})
-	}
-	if m.Response != nil {
-		clauses = append(clauses, memberClause{keyword: "response ", line: m.Response.Pos.Line, ref: m.Response.Type})
+	for _, c := range m.Clauses() {
+		keyword := c.Keyword + strings.Repeat(" ", len("response ")-len(c.Keyword))
+		clauses = append(clauses, memberClause{keyword: keyword, line: c.Type.Pos.Line, ref: c.Type})
 	}
 	p.memberBody(last, clauses, m.BodyComments, m.EndPos)
 }

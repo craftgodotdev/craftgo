@@ -227,7 +227,7 @@ type ServiceMember interface {
 const VerbTool = "tool"
 
 // Method is `verb Name /path { ... }`; Path is nil when omitted, as it always
-// is on a tool.
+// is on a tool. Ask is the form a tool may put to the user, nil on a method.
 type Method struct {
 	Pos          Pos
 	NamePos      Pos
@@ -237,6 +237,7 @@ type Method struct {
 	Name         string
 	Path         *Path
 	Request      *NamedTypeRef
+	Ask          *NamedTypeRef
 	Response     *MethodResponse
 	BodyComments []*FreeComment // comment blocks inside the body
 	EndPos       Pos            // the closing brace
@@ -257,6 +258,28 @@ func (m *Method) Noun() string {
 type MethodResponse struct {
 	Pos  Pos
 	Type *NamedTypeRef
+}
+
+// Clause is a `keyword Type` line of a method's body.
+type Clause struct {
+	Keyword string
+	Type    *NamedTypeRef
+}
+
+// Clauses returns the clauses m has, in the order they are printed: the
+// request, the ask and the response.
+func (m *Method) Clauses() []Clause {
+	var out []Clause
+	if m.Request != nil {
+		out = append(out, Clause{"request", m.Request})
+	}
+	if m.Ask != nil {
+		out = append(out, Clause{"ask", m.Ask})
+	}
+	if m.Response != nil {
+		out = append(out, Clause{"response", m.Response.Type})
+	}
+	return out
 }
 
 // EventDecl is `event Name { payload Type }`.

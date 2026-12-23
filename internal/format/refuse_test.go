@@ -175,6 +175,11 @@ func TestFormatRefusesACommentItWouldMoveOutOfALine(t *testing.T) {
 			`t.craftgo:8:3: formatting would move the comment "c" out of the request of tool A`,
 		},
 		{
+			"ask of a tool",
+			"package x\n\ntype F { a string }\n\nmcp M {\n\ttool A {\n\t\task\n\t\t// c\n\t\tF\n\t}\n}\n",
+			`t.craftgo:8:3: formatting would move the comment "c" out of the ask of tool A`,
+		},
+		{
 			"response of a tool",
 			"package x\n\ntype R { a string }\n\nmcp M {\n\ttool A {\n\t\tresponse\n\t\t// c\n\t\tR\n\t}\n}\n",
 			`t.craftgo:8:3: formatting would move the comment "c" out of the response of tool A`,

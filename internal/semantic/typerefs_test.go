@@ -25,6 +25,13 @@ service S {
         response Resp<RArg>
     }
 }
+mcp A {
+    tool T {
+        request  ToolReq
+        ask      Form<FArg>
+        response ToolResp
+    }
+}
 scalar Email string
 enum Color { Red }
 middleware Auth`)
@@ -46,6 +53,7 @@ middleware Auth`)
 		"ErrField",
 		"PArg", "Payload",
 		"Req", "RArg", "Resp",
+		"ToolReq", "FArg", "Form", "ToolResp",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("visited\n got %v\nwant %v", got, want)

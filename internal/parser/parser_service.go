@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"strings"
+
 	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
@@ -40,8 +42,8 @@ func (p *Parser) parseExtendService(decs []*ast.Decorator, doc []string) ast.Dec
 	return p.parseServiceDecl(decs, doc, extend.Pos.Line, true)
 }
 
-// rejectMethodTypeSuffix reports and skips a `[]` or `?` after a request or
-// response type.
+// rejectMethodTypeSuffix reports and skips a `[]` or `?` after the type of a
+// method's clause.
 func (p *Parser) rejectMethodTypeSuffix(slot string) {
 	t := p.peek()
 	if t.Kind != lexer.LBracket {
@@ -170,31 +172,70 @@ func (p *Parser) parseMethod(decs []*ast.Decorator, doc []string, verb string) *
 			p.errorf(slash.Pos, "a tool has no path - a client calls it by its name")
 		}
 	}
-	body := p.parseMemberBody(verbTok.Pos.Line, func() bool { return p.startsMember(mcp) }, func(tok lexer.Token) bool {
-		switch tok.Kind {
+	clauses := "request or response"
+	if verb == ast.VerbTool {
+		clauses = "request, ask or response"
+	}
+	body := p.parseMemberBody(verbTok.Pos.Line, func() bool { return p.startsMember(mcp) }, func(lexer.Token) bool {
+		switch kw := p.clauseKeyword(mcp); kw {
 		case lexer.KwRequest:
-			kw := p.advance()
-			if m.Request != nil {
-				p.errorf(kw.Pos, "duplicate request clause in %s %q", m.Noun(), m.Name)
-			}
-			m.Request = p.parseNamedTypeRef()
-			p.rejectMethodTypeSuffix("request")
+			m.Request = p.parseClause(m, kw, m.Request != nil)
+		case lexer.KwAsk:
+			m.Ask = p.parseClause(m, kw, m.Ask != nil)
 		case lexer.KwResponse:
-			kw := p.advance()
-			if m.Response != nil {
-				p.errorf(kw.Pos, "duplicate response clause in %s %q", m.Noun(), m.Name)
-			}
-			mr := &ast.MethodResponse{Pos: p.peek().Pos}
-			mr.Type = p.parseNamedTypeRef()
-			m.Response = mr
-			p.rejectMethodTypeSuffix("response")
+			ref := p.parseClause(m, kw, m.Response != nil)
+			m.Response = &ast.MethodResponse{Pos: ref.Pos, Type: ref}
 		default:
 			return false
 		}
 		return true
-	}, "request or response in "+m.Noun()+" body")
+	}, clauses+" in "+m.Noun()+" body")
 	m.BodyComments, m.EndPos = body.Comments, body.EndPos
 	return m
+}
+
+// clauseKeyword returns the kind of the word a clause starts with, marking an
+// `ask` when mcp, as it is a keyword only there. One in upper case is reported
+// and read as the keyword.
+func (p *Parser) clauseKeyword(mcp bool) lexer.Kind {
+	t := p.peek()
+	if !mcp || t.Kind != lexer.Ident || strings.ToLower(t.Text) != lexer.KwAsk.String() {
+		return t.Kind
+	}
+	mark(&p.tokens[p.pos], lexer.KwAsk)
+	if !p.peekIs(lexer.KwAsk) {
+		p.errorf(t.Pos, "`ask` is lower case - write `ask`")
+	}
+	return lexer.KwAsk
+}
+
+// parseClause parses `kw Type`, a clause of m, reporting it as a duplicate
+// when m had one.
+func (p *Parser) parseClause(m *ast.Method, kw lexer.Kind, had bool) *ast.NamedTypeRef {
+	tok := p.advance()
+	if had {
+		p.errorf(tok.Pos, "duplicate %s clause in %s %q", kw, m.Noun(), m.Name)
+	}
+	if m.Verb == ast.VerbTool {
+		p.markAskAhead()
+	}
+	ref := p.parseNamedTypeRef()
+	p.rejectMethodTypeSuffix(kw.String())
+	return ref
+}
+
+// markAskAhead marks the `ask` of a tool's next clause that stands where the type
+// at the cursor, or the rest of it after a `.`, is missing. What tells it from a
+// type called `ask` is a name after it on its line, other than an `ask`.
+func (p *Parser) markAskAhead() {
+	n := 0
+	for p.peekAt(n).Kind == lexer.Ident && p.peekAt(n+1).Kind == lexer.Dot {
+		n += 2
+	}
+	name := p.peekAt(n + 1)
+	if name.Kind == lexer.Ident && name.Pos.Line == p.peekAt(n).Pos.Line && !strings.EqualFold(name.Text, lexer.KwAsk.String()) {
+		mark(&p.tokens[p.pos+n], lexer.KwAsk)
+	}
 }
 
 // parseEventDecl parses `event Name { payload Type }`; Type may carry one `[]`.

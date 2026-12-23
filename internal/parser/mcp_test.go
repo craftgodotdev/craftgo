@@ -56,8 +56,69 @@ func TestToolRejectsDuplicateClauses(t *testing.T) {
 	}
 }
 
-// `mcp` and `tool` are keywords only where a block or a tool starts; anywhere
-// else they are names.
+// A tool's ask stands anywhere among its clauses and names its form as a
+// request names its type.
+func TestParseAsk(t *testing.T) {
+	const request, ask, response = "request R", "ask forms.Refund<Reason, map<string, int>[]>", "response S"
+	for _, body := range [][]string{
+		{request, ask, response}, {request, response, ask}, {ask, request, response},
+		{ask, response, request}, {response, request, ask}, {response, ask, request},
+	} {
+		for _, sep := range []string{" ", "\n", "\n// c\n"} {
+			src := "mcp A { tool X { " + strings.Join(body, sep) + " } tool Y {} }"
+			f := mustParse(t, src)
+			tools := f.Decls[0].(*ast.ServiceDecl).Methods()
+			if len(tools) != 2 || tools[1].Ask != nil {
+				t.Fatalf("%q: tools = %+v", src, tools)
+			}
+			var got []string
+			for _, c := range tools[0].Clauses() {
+				got = append(got, c.Keyword+" "+c.Type.String())
+			}
+			if want := []string{request, ask, response}; !slices.Equal(got, want) {
+				t.Errorf("%q: clauses = %q, want %q", src, got, want)
+			}
+		}
+	}
+}
+
+// An ask is one named type, as a request is, and lower case.
+func TestAskRejected(t *testing.T) {
+	const (
+		array    = "ask type cannot be a bare array - wrap it in a type (e.g. `type Items { items Order[] }`) and reference that type instead"
+		optional = "ask type cannot be optional - omit the `?` (use a struct field with `?` if a nullable payload is needed)"
+		upper    = "`ask` is lower case - write `ask`"
+		repeated = `duplicate ask clause in tool "X"`
+	)
+	for clauses, want := range map[string][]string{
+		"ask F ask F":              {repeated},
+		"ask F request R ask F":    {repeated},
+		"ask F[]":                  {array},
+		"ask F?":                   {optional},
+		"Ask F":                    {upper},
+		"request R ASK F":          {upper},
+		"Ask F\nask F\nresponse S": {upper, repeated},
+		"ask map<string, F>":       {"expected Ident, got map"},
+		"request ask Ask F":        {upper},
+		"request ask F":            {"expected Ident, got ask"},
+		"response forms.\nask F":   {"expected Ident, got ask"},
+		"ask\nask F":               {"expected Ident, got ask"},
+	} {
+		f, msgs := parseWithErrors(t, "mcp A { tool X {\n"+clauses+"\n} }")
+		if !slices.Equal(msgs, want) {
+			t.Errorf("%q: diagnostics = %q, want %q", clauses, msgs, want)
+		}
+		if m := f.Decls[0].(*ast.ServiceDecl).Methods()[0]; m.Ask == nil {
+			t.Errorf("%q: the tool has no ask", clauses)
+		}
+	}
+}
+
+// blockWords are the words of an mcp block but `mcp`.
+var blockWords = []string{"tool", "ask"}
+
+// `mcp` and the words of its block are keywords only where a block, a member
+// or a clause starts; anywhere else they are names.
 func TestMCPWordsStayNames(t *testing.T) {
 	for _, src := range []string{
 		"package mcp\n\ntype T { a string }\n",
@@ -71,19 +132,22 @@ func TestMCPWordsStayNames(t *testing.T) {
 		"service S {\n\tpost A /mcp/tool {\n\t\trequest\n\t\ttool.Item\n\t\tresponse mcp.Page<tool.Item>\n\t}\n}\n",
 		"type T { mcp Item tool Item }\n",
 	} {
-		p := New("t.craftgo", src)
-		p.Parse()
-		if d := p.Diagnostics(); len(d) > 0 {
-			t.Errorf("%q: %v", src, d)
-		}
-		if words := mcpKeywords(p); len(words) > 0 {
-			t.Errorf("%q: the names at %v read as keywords", src, words)
+		for _, word := range blockWords {
+			src := strings.ReplaceAll(src, "tool", word)
+			p := New("t.craftgo", src)
+			p.Parse()
+			if d := p.Diagnostics(); len(d) > 0 {
+				t.Errorf("%q: %v", src, d)
+			}
+			if words := mcpKeywords(p); len(words) > 0 {
+				t.Errorf("%q: the names at %v read as keywords", src, words)
+			}
 		}
 	}
 }
 
-// A mistake beside a name spelt `mcp` or `tool` is reported as beside any other
-// name.
+// A mistake beside a name spelt like a word of an mcp block is reported as
+// beside any other name.
 func TestMistakeBesideMCPWords(t *testing.T) {
 	report := func(src, name string) string {
 		p := New("t.craftgo", strings.ReplaceAll(src, "NAME", name))
@@ -94,9 +158,12 @@ func TestMistakeBesideMCPWords(t *testing.T) {
 		"package NAME\n\nOrder {\n\tid string\n}\n",
 		"package p\n\ntype T {\n\tNAME Address {\n\t\tstreet string\n\t}\n}\n",
 		"package p\n\nservice S {\n\tget NAME items {}\n}\n",
+		"package p\n\nservice S {\n\tget A /a {\n\t\tNAME F\n\t}\n}\n",
+		"package p\n\nservice S {\n\tget A /a {\n\t\trequest\n\t\tNAME F\n\t}\n}\n",
+		"package p\n\nmcp S {\n\ttool A {\n\t\trequest NAME\n\t\treturns R\n\t}\n}\n",
 	} {
-		for word, other := range map[string]string{"mcp": "abc", "tool": "abcd"} {
-			if got, want := report(src, word), report(src, other); got != want || want == "[]" {
+		for _, word := range append([]string{"mcp"}, blockWords...) {
+			if got, want := report(src, word), report(src, "abcdefgh"[:len(word)]); got != want || want == "[]" {
 				t.Errorf("%q with %s: %s, want %s", src, word, got, want)
 			}
 		}
@@ -111,7 +178,12 @@ func TestTokensMarkMCPKeywords(t *testing.T) {
 		"mcp ":                              {"1:1"},
 		"extend mcp ":                       {"1:8"},
 		"mcp A {\n\t@readOnly\n\ttool\n}\n": {"1:1", "3:2"},
-		"type T {\n\ta string\n\nmcp A {\n\ttool X {}\n}\n": {"4:1", "5:2"},
+		"type T {\n\ta string\n\nmcp A {\n\ttool X {}\n}\n":                                                      {"4:1", "5:2"},
+		"mcp ask {\n\ttool ask {\n\t\trequest ask\n\t\task ask\n\t\tresponse ask.ask\n\t}\n}\n":                  {"1:1", "2:2", "4:3"},
+		"mcp A {\n\ttool X {\n\t\trequest\n\t\task\n\t\task Page<ask, ask.F>\n\t\tresponse\n\t\task.F\n\t}\n}\n": {"1:1", "2:2", "5:3"},
+		"mcp A { tool X { request ask ask ask response ask } }":                                                  {"1:1", "1:9", "1:30"},
+		"mcp A {\n\ttool X {\n\t\trequest ask.\n\t\task F\n\t}\n}\n":                                             {"1:1", "2:2", "4:3"},
+		"mcp A {\n\ttool {\n\t\task\n\t}\n\ttool X /ask/{ask} {\n\t\task":                                        {"1:1", "2:2", "3:3", "5:2", "6:3"},
 	} {
 		p := New("t.craftgo", src)
 		p.Parse()
@@ -121,11 +193,11 @@ func TestTokensMarkMCPKeywords(t *testing.T) {
 	}
 }
 
-// mcpKeywords returns where the tokens of p read as `mcp` or `tool` keywords.
+// mcpKeywords returns where the tokens of p read as words of an mcp block.
 func mcpKeywords(p *Parser) []string {
 	var at []string
 	for _, tok := range p.Tokens() {
-		if tok.Kind == lexer.KwMCP || tok.Kind == lexer.KwTool {
+		if tok.Kind >= lexer.KwMCP && tok.Kind <= lexer.KwAsk {
 			at = append(at, fmt.Sprintf("%d:%d", tok.Pos.Line, tok.Pos.Column))
 		}
 	}

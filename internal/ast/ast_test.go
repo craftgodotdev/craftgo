@@ -1,6 +1,7 @@
 package ast
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/craftgodotdev/craftgo/internal/lexer"
@@ -40,6 +41,24 @@ func TestDeclMarkers(t *testing.T) {
 				t.Errorf("DeclNamePos = %v, want %v", got, namePos)
 			}
 		})
+	}
+}
+
+// Clauses lists the clauses a method has, whatever their order in the source.
+func TestMethodClauses(t *testing.T) {
+	request, ask, response := Named("Req").Named, Named("Form").Named, Named("Resp").Named
+	for _, c := range []struct {
+		m    Method
+		want []Clause
+	}{
+		{Method{}, nil},
+		{Method{Ask: ask}, []Clause{{"ask", ask}}},
+		{Method{Request: request, Response: &MethodResponse{Type: response}}, []Clause{{"request", request}, {"response", response}}},
+		{Method{Response: &MethodResponse{Type: response}, Ask: ask, Request: request}, []Clause{{"request", request}, {"ask", ask}, {"response", response}}},
+	} {
+		if got := c.m.Clauses(); !slices.Equal(got, c.want) {
+			t.Errorf("Clauses of %+v = %v, want %v", c.m, got, c.want)
+		}
 	}
 }
 
