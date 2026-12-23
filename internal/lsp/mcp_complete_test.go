@@ -140,6 +140,7 @@ func TestCompletionOfTheClausesOfAMember(t *testing.T) {
 		"service S {\n\tget A /a { | }\n}\n\nmcp M { tool T {} }\n":                        method,
 		"mcp M {\n\ttool T {}\n\tprompt P {|}\n}\n":                                        method,
 		"mcp M {\n\ttool T {}\n\tprompt P {\n\t\trequest Address\n\t\t|\n\ttool U {}\n}\n": method,
+		"mcp M {\n\ttool T {}\n\tresource R /r/{id} { | }\n}\n":                            method,
 		"mcp M {\n\ttool T {}\n}\n\nmcp N {\n\tnone T { | }\n}\n":                          method,
 	} {
 		if got := labelsAt(t, "", typeSlotFixtures+body); !slices.Equal(got, want) {

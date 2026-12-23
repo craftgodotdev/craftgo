@@ -122,9 +122,9 @@ func (p *Parser) parseServiceMember(mcp, closed bool) ast.ServiceMember {
 func serviceMemberError(t lexer.Token, mcp bool) string {
 	switch _, member := lexer.LookupMCPMember(t.Text); {
 	case mcp && t.Kind.IsVerb():
-		return "an mcp block holds tools and prompts - move the HTTP method to a `service`"
+		return "an mcp block holds tools, prompts and resources - move the HTTP method to a `service`"
 	case mcp:
-		return "expected `tool` or `prompt`, got " + t.Kind.String()
+		return "expected `tool`, `prompt` or `resource`, got " + t.Kind.String()
 	case member:
 		return "`" + t.Text + "` is a member of an `mcp` block; a service holds HTTP methods only"
 	case t.Kind == lexer.KwEvent:

@@ -225,13 +225,13 @@ func TestOneMistakeOneDiagnostic(t *testing.T) {
 		{
 			"method in a block",
 			"mcp A {\n\tget G /g {\n\t\trequest R\n\t}\n\ttool X {}\n}\n",
-			"4:2: an mcp block holds tools and prompts - move the HTTP method to a `service`",
+			"4:2: an mcp block holds tools, prompts and resources - move the HTTP method to a `service`",
 			[]string{"A{tool X}"},
 		},
 		{
 			"unknown word in a block",
 			"mcp A {\n\tquery G {\n\t\trequest R\n\t}\n\ttool X {}\n}\n",
-			"4:2: expected `tool` or `prompt`, got Ident",
+			"4:2: expected `tool`, `prompt` or `resource`, got Ident",
 			[]string{"A{tool X}"},
 		},
 		{
@@ -303,7 +303,7 @@ func TestOneMistakeOneDiagnostic(t *testing.T) {
 		{
 			"junk above a prompt",
 			"mcp A {\n\t= 5 { a }\n\tprompt G {}\n}\n",
-			"4:2: expected `tool` or `prompt`, got =",
+			"4:2: expected `tool`, `prompt` or `resource`, got =",
 			[]string{"A{prompt G}"},
 		},
 		{
@@ -365,6 +365,96 @@ func TestOneMistakeOneDiagnostic(t *testing.T) {
 			"mcp A {\n\tprompt G {} @hidden\n\n\ttool Y {}\n}\n",
 			"4:14: decorator @hidden follows a prompt on its line; a decorator goes before what it decorates",
 			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"tool left open above a resource",
+			"mcp A {\n\ttool X {\n\t\trequest R\n\n\tresource P /p/{id} {}\n}\n",
+			"4:9: unclosed `{` - add the `}` that closes it",
+			[]string{"A{tool X,resource P}"},
+		},
+		{
+			"resource left open above a tool",
+			"mcp A {\n\tresource P /p/{id} {\n\t\trequest R\n\n\ttool X {}\n}\n",
+			"4:21: unclosed `{` - add the `}` that closes it",
+			[]string{"A{resource P,tool X}"},
+		},
+		{
+			"block without its brace above a resource",
+			"mcp A\n\tresource P /p {}\n}\n",
+			"4:2: expected {, got resource",
+			[]string{"A{resource P}"},
+		},
+		{
+			"resource without its brace",
+			"mcp A {\n\tresource P /p/{id}\n\t\trequest R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected {, got request",
+			[]string{"A{resource P,tool Y}"},
+		},
+		{
+			"resource without a name",
+			"mcp A {\n\tresource /p/{id} {\n\t\trequest R\n\t}\n\ttool Y {}\n}\n",
+			"4:11: expected Ident, got /",
+			[]string{"A{resource ,tool Y}"},
+		},
+		{
+			"path of a resource that ends with a slash",
+			"mcp A {\n\tresource P /p/ {}\n\ttool Y {}\n}\n",
+			"4:17: path ends with '/'",
+			[]string{"A{resource P,tool Y}"},
+		},
+		{
+			"upper-case resource",
+			"mcp A {\n\tRESOURCE P /p/{id} {}\n\ttool Y {}\n}\n",
+			"4:2: `resource` is lower case - write `resource`",
+			[]string{"A{resource P,tool Y}"},
+		},
+		{
+			"resource in a service",
+			"service S {\n\tresource P /p/{id} {\n\t\trequest R\n\t}\n\tget H /h {}\n}\n",
+			"4:2: `resource` is a member of an `mcp` block; a service holds HTTP methods only",
+			[]string{"S{get H}"},
+		},
+		{
+			"resource at file level",
+			"resource P /p/{id} {\n\trequest R\n}\n\ntype T { a string }\n",
+			"3:1: `resource` is a member of an `mcp` block - write it inside `mcp Name { ... }`",
+			[]string{"T{a}"},
+		},
+		{
+			"junk in a resource body",
+			"mcp A {\n\tresource P {\n\t\treturns R\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected request or response in resource body, got Ident",
+			[]string{"A{resource P,tool Y}"},
+		},
+		{
+			"ask in a resource",
+			"mcp A {\n\tresource P /p {\n\t\task F\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: `ask` is a clause of a tool - only a tool can ask the user",
+			[]string{"A{resource P,tool Y}"},
+		},
+		{
+			"resource for a response",
+			"mcp A {\n\tprompt G {\n\t\trequest R\n\t\tResource T\n\t}\n\ttool Y {}\n}\n",
+			"6:3: expected request or response in prompt body, got Ident",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"resource in a resource",
+			"mcp A {\n\tresource P {\n\t\tresource Q /q/{id} {\n\t\t\trequest R\n\t\t}\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected request or response in resource body, got resource",
+			[]string{"A{resource P,tool Y}"},
+		},
+		{
+			"resource without its body above a tool",
+			"mcp A {\n\tresource P /p/{id}\n\n\ttool Y {}\n}\n",
+			"6:2: expected {, got tool",
+			[]string{"A{resource P,tool Y}"},
+		},
+		{
+			"decorator after a resource",
+			"mcp A {\n\tresource P /p {} @hidden\n\n\ttool Y {}\n}\n",
+			"4:19: decorator @hidden follows a resource on its line; a decorator goes before what it decorates",
+			[]string{"A{resource P,tool Y}"},
 		},
 		{
 			"upper-case ask",

@@ -143,7 +143,7 @@ func TestKeywords(t *testing.T) {
 		"true": KwTrue, "false": KwFalse, "null": KwNull,
 		"get": VerbGet, "post": VerbPost, "put": VerbPut, "patch": VerbPatch,
 		"delete": VerbDelete, "head": VerbHead, "options": VerbOptions,
-		"mcp": Ident, "tool": Ident, "prompt": Ident, "ask": Ident,
+		"mcp": Ident, "tool": Ident, "prompt": Ident, "resource": Ident, "ask": Ident,
 	}
 	for src, want := range cases {
 		if got := first(t, src).Kind; got != want {
@@ -164,7 +164,7 @@ func TestMCPMembers(t *testing.T) {
 			got = append(got, k.String())
 		}
 	}
-	if want := []string{"tool", "prompt"}; !slices.Equal(got, want) {
+	if want := []string{"tool", "prompt", "resource"}; !slices.Equal(got, want) {
 		t.Errorf("members = %q, want %q", got, want)
 	}
 }

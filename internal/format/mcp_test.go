@@ -108,6 +108,34 @@ extend mcp A {
 		"package p\n\nmcp A {\n\tprompt G {\n\t\trequest  R\n\t\tresponse S\n\t}\n\t@hidden\n\tprompt H {}\n}\n")
 }
 
+// A resource prints as a method does, its path after its name.
+func TestFormatResource(t *testing.T) {
+	src := `package p
+
+mcp A {
+	tool X {}
+
+	// One product.
+	@doc("d") // why
+	resource Product /products/{id} { // after the resource
+		request  ProductKey // after request
+		// above response
+		response catalog.Product
+	}
+	resource Policy {} // after Policy
+}
+
+extend mcp A {
+	resource Root / {
+		response catalog.Product
+	}
+}
+`
+	formatExact(t, src, src)
+	formatExact(t, "package p\nmcp A { resource  P   /p/{id}/x\n{ response S request R } @hidden resource Q {} }\n",
+		"package p\n\nmcp A {\n\tresource P /p/{id}/x {\n\t\trequest  R\n\t\tresponse S\n\t}\n\t@hidden\n\tresource Q {}\n}\n")
+}
+
 // A comment beside a clause that would print elsewhere keeps the file as it is.
 func TestFormatRefusesToReorderACommentedAsk(t *testing.T) {
 	for clauses, want := range map[string]string{
@@ -141,10 +169,12 @@ func TestFormatNamesSpeltLikeBlockWords(t *testing.T) {
 @WORD
 service WORD { get WORD /WORD/{WORD} { request WORD response WORD.WORD } }
 mcp WORD { @WORD(WORD: WORD) tool WORD { request WORD ask WORD response WORD.WORD }
-prompt WORD { request WORD response WORD.WORD } }
+prompt WORD { request WORD response WORD.WORD }
+resource WORD /WORD/{WORD} { request WORD response WORD.WORD } }
 extend mcp WORD { tool X { request
 WORD<WORD, WORD.WORD> ask
 WORD.WORD } prompt Y { response
+WORD } resource Z { response
 WORD } }
 enum WORD { WORD
 WORD = 1 }
@@ -158,7 +188,7 @@ scalar WORD string
 middleware WORD
 `
 	named := func(name string) string { return strings.ReplaceAll(src, "WORD", name) }
-	for _, word := range []string{"mcp", "tool", "prompt", "ask"} {
+	for _, word := range []string{"mcp", "tool", "prompt", "resource", "ask"} {
 		other := "stuvwxyz"[:len(word)]
 		want := strings.ReplaceAll(formatStable(t, named(other)), other, word)
 		formatExact(t, named(word), want)

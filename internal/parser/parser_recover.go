@@ -189,14 +189,20 @@ func memberKeyword(t lexer.Token, mcp bool) (string, bool) {
 }
 
 // markWords gives `mcp` and the words of its members their kinds where a name
-// and a `{` follow. After a keyword on their line they are its name, as in
-// `package tool`, except after `extend`.
+// and a `{` follow, or for `resource` the `/` of its path. After a keyword on
+// their line they are its name, as in `package tool`, except after `extend`.
 func markWords(toks []lexer.Token) {
 	for i := range max(len(toks)-2, 0) {
 		named := i > 0 && toks[i-1].Pos.Line == toks[i].Pos.Line && toks[i-1].Kind.IsKeyword() && toks[i-1].Kind != lexer.KwExtend
-		if !named && toks[i+1].Kind == lexer.Ident && toks[i+2].Kind == lexer.LBrace {
+		if named || toks[i+1].Kind != lexer.Ident {
+			continue
+		}
+		switch toks[i+2].Kind {
+		case lexer.LBrace:
 			mark(&toks[i], lexer.KwMCP)
 			markMember(&toks[i])
+		case lexer.Slash:
+			mark(&toks[i], lexer.KwResource)
 		}
 	}
 }

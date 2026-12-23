@@ -225,8 +225,9 @@ type ServiceMember interface {
 
 // The Verb of each member of an `mcp` block.
 const (
-	VerbTool   = "tool"
-	VerbPrompt = "prompt"
+	VerbTool     = "tool"
+	VerbPrompt   = "prompt"
+	VerbResource = "resource"
 )
 
 // Method is `verb Name /path { ... }`; Path is nil when omitted, as it always
@@ -250,10 +251,10 @@ type Method struct {
 func (*Method) serviceMember()   { astMarker() }
 func (m *Method) MemberPos() Pos { return m.Pos }
 
-// Noun returns what m is called: a tool, a prompt or a method.
+// Noun returns what m is called: a tool, a prompt, a resource or a method.
 func (m *Method) Noun() string {
 	switch m.Verb {
-	case VerbTool, VerbPrompt:
+	case VerbTool, VerbPrompt, VerbResource:
 		return m.Verb
 	}
 	return "method"

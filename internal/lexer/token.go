@@ -3,7 +3,7 @@ package lexer
 import "fmt"
 
 // Kind is a token category. The reserved words (KwPackage through VerbOptions,
-// the verbs last), the members of an `mcp` block (KwTool through KwPrompt) and
+// the verbs last), the members of an `mcp` block (KwTool through KwResource) and
 // the punctuation (LBrace through Dash) are contiguous runs.
 type Kind int
 
@@ -66,6 +66,7 @@ const (
 	KwMCP
 	KwTool
 	KwPrompt
+	KwResource
 	KwAsk
 
 	// Punctuation.
@@ -104,7 +105,7 @@ var kindNames = map[Kind]string{
 	VerbGet: "get", VerbPost: "post", VerbPut: "put", VerbPatch: "patch",
 	VerbDelete: "delete", VerbHead: "head", VerbOptions: "options",
 
-	KwMCP: "mcp", KwTool: "tool", KwPrompt: "prompt", KwAsk: "ask",
+	KwMCP: "mcp", KwTool: "tool", KwPrompt: "prompt", KwResource: "resource", KwAsk: "ask",
 
 	LBrace: "{", RBrace: "}", LParen: "(", RParen: ")",
 	LBracket: "[", RBracket: "]", LAngle: "<", RAngle: ">",
@@ -127,13 +128,13 @@ func (k Kind) IsKeyword() bool { return k >= KwPackage && k <= VerbOptions }
 func (k Kind) IsVerb() bool { return k >= VerbGet && k <= VerbOptions }
 
 // IsMCPMember reports whether k is a word a member of an `mcp` block starts with.
-func (k Kind) IsMCPMember() bool { return k >= KwTool && k <= KwPrompt }
+func (k Kind) IsMCPMember() bool { return k >= KwTool && k <= KwResource }
 
 // keywords maps each reserved word to its Kind.
 var keywords = spellings(KwPackage, VerbOptions)
 
 // mcpMembers maps each word a member of an `mcp` block starts with to its Kind.
-var mcpMembers = spellings(KwTool, KwPrompt)
+var mcpMembers = spellings(KwTool, KwResource)
 
 // punctuation maps each punctuation rune to its Kind.
 var punctuation = spellings(LBrace, Dash)

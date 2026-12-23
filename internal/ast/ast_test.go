@@ -46,7 +46,7 @@ func TestDeclMarkers(t *testing.T) {
 
 // Noun calls a member of an mcp block by its keyword and any other a method.
 func TestMethodNoun(t *testing.T) {
-	for verb, want := range map[string]string{VerbTool: "tool", VerbPrompt: "prompt", "get": "method", "POST": "method", "": "method"} {
+	for verb, want := range map[string]string{VerbTool: "tool", VerbPrompt: "prompt", VerbResource: "resource", "get": "method", "POST": "method", "": "method"} {
 		if got := (&Method{Verb: verb}).Noun(); got != want {
 			t.Errorf("Noun of verb %q = %q, want %q", verb, got, want)
 		}

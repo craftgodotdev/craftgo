@@ -8,6 +8,7 @@ import (
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
+	"github.com/craftgodotdev/craftgo/internal/route"
 )
 
 func TestParseMCPBlock(t *testing.T) {
@@ -82,16 +83,59 @@ extend mcp Assistant { prompt prompt { request prompt.R response prompt } prompt
 	}
 }
 
-// A prompt cannot ask the user: the clause is reported and left out, and the
-// ones after it stay.
-func TestPromptRejectsAnAsk(t *testing.T) {
-	for _, ask := range []string{"ask F", "Ask F", "ask forms.F<int>"} {
-		f, msgs := parseWithErrors(t, "mcp A { prompt X { request Q "+ask+" response R } }")
-		if want := []string{"`ask` is a clause of a tool - only a tool can ask the user"}; !slices.Equal(msgs, want) {
-			t.Errorf("%s: diagnostics = %q, want %q", ask, msgs, want)
+// A resource stands beside the other members of a block, with a path as a
+// method has or without one.
+func TestParseResource(t *testing.T) {
+	f := mustParse(t, `package assistant
+
+mcp Assistant {
+	tool FindGift {}
+	// One product.
+	@hidden
+	resource Product /products/{id}/{type} {
+		response catalog.Product
+		request  ProductKey
+	}
+	prompt GiftIdeas {}
+}
+
+extend mcp Assistant { resource resource { request resource.R response resource } resource Root / {} resource Rest /resource/{resource}
+{} }`)
+	if o := outline(f); !slices.Equal(o, []string{
+		"Assistant{tool FindGift,resource Product,prompt GiftIdeas}", "Assistant{resource resource,resource Root,resource Rest}",
+	}) {
+		t.Errorf("declarations = %q", o)
+	}
+	product := f.Decls[0].(*ast.ServiceDecl).Methods()[1]
+	if product.Ask != nil || product.Request.String() != "ProductKey" || product.Response.Type.String() != "catalog.Product" ||
+		len(product.Doc) != 1 || len(product.Decorators) != 1 {
+		t.Errorf("resource = %+v", product)
+	}
+	var paths []string
+	for _, d := range f.Decls {
+		for _, m := range d.(*ast.ServiceDecl).Methods() {
+			if m.Path != nil {
+				paths = append(paths, m.Name+" "+route.PathString(m.Path))
+			}
 		}
-		if m := f.Decls[0].(*ast.ServiceDecl).Methods()[0]; m.Ask != nil || m.Request == nil || m.Response == nil {
-			t.Errorf("%s: prompt = %+v, want its request and response alone", ask, m)
+	}
+	if want := []string{"Product /products/{id}/{type}", "Root /", "Rest /resource/{resource}"}; !slices.Equal(paths, want) {
+		t.Errorf("paths = %q, want %q", paths, want)
+	}
+}
+
+// Only a tool can ask the user: the clause of another member is reported and
+// left out, and the ones after it stay.
+func TestAskOfAnotherMemberIsLeftOut(t *testing.T) {
+	for _, member := range []string{"prompt X", "resource X", "resource X /x"} {
+		for _, ask := range []string{"ask F", "Ask F", "ask forms.F<int>"} {
+			f, msgs := parseWithErrors(t, "mcp A { "+member+" { request Q "+ask+" response R } }")
+			if want := []string{"`ask` is a clause of a tool - only a tool can ask the user"}; !slices.Equal(msgs, want) {
+				t.Errorf("%s of %s: diagnostics = %q, want %q", ask, member, msgs, want)
+			}
+			if m := f.Decls[0].(*ast.ServiceDecl).Methods()[0]; m.Ask != nil || m.Request == nil || m.Response == nil {
+				t.Errorf("%s of %s: got %+v, want its request and response alone", ask, member, m)
+			}
 		}
 	}
 }
@@ -165,7 +209,7 @@ func TestAskRejected(t *testing.T) {
 }
 
 // blockWords are the words of an mcp block but `mcp`.
-var blockWords = []string{"tool", "prompt", "ask"}
+var blockWords = []string{"tool", "prompt", "resource", "ask"}
 
 // `mcp` and the words of its block are keywords only where a block, a member
 // or a clause starts; anywhere else they are names.
@@ -228,14 +272,16 @@ func TestTokensMarkMCPKeywords(t *testing.T) {
 		"mcp ":                              {"1:1"},
 		"extend mcp ":                       {"1:8"},
 		"mcp A {\n\t@readOnly\n\ttool\n}\n": {"1:1", "3:2"},
-		"type T {\n\ta string\n\nmcp A {\n\ttool X {}\n}\n":                                                      {"4:1", "5:2"},
-		"mcp ask {\n\ttool ask {\n\t\trequest ask\n\t\task ask\n\t\tresponse ask.ask\n\t}\n}\n":                  {"1:1", "2:2", "4:3"},
-		"mcp A {\n\ttool X {\n\t\trequest\n\t\task\n\t\task Page<ask, ask.F>\n\t\tresponse\n\t\task.F\n\t}\n}\n": {"1:1", "2:2", "5:3"},
-		"mcp A { tool X { request ask ask ask response ask } }":                                                  {"1:1", "1:9", "1:30"},
-		"mcp A {\n\ttool X {\n\t\trequest ask.\n\t\task F\n\t}\n}\n":                                             {"1:1", "2:2", "4:3"},
-		"mcp A {\n\ttool {\n\t\task\n\t}\n\ttool X /ask/{ask} {\n\t\task":                                        {"1:1", "2:2", "3:3", "5:2", "6:3"},
-		"mcp prompt {\n\tprompt prompt {\n\t\trequest\n\t\tprompt\n\t}\n\ttool prompt {}\n\tprompt tool {}\n}\n": {"1:1", "2:2", "6:2", "7:2"},
-		"mcp A {\n\t@doc(\"d\")\n\tprompt\n}\nprompt X {}\n":                                                     {"1:1", "3:2", "5:1"},
+		"type T {\n\ta string\n\nmcp A {\n\ttool X {}\n}\n":                                                                {"4:1", "5:2"},
+		"mcp ask {\n\ttool ask {\n\t\trequest ask\n\t\task ask\n\t\tresponse ask.ask\n\t}\n}\n":                            {"1:1", "2:2", "4:3"},
+		"mcp A {\n\ttool X {\n\t\trequest\n\t\task\n\t\task Page<ask, ask.F>\n\t\tresponse\n\t\task.F\n\t}\n}\n":           {"1:1", "2:2", "5:3"},
+		"mcp A { tool X { request ask ask ask response ask } }":                                                            {"1:1", "1:9", "1:30"},
+		"mcp A {\n\ttool X {\n\t\trequest ask.\n\t\task F\n\t}\n}\n":                                                       {"1:1", "2:2", "4:3"},
+		"mcp A {\n\ttool {\n\t\task\n\t}\n\ttool X /ask/{ask} {\n\t\task":                                                  {"1:1", "2:2", "3:3", "5:2", "6:3"},
+		"mcp prompt {\n\tprompt prompt {\n\t\trequest\n\t\tprompt\n\t}\n\ttool prompt {}\n\tprompt tool {}\n}\n":           {"1:1", "2:2", "6:2", "7:2"},
+		"mcp A {\n\t@doc(\"d\")\n\tprompt\n}\nprompt X {}\n":                                                               {"1:1", "3:2", "5:1"},
+		"mcp resource {\n\tresource resource /resource/{resource} {\n\t\trequest\n\t\tresource\n\t}\n\tresource X {}\n}\n": {"1:1", "2:2", "6:2"},
+		"mcp A {}\nresource X /x {}\nprompt X /x {}\n":                                                                     {"1:1", "2:1"},
 	} {
 		p := New("t.craftgo", src)
 		p.Parse()
