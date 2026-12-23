@@ -309,6 +309,8 @@ func TestDecoratorsOfAMemberFollowItsKind(t *testing.T) {
 			"mcp M {\n\t@doc(\"d\")\n\t@D\n\tMEMBER\n}\n",
 			"mcp M { @doc(\"b\") tool Before {} @D MEMBER }\n",
 			"mcp M {}\n\nextend mcp M {\n\ttool Before {}\n\t@D\n\tMEMBER\n\tprompt Next {}\n}\n",
+			"mcp M {\n\t@D\n\t// a note\n\n\tMEMBER\n}\n",
+			"mcp M {\n\t@D MEMBER\n\n}\n",
 		} {
 			src := "scalar Text string\n" + strings.Replace(form, "MEMBER", member, 1)
 			offered := labelSet(mustCompletionsAtCursor(t, "package x\n"+strings.Replace(src, "@D", "@|", 1)))
@@ -322,8 +324,8 @@ func TestDecoratorsOfAMemberFollowItsKind(t *testing.T) {
 	}
 }
 
-// `@` in an mcp block with no member typed below it offers what some member
-// takes.
+// `@` in an mcp block with no member typed right below it offers what some
+// member takes.
 func TestDecoratorsAboveAMemberNotTypedYet(t *testing.T) {
 	var want []string
 	for _, name := range semantic.Names() {
@@ -337,6 +339,8 @@ func TestDecoratorsAboveAMemberNotTypedYet(t *testing.T) {
 		"mcp M {\n\tprompt P {}\n\n\t@doc(\"d\")\n\t@|\n\tto\n}\n",
 		"mcp M {\n\tresource R /r {}\n\n\t@|\n\tres\n}\n",
 		"extend mcp M {\n\tprompt P {}\n\t@|\n\n\ntype T {}\n",
+		"mcp M {\n\t@|\n\n\tprompt P {}\n}\n",
+		"mcp M {\r\n\t@doc(\"d\")\r\n\t@|\r\n\t\r\n\t@doc(\"r\")\r\n\tresource R /r {}\r\n}\r\n",
 	} {
 		if got := labelsAt(t, "", "package x\n\n"+body); !slices.Equal(got, want) {
 			t.Errorf("%q offers %q, want %q", body, got, want)

@@ -3,6 +3,7 @@ package lsp
 import (
 	"cmp"
 	"context"
+	"strings"
 
 	"go.lsp.dev/protocol"
 
@@ -418,17 +419,28 @@ func guessLevel(view snapshotView, c cursor) semantic.Level {
 }
 
 // decoratedMember returns the level of the member that the decorator at c, in
-// the mcp block at keyword kw, is on, or 0 when none is typed below it.
+// the mcp block at keyword kw, is on, or 0 when none is typed below it. A blank
+// line under the decorator tells that its member is still to come.
 func decoratedMember(view snapshotView, kw int, c cursor) semantic.Level {
 	at, _ := decoratorAtCursor(view, c)
 	for _, m := range mcpBlockAt(view, kw).Methods() {
 		for _, d := range m.Decorators {
 			if d.Pos == view.tokens[at].Pos {
+				if m.Pos.Line > c.line && blankBelow(view, c) {
+					return 0
+				}
 				return semantic.MemberLevel(m)
 			}
 		}
 	}
 	return 0
+}
+
+// blankBelow reports whether the line under the cursor's is blank.
+func blankBelow(view snapshotView, c cursor) bool {
+	_, below, ok := strings.Cut(view.src[c.off:], "\n")
+	line, _, _ := strings.Cut(below, "\n")
+	return ok && strings.TrimSpace(line) == ""
 }
 
 // siteBelow returns the site of the first declaration after the cursor at brace
