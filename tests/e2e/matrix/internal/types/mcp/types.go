@@ -6,6 +6,8 @@ import (
 	"github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/types/runtime"
 )
 
+type Markdown string
+
 // FindOrdersReq is taken only by a tool, with the types it holds.
 type FindOrdersReq struct {
 	// Words to look for.
@@ -47,6 +49,16 @@ type ReturnForm struct {
 type ReturnedGoods struct {
 	runtime.RtOrder
 	PaidTo string `json:"paidTo"`
+}
+
+// SumUpReq holds the arguments of a prompt, each a text the user types.
+type SumUpReq struct {
+	// What the orders are about.
+	About string `json:"about"`
+	// How many to look at.
+	Limit  *int       `json:"limit,omitempty"`
+	Sort   *OrderSort `json:"sort,omitempty"`
+	Totals *bool      `json:"totals,omitempty"`
 }
 
 type TotalRange struct {

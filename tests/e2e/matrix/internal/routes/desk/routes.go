@@ -63,6 +63,23 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 			"SETTLED": "The order is paid back in full.",
 		},
 		Handler: transport.CancelOrder(svcCtx),
+	}, mcp.Prompt{
+		Name:        "sum_up_orders",
+		Title:       "Sum up orders",
+		Description: "Sum up the orders about something.",
+		Arguments: []mcp.Argument{
+			{Name: "about", Description: "What the orders are about.", Required: true},
+			{Name: "limit", Description: "How many to look at.\n\nDefault: 20"},
+			{Name: "sort", Description: "One of:\nnewest: Newest first.\ntotal\n\nDefault: newest"},
+			{Name: "totals"},
+		},
+		Handler: transport.SumUpOrders(svcCtx),
+	}, mcp.Prompt{
+		Name:        "plan_order",
+		Title:       "Plan order",
+		Description: "Plan the next order.",
+		Hidden:      true,
+		Handler:     transport.PlanOrder(svcCtx),
 	}, mcp.Tool{
 		Name:        "newest_order",
 		Title:       "Newest order",
@@ -78,5 +95,10 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		ReadOnly:    true,
 		Hidden:      true,
 		Handler:     transportDeskOld.TodaysOrder(svcCtx),
+	}, mcp.Prompt{
+		Name:        "write_to_shop",
+		Title:       "Write to shop",
+		Description: "Write to the shop about the newest order.",
+		Handler:     transportDeskOld.WriteToShop(svcCtx),
 	}), svcCtx.ProfileAuth)
 }

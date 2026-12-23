@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/craftgodotdev/craftgo/pkg/server"
@@ -79,6 +80,16 @@ func callTool(t *testing.T, cs *mcp.ClientSession, tool string, args any) (faile
 		t.Fatalf("%s: %v", tool, err)
 	}
 	return res.IsError, res.Content[0].(*mcp.TextContent).Text
+}
+
+// refusalOf returns the message of the protocol error in err, which is how a prompt fails.
+func refusalOf(t *testing.T, err error) string {
+	t.Helper()
+	var refused *jsonrpc.Error
+	if !errors.As(err, &refused) {
+		t.Fatal(err)
+	}
+	return refused.Message
 }
 
 // orderTotal returns the total of the order as OrdersService answers it.
@@ -314,6 +325,58 @@ func TestMCP_SignedOutWhileAsked(t *testing.T) {
 	}
 }
 
+// The list of prompts tells what the design says of each one and of its arguments, and leaves out the
+// @hidden one.
+func TestMCP_PromptsTellTheDesign(t *testing.T) {
+	list, err := dialMCP(t, bootAll(t), "/api/mcp/desk", authToken).ListPrompts(callCtx(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(list.Prompts)
+	want, _ := json.Marshal([]mcp.Prompt{
+		{Name: "sum_up_orders", Title: "Sum up orders", Description: "Sum up the orders about something.", Arguments: []*mcp.PromptArgument{
+			{Name: "about", Description: "What the orders are about.", Required: true},
+			{Name: "limit", Description: "How many to look at.\n\nDefault: 20"},
+			{Name: "sort", Description: "One of:\nnewest: Newest first.\ntotal\n\nDefault: newest"},
+			{Name: "totals"},
+		}},
+		{Name: "write_to_shop", Title: "Write to shop", Description: "Write to the shop about the newest order."},
+	})
+	if string(got) != string(want) {
+		t.Errorf("the desk lists\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A prompt answers with the text its logic makes of the arguments, which it gets in the types of the
+// design. One it cannot take is refused by its name.
+func TestMCP_Prompts(t *testing.T) {
+	desk := dialMCP(t, bootAll(t), "/api/mcp/desk", authToken)
+	type args = map[string]string
+	for _, c := range []struct {
+		prompt        string
+		args          args
+		want, refused string
+	}{
+		{"sum_up_orders", args{"about": "tea & cake", "limit": "5", "totals": "true"}, "Sum up 5 orders about tea & cake, sorted by newest. Add up what they cost.", ""},
+		{"sum_up_orders", args{"about": "tea", "sort": "oldest"}, "", "sort: must be one of [newest total]"},
+		{"sum_up_orders", args{"about": "tea", "query": "tea"}, "", "query: unknown argument"},
+		// The one of the `extend mcp`, over the logic of OrdersService.
+		{"write_to_shop", nil, "Write to the shop about order ord-1 of 9900 cents.", ""},
+		// The @hidden one.
+		{"plan_order", nil, "Plan my next order.", ""},
+	} {
+		var text, refused string
+		if res, err := desk.GetPrompt(callCtx(t), &mcp.GetPromptParams{Name: c.prompt, Arguments: c.args}); err != nil {
+			refused = refusalOf(t, err)
+		} else {
+			text = res.Messages[0].Content.(*mcp.TextContent).Text
+		}
+		if text != c.want || refused != c.refused {
+			t.Errorf("%s %v answers %q, refused with %q; want %q, %q", c.prompt, c.args, text, refused, c.want, c.refused)
+		}
+	}
+}
+
 // The route takes one message a request, from a client the block's guard lets in, and answers
 // anything else with a status.
 func TestMCP_RawRequests(t *testing.T) {
@@ -347,6 +410,7 @@ func TestMCP_Undocumented(t *testing.T) {
 		"/mcp/desk": false, "/shop-floor": false, "name: Desk": false, "name: ShopFloor": false,
 		"FindOrders": false, "OrderSort": false, "TotalRange": false, "PinNote": false,
 		"OrderKey": false, "ReturnForm": false, "PayTo": false, "ReturnedGoods": false, "OtherCustomer": false,
+		"SumUpReq": false, "Markdown": false,
 	} {
 		if got := strings.Contains(doc, text); got != want {
 			t.Errorf("openapi.yaml holds %s: %v, want %v", text, got, want)

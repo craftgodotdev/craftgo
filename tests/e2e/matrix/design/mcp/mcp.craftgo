@@ -1,6 +1,7 @@
-// Package `mcp` pins what an `mcp` block serves: tools for AI clients at one
-// route of the server the services use, each run by its generated handler. It
-// shares its name with the runtime package a routes file imports.
+// Package `mcp` pins what an `mcp` block serves: tools and prompts for AI
+// clients at one route of the server the services use, each run by its
+// generated handler. It shares its name with the runtime package a routes file
+// imports.
 package mcp
 
 // RefundReq is taken by a method and by a tool.
@@ -85,6 +86,18 @@ type ReturnedGoods {
 	paidTo string
 }
 
+scalar Markdown string
+
+// SumUpReq holds the arguments of a prompt, each a text the user types.
+type SumUpReq {
+	@doc("What the orders are about.")
+	about  string
+	@doc("How many to look at.")
+	limit  int?       @default(20)
+	sort   OrderSort? @default(Newest)
+	totals bool?
+}
+
 type PinNoteReq {
 	@doc("What the note says.")
 	text string @maxLength(280)
@@ -133,9 +146,23 @@ mcp Desk {
 	tool CancelOrder {
 		response runtime.RtOrder
 	}
+
+	// Answers with its arguments as the handler hands them over.
+	@doc("Sum up the orders about something.")
+	prompt SumUpOrders {
+		request  SumUpReq
+		response Markdown
+	}
+
+	@doc("Plan the next order.")
+	@hidden
+	prompt PlanOrder {
+		response Markdown
+	}
 }
 
-// Tools of an earlier list, in a folder of their own and at the block's route.
+// Members of an earlier list, in a folder of their own and at the block's route.
+// @readOnly is for the tools among them.
 @group("desk/old")
 @readOnly
 extend mcp Desk {
@@ -149,6 +176,12 @@ extend mcp Desk {
 	@hidden
 	tool TodaysOrder {
 		response runtime.RtOrder
+	}
+
+	// Answers with the order OrdersService does.
+	@doc("Write to the shop about the newest order.")
+	prompt WriteToShop {
+		response Markdown
 	}
 }
 

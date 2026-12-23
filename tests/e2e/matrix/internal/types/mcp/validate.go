@@ -74,6 +74,16 @@ func (v *ReturnedGoods) Validate() error {
 }
 
 // Validate returns the first constraint v violates, or nil.
+func (v *SumUpReq) Validate() error {
+	if v.Sort != nil {
+		if err := v.Sort.Validate(); err != nil {
+			return fmt.Errorf("sort: %w", err)
+		}
+	}
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
 func (v *TotalRange) Validate() error {
 	if v.Min != nil && *v.Min < 0 {
 		return fmt.Errorf("min: below minimum 0")
