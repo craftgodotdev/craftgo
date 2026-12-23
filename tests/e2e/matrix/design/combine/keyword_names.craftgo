@@ -10,18 +10,22 @@ enum DiscKind {
 	standalone
 }
 
-// KeywordFieldNames names fields after reserved words, and after `mcp` and
-// `tool`, which are keywords only where an mcp block or a tool starts. Each
-// lowers to an exported Go field (`Type`, `Error`, `Map`, `Delete`, `Mcp`,
-// `Tool`) with the keyword as its JSON tag; `map` as a field name coexists
-// with `map<>` as a type.
+// KeywordFieldNames names fields after reserved words, and after `mcp`,
+// `tool`, `ask`, `prompt` and `resource`, which are keywords only where an
+// mcp block or a part of one starts. Each lowers to an exported Go field
+// (`Type`, `Error`, `Map`, `Delete`, `Mcp`, `Tool`, `Ask`) with the keyword
+// as its JSON tag; `map` as a field name coexists with `map<>` as a type, and
+// `ask` with the package `ask`.
 type KeywordFieldNames {
-	type   string           @pattern("^(cross_sell|up_sell|combo)$")
-	error  string?
-	map    string?
-	delete bool
-	mcp    string?
-	tool   string?
-	counts map<string, int>
-	kind   DiscKind
+	type     string           @pattern("^(cross_sell|up_sell|combo)$")
+	error    string?
+	map      string?
+	delete   bool
+	mcp      string?
+	tool     string?
+	ask      ask.Question?
+	prompt   prompt.Text?
+	resource resource.Label?
+	counts   map<string, int>
+	kind     DiscKind
 }

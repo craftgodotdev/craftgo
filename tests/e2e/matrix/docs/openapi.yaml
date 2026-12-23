@@ -3423,12 +3423,17 @@ components:
       type: object
     KeywordFieldNames:
       description: |-
-        KeywordFieldNames names fields after reserved words, and after `mcp` and
-        `tool`, which are keywords only where an mcp block or a tool starts. Each
-        lowers to an exported Go field (`Type`, `Error`, `Map`, `Delete`, `Mcp`,
-        `Tool`) with the keyword as its JSON tag; `map` as a field name coexists
-        with `map<>` as a type.
+        KeywordFieldNames names fields after reserved words, and after `mcp`,
+        `tool`, `ask`, `prompt` and `resource`, which are keywords only where an
+        mcp block or a part of one starts. Each lowers to an exported Go field
+        (`Type`, `Error`, `Map`, `Delete`, `Mcp`, `Tool`, `Ask`) with the keyword
+        as its JSON tag; `map` as a field name coexists with `map<>` as a type, and
+        `ask` with the package `ask`.
       properties:
+        ask:
+          anyOf:
+          - $ref: '#/components/schemas/Question'
+          - type: "null"
         counts:
           additionalProperties:
             type: integer
@@ -3449,6 +3454,14 @@ components:
           type:
           - string
           - "null"
+        prompt:
+          anyOf:
+          - $ref: '#/components/schemas/Text'
+          - type: "null"
+        resource:
+          anyOf:
+          - $ref: '#/components/schemas/Label'
+          - type: "null"
         tool:
           type:
           - string
@@ -3462,6 +3475,8 @@ components:
       - counts
       - kind
       type: object
+    Label:
+      type: string
     LatestRespBody:
       $ref: '#/components/schemas/RtOrder'
     Leaf:
@@ -6279,6 +6294,8 @@ components:
         generator emits a nil-guarded pointer write because Go has a clean
         "absent vs empty" sentinel for `*string`.
       type: object
+    Question:
+      type: string
     RaiseErrorShapesRespBody:
       $ref: '#/components/schemas/DoneResp'
     RateLimitExceededErr:
@@ -7873,6 +7890,8 @@ components:
       - tenant
       - items
       type: object
+    Text:
+      type: string
     ThrottledErr:
       description: TooManyRequests error response (HTTP 429).
       properties:

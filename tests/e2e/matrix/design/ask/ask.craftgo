@@ -1,0 +1,5 @@
+// Package ask shares its name with a word of an mcp block, as it could not
+// with a reserved one.
+package ask
+
+scalar Question string

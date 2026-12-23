@@ -1,0 +1,5 @@
+// Package resource shares its name with a word of an mcp block, as it could
+// not with a reserved one.
+package resource
+
+scalar Label string
