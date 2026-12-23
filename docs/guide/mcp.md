@@ -576,7 +576,7 @@ A client that is no browser sends no `Origin` and needs none of this. A page of 
 
 `main.go` calls `wiring.Register` already, so a block adds nothing to it but the line that assigns a new middleware, as a service does. Run `go mod tidy` once after the first block: the generated routes import `pkg/mcp`, which brings the Go SDK of the protocol. A project with gRPC services alone has no HTTP listener yet, and `craftgo gen` names the files to extend, as it does for a first HTTP route.
 
-A tool's logic has the `ServiceContext` a method's has. To do what a method does, call that method's logic, as in `orders.NewListOrdersService(l.ctx, l.svcCtx).ListOrders(req)`, rather than writing it twice.
+A tool's logic has the `ServiceContext` a method's has. To do what a method does, call that method's logic, as in `orders.NewListOrdersService(l.ctx, l.svcCtx).ListOrders(req)`, rather than writing it twice. The Go package in `internal/service/orders` has the name of the design package, as the tool's own has, so import it as `orders "<module>/internal/service/orders"`.
 
 For a whole project, read `example/taskflow` in the repository: its assistant runs the logic of the services beside it, its `ArchiveProject` asks the user first, `Standup` is a prompt, `assistant://projects/{id}` a resource, and `mcp_test.go` shows a tool changing what the HTTP API returns.
 
