@@ -169,7 +169,7 @@ func buildTransportData(m *ast.Method, decs []*ast.Decorator, imps importPaths, 
 		WriteResponse: mode.WriteResponse(),
 	}
 	switch m.Verb {
-	case ast.VerbTool, ast.VerbPrompt:
+	case ast.VerbTool, ast.VerbPrompt, ast.VerbResource:
 		d.Member = m.Noun() + " " + idents.ToolName(m.Name)
 	}
 	if d.BindRequest {

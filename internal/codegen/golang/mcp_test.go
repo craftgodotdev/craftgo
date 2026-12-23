@@ -97,7 +97,8 @@ error Conflict Busy`)
 }
 
 // The routes file of a block with every kind of member matches its golden: the members keep the order
-// of the design, a tool that asks with a form has the schema of the form, and a prompt its arguments.
+// of the design, a tool that asks with a form has the schema of the form, a prompt its arguments, and
+// a resource its URI and the type of its text.
 func TestGenerateMCPMembers(t *testing.T) {
 	root := genBlocks(t, sampleConfig(), `package shop
 
@@ -106,6 +107,7 @@ middleware Audit
 
 type OrderReq { id string }
 type GiftReq { occasion string  budget int? }
+type ProductReq { id string }
 
 @doc("Help with orders.")
 @middlewares(SignedIn)
@@ -124,6 +126,12 @@ mcp Concierge {
 	@middlewares(Audit)
 	prompt GiftIdeas { request GiftReq  response shared.Text }
 
+	@doc("A product of the shop.")
+	@summary("Product")
+	@middlewares(Audit)
+	@timeout(2s)
+	resource ProductPage /products/{id} { request ProductReq  response shared.Order }
+
 	@doc("Look an order up.")
 	@readOnly
 	tool FindOrder { request OrderReq  response shared.Order }
@@ -141,6 +149,10 @@ extend mcp Concierge {
 	@hidden
 	@timeout(5s)
 	prompt ThankYou { response shared.Text }
+
+	@doc("The rules of the house.")
+	@hidden
+	resource HouseRules { response shared.Text }
 }`, `package shared
 scalar Text string
 type Form { reason string }
@@ -150,8 +162,40 @@ type Order { id string }`)
 	expectGolden(t, "routes-concierge.go", src)
 }
 
-// A prompt's handler, whose comment names the prompt as clients do, reads the arguments as a GET's
-// reads its query, and its logic stub is a method's.
+// A resource's URI has the block's name for its scheme and the resource's own path, which no
+// @prefix is part of; its text is plain for a string scalar and a string enum, and JSON for any other.
+func TestMCPResourceURIAndMIMEType(t *testing.T) {
+	const decls = `package shop
+scalar Text string
+scalar Cents int64
+scalar Blob bytes
+enum Mood { Good  Bad }
+enum Level { Low = 1 }
+type Page<T> { items T[] }
+type Of { id string  line uint8 }
+@prefix("/mcp/{tenant}")
+@doc("Shopping.")
+mcp ShopDesk { @doc("d") resource `
+	for member, want := range map[string][2]string{
+		"HouseRules { response Text }":                {"shop-desk://house-rules", "text/plain"},
+		"Rules /house/rules { response Mood }":        {"shop-desk://house/rules", "text/plain"},
+		"Rules { response shared.Note }":              {"shop-desk://rules", "text/plain"},
+		"Rules { response Cents }":                    {"shop-desk://rules", "application/json"},
+		"Rules { response Blob }":                     {"shop-desk://rules", "application/json"},
+		"Rules { response Level }":                    {"shop-desk://rules", "application/json"},
+		"Rules { response Page<Text> }":               {"shop-desk://rules", "application/json"},
+		"L /o/{id}/{line} { request Of response Of }": {"shop-desk://o/{id}/{line}", "application/json"},
+	} {
+		root := genBlocks(t, sampleConfig(), decls+member+" }", "package shared\nscalar Note string")
+		src := readGen(t, root, "internal/routes/shop-desk/routes.go")
+		mustParseGo(t, src)
+		mustContainAll(t, src, `URI:         "`+want[0]+`",`, `MIMEType:    "`+want[1]+`",`)
+	}
+}
+
+// The handler of a prompt reads the arguments as a GET's reads its query, that of a resource the
+// variables of its URI as path values; each is called what clients call it, and its logic stub is a
+// method's.
 func TestGenerateMCPHandlers(t *testing.T) {
 	proj, root := analyzeProject(t, `package shop
 scalar Text string
@@ -162,7 +206,10 @@ mcp Desk {
 	prompt GiftIdeas { request GiftReq  response Text }
 	@doc("Give money back.")
 	tool RefundOrder { ask GiftReq }
-}`), t.TempDir()
+	@doc("A gift.")
+	resource GiftPage /gifts/{no} { request GiftPageReq  response Text }
+}
+type GiftPageReq { no uint8 }`), t.TempDir()
 	if err := Generate(proj, nil, sampleConfig(), root, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +222,14 @@ mcp Desk {
 		},
 		"internal/service/desk/gift-ideas.go": {
 			"// GiftIdeas implements Desk.GiftIdeas.\nfunc (l *GiftIdeasService) GiftIdeas(req *types.GiftReq) (*types.Text, error) {",
+		},
+		"internal/transport/desk/gift-page.go": {
+			"// A gift.\n//\n// GiftPage returns the handler of resource gift_page.\nfunc GiftPage(",
+			`"no", "uint8", r.PathValue("no"), &req.No,`,
+			`server.WriteResponse(w, r, http.StatusOK, resp)`,
+		},
+		"internal/service/desk/gift-page.go": {
+			"// GiftPage implements Desk.GiftPage.\nfunc (l *GiftPageService) GiftPage(req *types.GiftPageReq) (*types.Text, error) {",
 		},
 		"internal/transport/desk/refund-order.go": {"// RefundOrder returns the handler of tool refund_order.\n"},
 		"internal/service/desk/refund-order.go":   {"func (l *RefundOrderService) RefundOrder() error {"},

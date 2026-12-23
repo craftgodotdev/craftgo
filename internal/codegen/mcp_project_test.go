@@ -42,7 +42,31 @@ mcp Desk {
 
 	@doc("Ideas for a gift.")
 	prompt GiftIdeas { request GiftReq  response shared.Text }
+
+	@doc("A line of an order.")
+	resource OrderLine /orders/{orderId}/lines/{line_no}/{size}/{open} { request LineReq  response Line }
+
+	@doc("What the shop says of a word.")
+	resource Word /words/{word} { request WordReq  response shared.Text }
+
+	@doc("The size to take.")
+	resource UsualSize { response shared.Size }
 }
+
+type LineReq {
+	orderId string @minLength(2)
+	line    uint8  @path("line_no") @gte(1)
+	size    shared.Size
+	open    bool
+}
+type Line {
+	orderId string
+	line    uint8
+	size    shared.Size
+	open    bool
+}
+type WordReq { word shared.Code }
+error NotFound NoSuchWord
 
 type GiftReq {
 	occasion string       @minLength(2)
@@ -116,6 +140,14 @@ var deskLogic = map[string]struct{ uses, body string }{
 	}
 	text := shared.Text("Gifts for " + string(given))
 	return &text, nil`},
+	"order_line": {"", `return &types.Line{OrderID: req.OrderID, Line: req.Line, Size: req.Size, Open: req.Open}, nil`},
+	"word": {"", `if req.Word == "none" {
+		return nil, types.NewNoSuchWordErr()
+	}
+	text := shared.Text("<" + req.Word + ">")
+	return &text, nil`},
+	"usual_size": {"", `size := shared.SizeLarge
+	return &size, nil`},
 }
 
 const askImport = "github.com/craftgodotdev/craftgo/pkg/mcp"
@@ -181,7 +213,10 @@ func serveDesk(t *testing.T) string {
 		if !bytes.Contains(stub, []byte(stubImport)) || !bytes.Contains(stub, []byte(stubLogic)) {
 			t.Fatalf("%s is no new stub:\n%s", name, stub)
 		}
-		uses := "\t\"" + logic.uses + "\"\n"
+		uses := ""
+		if logic.uses != "" {
+			uses = "\t\"" + logic.uses + "\"\n"
+		}
 		write(name, strings.NewReplacer(stubImport, uses, stubLogic, logic.body).Replace(string(stub)))
 	}
 	write("desk/main.go", deskMain)
@@ -258,6 +293,7 @@ func TestAGeneratedBlock(t *testing.T) {
 	url := serveDesk(t)
 	t.Run("tool", func(t *testing.T) { assertToolAsksItsUser(t, url) })
 	t.Run("prompt", func(t *testing.T) { assertPromptAnswersItsUser(t, url) })
+	t.Run("resource", func(t *testing.T) { assertResourceIsReadByItsURI(t, url) })
 }
 
 // The answer reaches the logic in the type the design names, a user who declines ends the call, and
@@ -389,6 +425,43 @@ func assertPromptAnswersItsUser(t *testing.T, url string) {
 			}
 			if text := res.Messages[0].Content.(*mcp.TextContent).Text; len(res.Messages) != 1 || res.Messages[0].Role != "user" || text != c.text {
 				t.Errorf("answered %d messages, first %s of %s\nwant one %s of user", len(res.Messages), text, res.Messages[0].Role, c.text)
+			}
+		})
+	}
+}
+
+// A resource is read by a URI whose variables have the types of the design: JSON for a type, the text
+// itself for a string, and an error with the reason for a value that is none of its type or breaks a
+// rule.
+func assertResourceIsReadByItsURI(t *testing.T, url string) {
+	session := connect(t, url, nil)
+	for uri, c := range map[string]struct{ mime, text, fail string }{
+		"desk://orders/A%2F7/lines/3/S/true":  {mime: "application/json", text: `{"orderId":"A/7","line":3,"size":"S","open":true}`},
+		"desk://orders/A7/lines/3/L/false":    {mime: "application/json", text: `{"orderId":"A7","line":3,"size":"L","open":false}`},
+		"desk://words/tea":                    {mime: "text/plain", text: "<tea>"},
+		"desk://usual-size":                   {mime: "text/plain", text: "L"},
+		"desk://orders/A/lines/3/S/true":      {fail: "orderId: length less than 2"},
+		"desk://orders/A7/lines/0/S/true":     {fail: "line_no: below minimum 1"},
+		"desk://orders/A7/lines/three/S/true": {fail: `line_no: "three" is not a valid uint8`},
+		"desk://orders/A7/lines/3/M/true":     {fail: "size: must be one of [S L]"},
+		"desk://orders/A7/lines/3/S/maybe":    {fail: `open: "maybe" is not a valid bool`},
+		"desk://words/TEA":                    {fail: "word: does not match pattern"},
+		"desk://words/none":                   {fail: "Resource not found"},
+		"desk://words":                        {fail: "Resource not found"},
+	} {
+		t.Run(uri, func(t *testing.T) {
+			res, err := session.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: uri})
+			if c.fail != "" {
+				if err == nil || !strings.Contains(err.Error(), c.fail) {
+					t.Errorf("answered %v, want an error with %q", err, c.fail)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.Contents[0]; len(res.Contents) != 1 || got.URI != uri || got.MIMEType != c.mime || got.Text != c.text {
+				t.Errorf("answered %d contents, first %s %s %s\nwant one %s %s %s", len(res.Contents), got.URI, got.MIMEType, got.Text, uri, c.mime, c.text)
 			}
 		})
 	}

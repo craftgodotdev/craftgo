@@ -70,7 +70,7 @@ scalar Cents int64
 
 // The arguments of a prompt keep the order of the design, a mixin's in its place, a generic one's of
 // the type it is used with and another package's read there; a @sensitive one is in none. They are all
-// a prompt has: a schema is a tool's.
+// a prompt has: only a tool has a schema.
 func TestPromptArgumentsOfEachType(t *testing.T) {
 	proj := analyzeFiles(t, map[string]string{
 		"a/a.craftgo": `package a
@@ -81,6 +81,7 @@ mcp B {
 	@doc("d") prompt Greet { request Ask<Tone>  response b.Text }
 	@doc("d") prompt Plain { response b.Text }
 	@doc("d") tool Look { request b.Who  response b.Text }
+	@doc("d") resource Rules { response b.Text }
 }
 extend mcp B { @doc("d") prompt Bye { request b.Who  response b.Text } }`,
 		"b/b.craftgo": `package b

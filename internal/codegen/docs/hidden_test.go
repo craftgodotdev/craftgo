@@ -376,6 +376,37 @@ extend mcp Assistant {
 	}
 }
 
+// A resource is no operation, though it has a path as a method has: what only a resource uses leaves
+// the document, and what a method uses as well stays as it is.
+func TestResourcesLeaveTheDocument(t *testing.T) {
+	const app = `package shop
+scalar Slug string @maxLength(80)
+type Product { slug Slug }
+type Lookup { slug Slug }
+service Orders {
+	get Find /products/{slug} { request Lookup  response Product }
+}`
+	want := documentOf(t, map[string]string{"shop/shop.craftgo": app})
+	mustContainAll(t, want, "Slug:", "FindRespBody:", "/products/{slug}:")
+	got := documentOf(t, map[string]string{
+		"shop/shop.craftgo": app,
+		"shop/assistant.craftgo": `package shop
+enum Mood { Good  Bad }
+type Page<T> { Product  more T[] }
+type Of { slug Slug  mood Mood }
+@doc("Shopping.")
+mcp Assistant {
+	@doc("A product.") resource Find /products/{slug} { request Lookup  response Product }
+	@doc("A page.") resource Page /pages/{slug}/{mood} { request Of  response Page<support.Note> }
+}
+extend mcp Assistant { @doc("The mood.") resource Mood { response Mood } }`,
+		"support/s.craftgo": "package support\nscalar Note string",
+	})
+	if got != want {
+		t.Errorf("the resources change the document:\n%s", firstDiff(want, got))
+	}
+}
+
 // A form is dropped under the name the document gives it where two packages share one.
 func TestAFormOfASharedNameLeavesTheDocument(t *testing.T) {
 	doc := genDoc(t, map[string]string{

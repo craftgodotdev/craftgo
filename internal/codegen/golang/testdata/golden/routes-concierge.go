@@ -38,6 +38,15 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		},
 		Middlewares: server.NewChain(svcCtx.Audit),
 		Handler:     transport.GiftIdeas(svcCtx),
+	}, mcp.Resource{
+		Name:        "product_page",
+		Title:       "Product",
+		Description: "A product of the shop.",
+		URI:         "concierge://products/{id}",
+		MIMEType:    "application/json",
+		Timeout:     2 * time.Second,
+		Middlewares: server.NewChain(svcCtx.Audit),
+		Handler:     transport.ProductPage(svcCtx),
 	}, mcp.Tool{
 		Name:        "find_order",
 		Title:       "Find order",
@@ -65,5 +74,14 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Timeout:     5 * time.Second,
 		Middlewares: server.NewChain(svcCtx.Audit),
 		Handler:     transportOrders.ThankYou(svcCtx),
+	}, mcp.Resource{
+		Name:        "house_rules",
+		Title:       "House rules",
+		Description: "The rules of the house.",
+		URI:         "concierge://house-rules",
+		MIMEType:    "text/plain",
+		Hidden:      true,
+		Middlewares: server.NewChain(svcCtx.Audit),
+		Handler:     transportOrders.HouseRules(svcCtx),
 	}), svcCtx.SignedIn)
 }

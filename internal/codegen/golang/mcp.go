@@ -38,6 +38,7 @@ type Argument struct {
 // Handler are Go expressions, "" for none, and Middlewares is as in [routeEntry].
 type memberEntry struct {
 	Kind, Name, Title, Description                      string
+	URI, MIMEType                                       string
 	InputSchema, FormSchema                             string
 	Arguments                                           []Argument
 	ReadOnly, Additive, Idempotent, ClosedWorld, Hidden bool
@@ -80,13 +81,16 @@ func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *i
 			Middlewares: buildMiddlewareArgs(own),
 			Handler:     imports.add(transportAlias(group), dir.pkg) + "." + m.Name + "(svcCtx)",
 		}
-		if m.Verb == ast.VerbTool {
+		switch m.Verb {
+		case ast.VerbTool:
 			// The block's @closedWorld is about its tools alone.
 			entry.ClosedWorld = s.svc.ClosedWorld(m)
 			entry.InputSchema = rawString(docs[m].InputSchema)
-		}
-		if m.Ask != nil {
-			entry.FormSchema = rawString(docs[m].FormSchema)
+			if m.Ask != nil {
+				entry.FormSchema = rawString(docs[m].FormSchema)
+			}
+		case ast.VerbResource:
+			entry.URI, entry.MIMEType = route.ResourceURI(block, m), mimeType(m, r)
 		}
 		if d, ok := semantic.DurationArg(firstArg(decs, "timeout")); ok {
 			imports.use("time")
@@ -95,6 +99,15 @@ func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *i
 		e.Members = append(e.Members, entry)
 	}
 	return e
+}
+
+// mimeType returns the type of what m, a resource, holds: a scalar or an enum over string is a text
+// of its own, any other type is JSON.
+func mimeType(m *ast.Method, r *projectResolver) string {
+	if r.ResolveTypeRef(&ast.TypeRef{Named: m.Response.Type}).ResolvedPrim == "string" {
+		return "text/plain"
+	}
+	return "application/json"
 }
 
 // errorTexts returns the @doc of the errors the @errors of decs name in package pkg, by the code

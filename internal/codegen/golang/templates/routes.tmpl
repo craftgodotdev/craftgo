@@ -18,6 +18,10 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Name:        {{printf "%q" .Name}},
 		Title:       {{printf "%q" .Title}},
 		Description: {{printf "%q" .Description}},
+{{- if .URI}}
+		URI: {{printf "%q" .URI}},
+		MIMEType: {{printf "%q" .MIMEType}},
+{{- end}}
 {{- if .InputSchema}}
 		InputSchema: {{.InputSchema}},
 {{- end}}
