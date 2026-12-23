@@ -34,6 +34,17 @@ func (v *OrderKey) Validate() error {
 }
 
 // Validate returns the first constraint v violates, or nil.
+func (v *OrdersPageKey) Validate() error {
+	if v.Sort == "" {
+		return fmt.Errorf("sort: required")
+	}
+	if err := v.Sort.Validate(); err != nil {
+		return fmt.Errorf("sort: %w", err)
+	}
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
 func (v *PinNoteReq) Validate() error {
 	if utf8.RuneCountInString(v.Text) > 280 {
 		return fmt.Errorf("text: length greater than 280")

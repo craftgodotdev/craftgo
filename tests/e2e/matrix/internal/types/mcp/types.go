@@ -25,6 +25,12 @@ type OrderKey struct {
 	OrderID string `json:"orderId"`
 }
 
+// OrdersPageKey holds the variables in the URI of a resource.
+type OrdersPageKey struct {
+	Sort OrderSort `json:"sort"`
+	Page int       `json:"page"`
+}
+
 type PinNoteReq struct {
 	// What the note says.
 	Text string `json:"text"`

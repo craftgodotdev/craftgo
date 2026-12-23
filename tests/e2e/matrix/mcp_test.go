@@ -82,7 +82,7 @@ func callTool(t *testing.T, cs *mcp.ClientSession, tool string, args any) (faile
 	return res.IsError, res.Content[0].(*mcp.TextContent).Text
 }
 
-// refusalOf returns the message of the protocol error in err, which is how a prompt fails.
+// refusalOf returns the message of the protocol error in err, which is how a prompt or a resource fails.
 func refusalOf(t *testing.T, err error) string {
 	t.Helper()
 	var refused *jsonrpc.Error
@@ -377,6 +377,79 @@ func TestMCP_Prompts(t *testing.T) {
 	}
 }
 
+// The lists of resources tell the URI of each and the type of its text, those with a variable in a list of
+// their own, and leave out the @hidden one.
+func TestMCP_ResourcesTellTheDesign(t *testing.T) {
+	ts := bootAll(t)
+	for path, want := range map[string]struct {
+		resources []mcp.Resource
+		templates []mcp.ResourceTemplate
+	}{
+		"/api/mcp/desk": {[]mcp.Resource{
+			{Name: "return_policy", Title: "Return policy", Description: "How the shop takes goods back.", URI: "desk://return-policy", MIMEType: "text/plain"},
+		}, []mcp.ResourceTemplate{
+			{Name: "orders_page", Title: "Orders page", Description: "One page of the orders.", URITemplate: "desk://orders/by/{sort}/{page}", MIMEType: "application/json"},
+			{Name: "order", Title: "Order", Description: "An order and what is left of its total.", URITemplate: "desk://orders/{orderId}", MIMEType: "application/json"},
+		}},
+		"/api/shop-floor": {[]mcp.Resource{
+			{Name: "shop_window", Title: "Shop window", Description: "The item in the shop window.", URI: "shop-floor://shop-window", MIMEType: "application/json"},
+		}, []mcp.ResourceTemplate{}},
+	} {
+		cs := dialMCP(t, ts, path, authToken)
+		resources, err := cs.ListResources(callCtx(t), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		templates, err := cs.ListResourceTemplates(callCtx(t), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, _ := json.Marshal([]any{resources.Resources, templates.ResourceTemplates})
+		wanted, _ := json.Marshal([]any{want.resources, want.templates})
+		if string(listed) != string(wanted) {
+			t.Errorf("%s lists\n%s\nwant\n%s", path, listed, wanted)
+		}
+	}
+}
+
+// A resource is read by its URI, and its logic gets the variables in the types of the design. A string
+// comes as the text itself, anything else as JSON.
+func TestMCP_Resources(t *testing.T) {
+	ts := bootAll(t)
+	desk := dialMCP(t, ts, "/api/mcp/desk", authToken)
+	floor, staff := dialMCP(t, ts, "/api/shop-floor", ""), dialMCP(t, ts, "/api/shop-floor", authToken)
+	for _, c := range []struct {
+		block                    *mcp.ClientSession
+		uri, mime, want, refused string
+	}{
+		{desk, "desk://return-policy", "text/plain", "Bring it back within 30 days.", ""},
+		{desk, "desk://orders/by/total/2", "application/json", `{"sort":"total","page":2}`, ""},
+		{desk, "desk://orders/by/oldest/2", "", "", "sort: must be one of [newest total]"},
+		// The order of OrdersService, and one it does not have.
+		{desk, "desk://orders/ord-1", "application/json", `{"id":"ord-1","total":9900}`, ""},
+		{desk, "desk://orders/ord-2", "", "", "Resource not found"},
+		// The @hidden one of the `extend mcp`.
+		{desk, "desk://old-return-policy", "text/plain", "Bring it back within 14 days.", ""},
+
+		// The path of a resource under the scheme of another block.
+		{desk, "shop-floor://return-policy", "", "", "Resource not found"},
+
+		// The resource of an open block has a guard of its own.
+		{floor, "shop-floor://shop-window", "", "", "UNAUTHORIZED: missing or invalid bearer token"},
+		{staff, "shop-floor://shop-window", "application/json", `{"sku":"sku-1","price":1990}`, ""},
+	} {
+		content, refused := &mcp.ResourceContents{}, ""
+		if res, err := c.block.ReadResource(callCtx(t), &mcp.ReadResourceParams{URI: c.uri}); err != nil {
+			refused = refusalOf(t, err)
+		} else {
+			content = res.Contents[0]
+		}
+		if content.MIMEType != c.mime || content.Text != c.want || refused != c.refused {
+			t.Errorf("%s holds %s %q, refused with %q; want %s %q, %q", c.uri, content.MIMEType, content.Text, refused, c.mime, c.want, c.refused)
+		}
+	}
+}
+
 // The route takes one message a request, from a client the block's guard lets in, and answers
 // anything else with a status.
 func TestMCP_RawRequests(t *testing.T) {
@@ -410,7 +483,7 @@ func TestMCP_Undocumented(t *testing.T) {
 		"/mcp/desk": false, "/shop-floor": false, "name: Desk": false, "name: ShopFloor": false,
 		"FindOrders": false, "OrderSort": false, "TotalRange": false, "PinNote": false,
 		"OrderKey": false, "ReturnForm": false, "PayTo": false, "ReturnedGoods": false, "OtherCustomer": false,
-		"SumUpReq": false, "Markdown": false,
+		"SumUpReq": false, "Markdown": false, "OrdersPageKey": false,
 	} {
 		if got := strings.Contains(doc, text); got != want {
 			t.Errorf("openapi.yaml holds %s: %v, want %v", text, got, want)

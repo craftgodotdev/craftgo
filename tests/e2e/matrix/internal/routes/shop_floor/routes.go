@@ -53,5 +53,13 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		ClosedWorld: true,
 		Timeout:     1 * time.Minute,
 		Handler:     transport.CountStock(svcCtx),
+	}, mcp.Resource{
+		Name:        "shop_window",
+		Title:       "Shop window",
+		Description: "The item in the shop window.",
+		URI:         "shop-floor://shop-window",
+		MIMEType:    "application/json",
+		Middlewares: server.NewChain(svcCtx.ProfileAuth),
+		Handler:     transport.ShopWindow(svcCtx),
 	}))
 }

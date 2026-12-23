@@ -80,6 +80,27 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Description: "Plan the next order.",
 		Hidden:      true,
 		Handler:     transport.PlanOrder(svcCtx),
+	}, mcp.Resource{
+		Name:        "return_policy",
+		Title:       "Return policy",
+		Description: "How the shop takes goods back.",
+		URI:         "desk://return-policy",
+		MIMEType:    "text/plain",
+		Handler:     transport.ReturnPolicy(svcCtx),
+	}, mcp.Resource{
+		Name:        "order",
+		Title:       "Order",
+		Description: "An order and what is left of its total.",
+		URI:         "desk://orders/{orderId}",
+		MIMEType:    "application/json",
+		Handler:     transport.Order(svcCtx),
+	}, mcp.Resource{
+		Name:        "orders_page",
+		Title:       "Orders page",
+		Description: "One page of the orders.",
+		URI:         "desk://orders/by/{sort}/{page}",
+		MIMEType:    "application/json",
+		Handler:     transport.OrdersPage(svcCtx),
 	}, mcp.Tool{
 		Name:        "newest_order",
 		Title:       "Newest order",
@@ -100,5 +121,13 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Title:       "Write to shop",
 		Description: "Write to the shop about the newest order.",
 		Handler:     transportDeskOld.WriteToShop(svcCtx),
+	}, mcp.Resource{
+		Name:        "old_return_policy",
+		Title:       "Old return policy",
+		Description: "How the shop took goods back last year.",
+		URI:         "desk://old-return-policy",
+		MIMEType:    "text/plain",
+		Hidden:      true,
+		Handler:     transportDeskOld.OldReturnPolicy(svcCtx),
 	}), svcCtx.ProfileAuth)
 }

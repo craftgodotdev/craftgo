@@ -1,5 +1,5 @@
-// Package `mcp` pins what an `mcp` block serves: tools and prompts for AI
-// clients at one route of the server the services use, each run by its
+// Package `mcp` pins what an `mcp` block serves: tools, prompts and resources
+// for AI clients at one route of the server the services use, each run by its
 // generated handler. It shares its name with the runtime package a routes file
 // imports.
 package mcp
@@ -98,6 +98,12 @@ type SumUpReq {
 	totals bool?
 }
 
+// OrdersPageKey holds the variables in the URI of a resource.
+type OrdersPageKey {
+	sort OrderSort
+	page int
+}
+
 type PinNoteReq {
 	@doc("What the note says.")
 	text string @maxLength(280)
@@ -159,6 +165,25 @@ mcp Desk {
 	prompt PlanOrder {
 		response Markdown
 	}
+
+	@doc("How the shop takes goods back.")
+	resource ReturnPolicy {
+		response Markdown
+	}
+
+	// Answers with the order OrdersService does, or with UnknownOrder.
+	@doc("An order and what is left of its total.")
+	resource Order /orders/{orderId} {
+		request  OrderKey
+		response runtime.RtOrder
+	}
+
+	// Answers with its variables as the handler hands them over.
+	@doc("One page of the orders.")
+	resource OrdersPage /orders/by/{sort}/{page} {
+		request  OrdersPageKey
+		response OrdersPageKey
+	}
 }
 
 // Members of an earlier list, in a folder of their own and at the block's route.
@@ -183,10 +208,16 @@ extend mcp Desk {
 	prompt WriteToShop {
 		response Markdown
 	}
+
+	@doc("How the shop took goods back last year.")
+	@hidden
+	resource OldReturnPolicy {
+		response Markdown
+	}
 }
 
 // ShopFloor is served at its name in kebab-case and open to every client:
-// ProfileAuth guards one of its tools.
+// ProfileAuth guards one of its tools and its resource.
 @doc("The shop floor.")
 @closedWorld
 mcp ShopFloor {
@@ -213,4 +244,11 @@ mcp ShopFloor {
 	@readOnly
 	@timeout(1m)
 	tool CountStock {}
+
+	// Answers with the item CatalogService does.
+	@doc("The item in the shop window.")
+	@middlewares(ProfileAuth)
+	resource ShopWindow {
+		response runtime.RtItem
+	}
 }
