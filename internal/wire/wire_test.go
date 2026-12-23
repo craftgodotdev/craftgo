@@ -127,7 +127,7 @@ func TestBindingIsParam(t *testing.T) {
 func TestIsBodyVerb(t *testing.T) {
 	for verb, want := range map[string]bool{
 		"post": true, "PUT": true, "Patch": true, ast.VerbTool: true,
-		"get": false, "DELETE": false, "head": false, "": false, ast.VerbPrompt: false,
+		"get": false, "DELETE": false, "head": false, "": false, ast.VerbPrompt: false, ast.VerbResource: false,
 	} {
 		if got := IsBodyVerb(verb); got != want {
 			t.Errorf("IsBodyVerb(%q) = %v, want %v", verb, got, want)

@@ -107,7 +107,7 @@ func (a *analyzer) checkMethodPathSegments(svcName string, m *ast.Method) {
 		}
 		if why := route.SegmentProblem(seg.Literal); why != "" {
 			a.diag(seg.Pos, seg.Pos, lexer.SeverityError, CodeRoutePattern,
-				"method %s.%s: net/http's ServeMux refuses the segment %q - %s", svcName, m.Name, seg.Literal, why)
+				"%s %s.%s: net/http's ServeMux refuses the segment %q - %s", m.Noun(), svcName, m.Name, seg.Literal, why)
 		}
 	}
 }
@@ -316,8 +316,8 @@ func (a *analyzer) checkMethodPathParams(svcName string, m *ast.Method, decs []*
 				segs[i] = written[p]
 			}
 			a.diag(m.Pos, m.Pos, lexer.SeverityError, CodePathParamMissing,
-				"method %s.%s: path declares %s but no request struct - path values won't reach logic. Declare a request struct with a `<name> string @path` (or matching field name) to bind.",
-				svcName, m.Name, strings.Join(segs, ", "))
+				"%s %s.%s: path declares %s but no request struct - path values won't reach logic. Declare a request struct with a `<name> string @path` (or matching field name) to bind.",
+				m.Noun(), svcName, m.Name, strings.Join(segs, ", "))
 		}
 		return
 	}
@@ -346,8 +346,8 @@ func (a *analyzer) checkMethodPathParams(svcName string, m *ast.Method, decs []*
 	for _, p := range pathParams {
 		if !reqFields.has(p) && !reported[p] {
 			a.diag(m.Pos, m.Pos, lexer.SeverityError, CodePathParamMissing,
-				"method %s.%s: path segment %s has no matching field in request type",
-				svcName, m.Name, written[p])
+				"%s %s.%s: path segment %s has no matching field in request type",
+				m.Noun(), svcName, m.Name, written[p])
 		}
 	}
 }
@@ -443,16 +443,17 @@ func (a *analyzer) checkDuplicatePathVars(si *ServiceInfo, svcName string, m *as
 
 // methodRoutePathVars returns the path variables of m's registered route,
 // the basePath's and @prefix's included; services is the package's service
-// table. A tool and a prompt have none: only their block's middlewares read the
-// block's variables, and an argument of such a name stays one.
+// table. A member of an mcp block has those of its own path, which only a
+// resource has: middlewares alone read the variables of the block's route, and an
+// argument of such a name stays one.
 func methodRoutePathVars(m *ast.Method, services map[string]*ServiceInfo) map[string]bool {
 	vars := map[string]bool{}
-	if m == nil || m.Verb == ast.VerbTool || m.Verb == ast.VerbPrompt {
+	if m == nil {
 		return vars
 	}
 	owner := &ServiceInfo{}
 	for _, si := range services {
-		if si != nil && slices.Contains(si.Methods, m) {
+		if si != nil && !si.MCP() && slices.Contains(si.Methods, m) {
 			owner = si
 		}
 	}

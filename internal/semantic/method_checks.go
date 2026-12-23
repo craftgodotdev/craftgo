@@ -44,7 +44,7 @@ func (a *analyzer) checkServiceMethods() {
 }
 
 // checkRequestBodyType rejects a request type that is a builtin primitive, a
-// scalar or an enum, none of which has fields to bind or to take arguments.
+// scalar or an enum, none of which has fields to bind or to take arguments in.
 func (a *analyzer) checkRequestBodyType(m *ast.Method) {
 	if m == nil || m.Request == nil || m.Request.Name == nil {
 		return
@@ -58,6 +58,8 @@ func (a *analyzer) checkRequestBodyType(m *ast.Method) {
 	switch m.Verb {
 	case ast.VerbTool, ast.VerbPrompt:
 		use = "take a " + m.Noun() + "'s arguments"
+	case ast.VerbResource:
+		use = "hold the variables of a resource's path"
 	}
 	a.diag(m.Request.Pos, m.Request.Pos, lexer.SeverityError, CodeBindingType,
 		"request type %q is a %s, which has no fields to %s - wrap it in a type (`type Req { value %s }`)",
@@ -81,15 +83,17 @@ func (a *analyzer) checkResponseBodyType(m *ast.Method) {
 }
 
 // wrappedAs returns the type to give a field in place of ref, which m names as
-// its request or response type: a tool's JSON holds no `file` and no `cookie`,
-// and a prompt's argument is a value of a query.
+// its request or response type: a prompt's argument and a variable of a
+// resource's path are values of a URL, and the JSON of any other clause of a
+// member of an mcp block holds no `file` and no `cookie`.
 func (a *analyzer) wrappedAs(m *ast.Method, ref *ast.NamedTypeRef) string {
 	name := ref.Name.String()
+	inURL := ref == m.Request && (m.Verb == ast.VerbPrompt || m.Verb == ast.VerbResource)
+	inJSON := !inURL && MemberLevel(m) != LvlMethod
 	switch {
-	case m.Verb == ast.VerbTool && name == "file":
+	case inJSON && name == "file":
 		return "bytes"
-	case m.Verb == ast.VerbTool && name == "cookie",
-		m.Verb == ast.VerbPrompt && !a.proj.wireBindable(a.pkg.Name, &ast.TypeRef{Named: ref}):
+	case inJSON && name == "cookie", inURL && !a.proj.wireBindable(a.pkg.Name, &ast.TypeRef{Named: ref}):
 		return "string"
 	}
 	return name

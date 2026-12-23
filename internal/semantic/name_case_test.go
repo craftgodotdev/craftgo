@@ -61,6 +61,7 @@ func TestBlockNameCaseWarns(t *testing.T) {
 		"service orders {}": `test0.craftgo:1:1: service name "orders" should start with an uppercase letter, as the names of its methods must`,
 		"mcp assistant {}":  `test0.craftgo:1:1: mcp name "assistant" should start with an uppercase letter, as the names of its tools must`,
 		`scalar Text string mcp assistant { @doc("x") prompt One { response Text } }`:                       `test0.craftgo:1:20: mcp name "assistant" should start with an uppercase letter, as the names of its prompts must`,
+		`scalar Text string mcp assistant { @doc("x") resource One { response Text } }`:                     `test0.craftgo:1:20: mcp name "assistant" should start with an uppercase letter, as the names of its resources must`,
 		`scalar Text string mcp assistant { @doc("x") prompt One { response Text } @doc("x") tool Two {} }`: `test0.craftgo:1:20: mcp name "assistant" should start with an uppercase letter, as the names of its members must`,
 	} {
 		if d := expectWarning(t, src, CodeDeclNameCase); d.Error() != want {

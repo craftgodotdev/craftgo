@@ -46,10 +46,12 @@ const (
 	LvlTool
 	// LvlPrompt is a prompt inside an mcp block.
 	LvlPrompt
+	// LvlResource is a resource inside an mcp block.
+	LvlResource
 )
 
 // LvlMCPMember is the levels of every member of an mcp block.
-const LvlMCPMember = LvlTool | LvlPrompt
+const LvlMCPMember = LvlTool | LvlPrompt | LvlResource
 
 // BlockLevels returns the level of a service's or mcp block's own decorators,
 // and those of its members: for an mcp block the kinds it holds, or every kind
@@ -72,6 +74,8 @@ func MemberLevel(m *ast.Method) Level {
 		return LvlTool
 	case ast.VerbPrompt:
 		return LvlPrompt
+	case ast.VerbResource:
+		return LvlResource
 	}
 	return LvlMethod
 }
@@ -97,6 +101,7 @@ var levelNames = []struct {
 	{LvlMCP, "mcp"},
 	{LvlTool, "tool"},
 	{LvlPrompt, "prompt"},
+	{LvlResource, "resource"},
 }
 
 // Name returns the label of a single-bit level, or "unknown" for zero or a
@@ -353,14 +358,14 @@ var registry = map[string]Spec{
 	"doc": {
 		Name:     "doc",
 		Levels:   LvlFile | LvlType | LvlField | LvlService | LvlMethod | LvlEnum | LvlEnumValue | LvlError | LvlScalar | LvlMiddleware | LvlEvent | LvlErrorField | LvlMCP | LvlMCPMember,
-		Doc:      "Free-form documentation: the OpenAPI description and the generated Go doc comment, in place of the // comment block. An AI client reads it too, and never the comment: an mcp block's as the server's instructions, a tool's or a prompt's and its arguments' as their descriptions.",
+		Doc:      "Free-form documentation: the OpenAPI description and the generated Go doc comment, in place of the // comment block. An AI client reads it too, and never the comment: an mcp block's as the server's instructions, a member's and its arguments' as their descriptions.",
 		Args:     ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}},
 		Metadata: true,
 	},
 	"deprecated": {
 		Name:     "deprecated",
 		Levels:   LvlFile | LvlType | LvlField | LvlService | LvlMethod | LvlEnumValue | LvlMiddleware | LvlEvent | LvlErrorField | LvlMCPMember,
-		Doc:      "Marks the construct as deprecated; OpenAPI emits the deprecated flag, and the description of a tool or a prompt says so.",
+		Doc:      "Marks the construct as deprecated; OpenAPI emits the deprecated flag, and the description of a tool, a prompt or a resource says so.",
 		Args:     ArgsRule{Min: 0, Max: 1, Kinds: []ArgKind{ArgString}},
 		Metadata: true,
 	},
@@ -571,7 +576,7 @@ var registry = map[string]Spec{
 	"middlewares": {
 		Name:       "middlewares",
 		Levels:     LvlService | LvlMethod | LvlMCP | LvlMCPMember,
-		Doc:        "Apply named middlewares; method-level appends to service-level chain. An mcp block's run on its route, before the tool or the prompt is known; a member's or an extend mcp block's run around the member. Args: variadic idents or a single array literal.",
+		Doc:        "Apply named middlewares; method-level appends to service-level chain. An mcp block's run on its route, before the member is known; a member's or an extend mcp block's run around the member. Args: variadic idents or a single array literal.",
 		Args:       ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true},
 		Repeatable: true,
 	},
@@ -592,7 +597,7 @@ var registry = map[string]Spec{
 	"hidden": {
 		Name:   "hidden",
 		Levels: LvlService | LvlMethod | LvlMCPMember,
-		Doc:    "Leave the method out of the OpenAPI document, with every schema and security scheme only hidden methods use; the route is still generated and served. On a service or an extend block, every member of it is hidden. A hidden tool or prompt is left out of the list an AI client gets and still answers a call.",
+		Doc:    "Leave the method out of the OpenAPI document, with every schema and security scheme only hidden methods use; the route is still generated and served. On a service or an extend block, every member of it is hidden. A hidden member of an mcp block is left out of the lists an AI client gets and still answers it.",
 	},
 	"ignoreMiddleware": {
 		Name:   "ignoreMiddleware",
@@ -614,7 +619,7 @@ var registry = map[string]Spec{
 	},
 
 	// ---- Method and mcp member ----
-	"summary":     {Name: "summary", Levels: LvlMethod | LvlMCPMember, Doc: "One-line OpenAPI operation summary, or the title of a tool or a prompt, in place of its name in words.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}}},
+	"summary":     {Name: "summary", Levels: LvlMethod | LvlMCPMember, Doc: "One-line OpenAPI operation summary, or the title of a tool, a prompt or a resource, in place of its name in words.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}}},
 	"operationId": {Name: "operationId", Levels: LvlMethod, Doc: "Override OpenAPI operationId.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}}},
 	"errors":      {Name: "errors", Levels: LvlMethod | LvlTool, Doc: "Declared error responses for OpenAPI. On a tool, the errors whose @doc a failed call gives the AI. Args: variadic error idents or a single array literal.", Args: ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true}, Repeatable: true},
 	"status":      {Name: "status", Levels: LvlMethod, Doc: "Override default success status code.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgInt}}},
@@ -631,7 +636,7 @@ var registry = map[string]Spec{
 	"closedWorld": {Name: "closedWorld", Levels: LvlMCP | LvlTool, Doc: "Tells AI clients the tool reaches nothing outside the application. They take a tool without it for one that does. On an mcp or extend mcp block, every tool of it."},
 
 	// ---- Method limits ----
-	"timeout":     {Name: "timeout", Levels: LvlMethod | LvlMCPMember, Doc: "Cap the handler's execution time: the request context is cancelled when the deadline elapses (no status is written automatically). Overrides the global handlerTimeout for this route, tool or prompt.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgDuration}}},
+	"timeout":     {Name: "timeout", Levels: LvlMethod | LvlMCPMember, Doc: "Cap the handler's execution time: the request context is cancelled when the deadline elapses (no status is written automatically). Overrides the global handlerTimeout for this route or member of an mcp block.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgDuration}}},
 	"maxBodySize": {Name: "maxBodySize", Levels: LvlMethod, Doc: "Cap the request body size in bytes: a declared Content-Length over the cap and a read past it both answer 413. Multipart parsers also lift their in-memory budget to this value.", Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgSize}}},
 }
 

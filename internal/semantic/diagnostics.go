@@ -54,10 +54,11 @@ const (
 	CodeMapKeyType = "type/map-key"
 	// CodeMapValueType fires when a map value is an optional array or map (`map<string, int[]?>`).
 	CodeMapValueType = "type/map-value"
-	// CodeDuplicatePathVar fires when a route repeats a path variable (`/items/{id}/x/{id}`).
+	// CodeDuplicatePathVar fires when a route, or the path of a resource, repeats a path variable
+	// (`/items/{id}/x/{id}`).
 	CodeDuplicatePathVar = "route/duplicate-path-var"
-	// CodeRoutePattern fires when a route holds a segment net/http's ServeMux refuses to
-	// register (`/org-{org}`, a `{rest...}` before the last segment).
+	// CodeRoutePattern fires when a route, or the path of a resource, holds a segment net/http's
+	// ServeMux refuses to register (`/org-{org}`, a `{rest...}` before the last segment).
 	CodeRoutePattern = "route/pattern"
 	// CodeDuplicateWireName fires when two request fields bind the same wire name in one location.
 	CodeDuplicateWireName = "binding/duplicate-wire-name"
@@ -169,7 +170,8 @@ const (
 	CodePathCollision = "path/collision"
 	// CodeDuplicateOperation fires when two methods the OpenAPI document holds resolve to the same operationId.
 	CodeDuplicateOperation = "operation/duplicate-id"
-	// CodePathParamMissing fires when a route's `{name}` has no request field to bind it.
+	// CodePathParamMissing fires when a `{name}` of a route, or of the path of a resource, has no
+	// request field to bind it.
 	CodePathParamMissing = "path/param-missing"
 	// CodePathParamOrphan fires when an `@path` field names no `{name}` of its route.
 	CodePathParamOrphan = "path/param-orphan"
@@ -231,6 +233,18 @@ const (
 	// CodePromptResponse fires when a prompt answers with nothing, or with anything but a scalar over
 	// string.
 	CodePromptResponse = "prompt/response"
+	// CodeResourceScheme fires when the name of an mcp block gives the URIs of its resources the scheme
+	// `http`, `https` or `file`, or none.
+	CodeResourceScheme = "resource/scheme"
+	// CodeResourcePath fires when a resource has the root path, one that a URI of another resource of
+	// its block matches too, or one with a variable of its block's route.
+	CodeResourcePath = "resource/path"
+	// CodeResourceRequest fires when a field of a resource's request holds no variable of its path, or
+	// one that another field holds.
+	CodeResourceRequest = "resource/request"
+	// CodeResourceResponse fires when a resource answers with nothing, or its response reaches a field
+	// bound to `@path`, `@query`, `@header`, `@cookie` or `@form`.
+	CodeResourceResponse = "resource/response"
 )
 
 // related returns a one-entry [lexer.Related] list.

@@ -102,7 +102,8 @@ func typeParamNamed(t *ast.TypeRef, typeParams []string) bool {
 // mixin that instantiates a type, a wire-bound field typed by one of the
 // type's parameters whose argument cannot ride the binding. An
 // argument a mixin of this package's design writes is reported once, at
-// that mixin.
+// that mixin. Of an mcp block it checks the resources: a tool binds nothing, and
+// [Project.argumentFault] has the rule on what a prompt does.
 func (a *analyzer) checkTypeParamWireBindings() {
 	reported := map[string]bool{}
 	for _, si := range a.pkg.httpServices() {
@@ -113,6 +114,13 @@ func (a *analyzer) checkTypeParamWireBindings() {
 			}
 			if m.Response != nil {
 				a.checkInstanceWireBindings(m.Response.Type, m.Response.Pos, true, rawResp, reported)
+			}
+		}
+	}
+	for _, si := range a.pkg.blocks(true) {
+		for _, m := range si.Methods {
+			if m.Verb == ast.VerbResource && m.Request != nil {
+				a.checkInstanceWireBindings(m.Request, m.Request.Pos, false, false, reported)
 			}
 		}
 	}
@@ -529,12 +537,12 @@ func (a *analyzer) checkErrorBodyFiles() {
 }
 
 // jsonMessage is a clause whose type crosses as one JSON message: the payload
-// of an event, or the request or response of a tool.
+// of an event, the request or response of a tool, or the response of a resource.
 type jsonMessage struct {
 	ref    *ast.NamedTypeRef
 	label  string // the clause in a diagnostic, such as "payload P of event E"
 	noun   string // any message like it, such as "a payload"
-	owner  string // what the clause belongs to: event or tool
+	owner  string // what the clause belongs to: event, tool or resource
 	code   string // the code of a bound field
 	noFile string // why it carries no `file`
 }

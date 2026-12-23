@@ -18,6 +18,7 @@ func TestLevelName(t *testing.T) {
 		{LvlMethod, "method"},
 		{LvlEnumValue, "enum value"},
 		{LvlPrompt, "prompt"},
+		{LvlResource, "resource"},
 		{0, "unknown"},
 		{LvlField | LvlScalar, "unknown"}, // multi-bit -> unknown
 	}
@@ -742,7 +743,7 @@ extend service S {
 // but those that tell it from the others.
 func TestExtendAllows(t *testing.T) {
 	for member, own := range map[Level][]string{
-		LvlMethod: {"operationId"}, LvlTool: {"doc", "summary"}, LvlPrompt: {"doc", "summary"}, LvlMCPMember: {"doc", "summary"},
+		LvlMethod: {"operationId"}, LvlTool: {"doc", "summary"}, LvlPrompt: {"doc", "summary"}, LvlResource: {"doc", "summary"}, LvlMCPMember: {"doc", "summary"},
 	} {
 		for name, spec := range registry {
 			want := !slices.Contains(own, name) && (name == "group" || spec.Levels&member != 0)

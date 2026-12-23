@@ -30,10 +30,11 @@ var argumentName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 func (a *analyzer) checkMCPBlocks() {
 	for name, si := range a.pkg.blocks(true) {
 		a.checkMemberNames(name, si)
+		a.checkResourceURIs(name, si)
 		for _, m := range si.Methods {
 			// The parser reported a member without a name.
 			if m.Name != "" {
-				a.checkMember(name+"."+m.Name, m)
+				a.checkMember(name, si, m)
 			}
 		}
 	}
@@ -44,9 +45,6 @@ func (a *analyzer) checkMCPBlocks() {
 // file are left to the file-name rule, and two of one DSL name to the
 // duplicate-name rule.
 func (a *analyzer) checkMemberNames(block string, si *ServiceInfo) {
-	file := func(m *ast.Method) string {
-		return route.OutputSegment(block, MethodGroupOf(si, m), a.opts.FileCase) + "/" + idents.FileName(m.Name, a.opts.FileCase)
-	}
 	first := map[string]*ast.Method{}
 	for _, m := range si.Methods {
 		name := idents.ToolName(m.Name)
@@ -58,7 +56,7 @@ func (a *analyzer) checkMemberNames(block string, si *ServiceInfo) {
 		switch {
 		case !taken:
 			first[name] = m
-		case file(prev) != file(m):
+		case a.memberFile(block, si, prev) != a.memberFile(block, si, m):
 			d := a.diag(m.Pos, m.Pos, lexer.SeverityError, CodeToolNameClash,
 				"%ss %q and %q of mcp %s are both %s to an AI client - rename one", commonNoun(prev, m), prev.Name, m.Name, block, name)
 			d.Related = related(prev.Pos, "first declared here")
@@ -66,16 +64,24 @@ func (a *analyzer) checkMemberNames(block string, si *ServiceInfo) {
 	}
 }
 
+// memberFile returns the file member m of mcp block si, called block, writes,
+// with its output directory.
+func (a *analyzer) memberFile(block string, si *ServiceInfo, m *ast.Method) string {
+	return route.OutputSegment(block, MethodGroupOf(si, m), a.opts.FileCase) + "/" + idents.FileName(m.Name, a.opts.FileCase)
+}
+
 // pickers holds who picks a member of each kind by its @doc, and what to tell
 // them there.
 var pickers = map[string]struct{ who, say string }{
-	ast.VerbTool:   {"an AI", "what it does and when to use it"},
-	ast.VerbPrompt: {"a user", "what it is for"},
+	ast.VerbTool:     {"an AI", "what it does and when to use it"},
+	ast.VerbPrompt:   {"a user", "what it is for"},
+	ast.VerbResource: {"a client", "what it holds"},
 }
 
-// checkMember rejects member m of an mcp block, called name in a diagnostic,
-// without a @doc, and runs the rules of its kind.
-func (a *analyzer) checkMember(name string, m *ast.Method) {
+// checkMember rejects member m of mcp block si, called block, without a @doc, and
+// runs the rules of its kind.
+func (a *analyzer) checkMember(block string, si *ServiceInfo, m *ast.Method) {
+	name := block + "." + m.Name
 	if !documented(m.Decorators) {
 		picker := pickers[m.Verb]
 		a.diag(m.Pos, m.Pos, lexer.SeverityError, CodeToolDocMissing,
@@ -86,14 +92,16 @@ func (a *analyzer) checkMember(name string, m *ast.Method) {
 		a.checkTool(name, m)
 	case ast.VerbPrompt:
 		a.checkPrompt(name, m)
+	case ast.VerbResource:
+		a.checkResource(block, si, m)
 	}
 }
 
 // checkTool rejects tool m, called name in a diagnostic, with a request or
 // response that is no JSON message or with an ask that is no form.
 func (a *analyzer) checkTool(name string, m *ast.Method) {
-	a.checkToolMessage(name, "request", m.Request)
-	a.checkToolMessage(name, "response", responseRef(m))
+	a.checkMemberMessage(name, "request", m, m.Request, CodeToolBinding)
+	a.checkMemberMessage(name, "response", m, responseRef(m), CodeToolBinding)
 	if m.Request != nil {
 		a.checkToolRequest(name, m.Request)
 	}
@@ -209,7 +217,7 @@ func (p *Project) emptyValue(home string, t *ast.TypeRef) string {
 }
 
 // isArgument reports whether a client gives f, a field of the request of a verb
-// member: a @sensitive one is in no message, and [analyzer.checkToolMessage]
+// member: a @sensitive one is in no message, and [analyzer.checkMemberMessage]
 // refuses a bound one of a tool.
 func isArgument(verb string, f *ast.Field) bool {
 	return !wire.HasSensitive(f.Decorators) && (verb != ast.VerbTool || !fieldBindsParam(f))
@@ -225,19 +233,19 @@ func documented(ds []*ast.Decorator) bool {
 	return strings.TrimSpace(text) != ""
 }
 
-// checkToolMessage runs [analyzer.checkJSONMessage] on ref, the type the clause
-// of tool name names, or nil.
-func (a *analyzer) checkToolMessage(name, clause string, ref *ast.NamedTypeRef) {
+// checkMemberMessage runs [analyzer.checkJSONMessage] on ref, the type the clause
+// of m, called name in a diagnostic, names, or nil; code is that of a bound field.
+func (a *analyzer) checkMemberMessage(name, clause string, m *ast.Method, ref *ast.NamedTypeRef, code string) {
 	if ref == nil {
 		return
 	}
-	noun := "a tool's " + clause
+	noun := "a " + m.Noun() + "'s " + clause
 	a.checkJSONMessage(jsonMessage{
 		ref:    ref,
-		label:  clause + " " + ref.String() + " of tool " + name,
+		label:  clause + " " + ref.String() + " of " + m.Noun() + " " + name,
 		noun:   noun,
-		owner:  "tool",
-		code:   CodeToolBinding,
+		owner:  m.Noun(),
+		code:   code,
 		noFile: noun + " is one JSON message",
 	})
 }
@@ -405,7 +413,8 @@ func textWords(text string) []string {
 
 // blockTexts returns each @doc and @deprecated an AI client reads of mcp block si
 // of package view: the block's, and of each listed member its own and those of its
-// arguments, their types, the errors it names and, of a tool, its request type.
+// arguments, their types, the errors it names and, of a tool, its request type. A
+// client is told no more of the variables of a resource than their names.
 func (p *Project) blockTexts(view string, si *ServiceInfo) []*ast.Decorator {
 	var out []*ast.Decorator
 	seen := map[*ast.Decorator]bool{}
@@ -435,8 +444,11 @@ func (p *Project) blockTexts(view string, si *ServiceInfo) []*ast.Decorator {
 				read(ed.Decorators)
 			}
 		}
-		if m.Verb == ast.VerbTool {
+		switch m.Verb {
+		case ast.VerbTool:
 			readType(&ast.TypeRef{Named: m.Request})
+		case ast.VerbResource:
+			continue
 		}
 		p.visitArguments(view, m, func(f *ast.Field, _ string) {
 			read(f.Decorators)
@@ -448,7 +460,7 @@ func (p *Project) blockTexts(view string, si *ServiceInfo) []*ast.Decorator {
 
 // blockNames returns the [textWords] of the names the types and errors of the
 // members of mcp block si of package view declare: each field's, its JSON key,
-// its name in a query and each enum value's.
+// its names in a query and in a path, and each enum value's.
 func (p *Project) blockNames(view string, si *ServiceInfo) map[string]bool {
 	var names []string
 	seen := map[ast.Decl]bool{}
@@ -460,7 +472,7 @@ func (p *Project) blockNames(view string, si *ServiceInfo) map[string]bool {
 		seen[d] = true
 		for _, s := range appendDeclSites(nil, d) {
 			if s.field != nil {
-				names = append(names, s.field.Name, wire.JSONName(s.field), wire.WireName(s.field, wire.BindQuery))
+				names = append(names, s.field.Name, wire.JSONName(s.field), wire.WireName(s.field, wire.BindQuery), wire.WireName(s.field, wire.BindPath))
 			}
 		}
 		if ed, ok := d.(*ast.EnumDecl); ok {

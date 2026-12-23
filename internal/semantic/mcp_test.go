@@ -296,6 +296,19 @@ func TestMCPDecoratorPlacement(t *testing.T) {
 			"summary": `@summary on extend mcp "A" would give every member of the block the same one; put it on each member`,
 			"prefix":  `decorator @prefix on extend mcp "A" is not valid on a member; move it to the primary mcp`,
 		}},
+		{"mcp A {\n@D\nresource One {} }", "resource A.One", append(onEvery, "doc", "summary"), nil},
+		{"mcp A {}\n@D\nextend mcp A { @doc(\"x\") resource One {} }", "extend mcp A", append(onEvery, "group"), map[string]string{
+			"doc":         `@doc on extend mcp "A" would give every resource of the block the same one; put it on each resource`,
+			"summary":     `@summary on extend mcp "A" would give every resource of the block the same one; put it on each resource`,
+			"prefix":      `decorator @prefix on extend mcp "A" is not valid on a resource; move it to the primary mcp`,
+			"closedWorld": `decorator @closedWorld on extend mcp "A" is not valid on a resource; move it to the primary mcp`,
+		}},
+		{"mcp A {}\n@D\nextend mcp A { @doc(\"x\") prompt One {} @doc(\"x\") resource Two {} }", "extend mcp A", append(onEvery, "group"), map[string]string{
+			"doc":         `@doc on extend mcp "A" would give every member of the block the same one; put it on each member`,
+			"summary":     `@summary on extend mcp "A" would give every member of the block the same one; put it on each member`,
+			"prefix":      `decorator @prefix on extend mcp "A" is not valid on a member; move it to the primary mcp`,
+			"closedWorld": `decorator @closedWorld on extend mcp "A" is not valid on a member; move it to the primary mcp`,
+		}},
 		{"mcp A {}\n@D\nextend mcp A {}", "extend mcp A", append(onTools, "group"), map[string]string{
 			"doc":     `@doc on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
 			"summary": `@summary on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
@@ -333,10 +346,12 @@ mcp A {}
 extend mcp A {
 	@doc("x") tool One {}
 	@doc("x") MORE prompt Two { response Text }
+	@doc("x") resource Three { response Text }
 }`
 	svc := mustClean(t, strings.Replace(block, "MORE", "", 1)).Services["A"]
 	for i, want := range [][]string{
 		{"errors", "readOnly", "closedWorld", "hidden", "middlewares", "timeout", "doc"},
+		{"hidden", "middlewares", "timeout", "doc"},
 		{"hidden", "middlewares", "timeout", "doc"},
 	} {
 		m := svc.Methods[i]
@@ -352,9 +367,10 @@ extend mcp A {
 		}
 	}
 	for own, want := range map[string]string{
-		"@timeout(9s)":  CodeDecoratorDuplicate + " duplicate decorator @timeout on prompt A.Two",
-		"@errors(Gone)": CodeDecoratorPlacement + " @errors is not allowed on prompt A.Two; valid sites: method, tool",
-		"@additive":     CodeDecoratorPlacement + " @additive is not allowed on prompt A.Two; valid sites: tool",
+		"@timeout(9s)":    CodeDecoratorDuplicate + " duplicate decorator @timeout on prompt A.Two",
+		"@errors(Gone)":   CodeDecoratorPlacement + " @errors is not allowed on prompt A.Two; valid sites: method, tool",
+		"@prefix(\"/x\")": CodeDecoratorPlacement + " @prefix is not allowed on prompt A.Two; valid sites: service, mcp",
+		"@additive":       CodeDecoratorPlacement + " @additive is not allowed on prompt A.Two; valid sites: tool",
 	} {
 		_, diags := Analyze(parseFiles(t, strings.Replace(block, "MORE", own, 1)))
 		if len(diags) != 1 || diags[0].Code+" "+diags[0].Msg != want {
@@ -390,6 +406,12 @@ func TestMemberNamesAcrossKinds(t *testing.T) {
 			[]string{"2 " + CodeToolNameClash + ` prompts "ListSKUs" and "ListSkus" of mcp A are both list_skus to an AI client - rename one`}},
 		"clash of two kinds": {"tool ListSKUs {}\n@doc(\"x\") prompt ListSkus { response Text }",
 			[]string{"2 " + CodeToolNameClash + ` members "ListSKUs" and "ListSkus" of mcp A are both list_skus to an AI client - rename one`}},
+		"duplicate resources": {"resource One /a { response Text }\n@doc(\"x\") resource One /b { response Text }",
+			[]string{"2 " + CodeServiceDuplicateMethod + ` duplicate resource "One"`}},
+		"clash of resources": {"resource ListSKUs { response Text }\n@doc(\"x\") resource ListSkus { response Text }",
+			[]string{"2 " + CodeToolNameClash + ` resources "ListSKUs" and "ListSkus" of mcp A are both list_skus to an AI client - rename one`}},
+		"clash with a resource": {"prompt ListSKUs { response Text }\n@doc(\"x\") resource ListSkus { response Text }",
+			[]string{"2 " + CodeToolNameClash + ` members "ListSKUs" and "ListSkus" of mcp A are both list_skus to an AI client - rename one`}},
 		"one file": {"tool GetURL {}\n@doc(\"x\") prompt GetUrl { response Text }", []string{"1 " + oneFile, "2 " + oneFile}},
 	} {
 		_, diags := Analyze(parseFiles(t, "scalar Text string mcp A { @doc(\"x\") "+c.members+" }"))
@@ -406,21 +428,24 @@ func TestMemberNamesAcrossKinds(t *testing.T) {
 	}
 }
 
-// The name of a prompt is as long as that of a tool may be.
-func TestPromptNameLength(t *testing.T) {
+// The name of a prompt or a resource is as long as that of a tool may be.
+func TestMemberNameLength(t *testing.T) {
 	name := "X" + strings.Repeat("x", 127)
-	mustClean(t, `scalar Text string mcp A { @doc("x") prompt `+name+` { response Text } }`)
-	d := expectError(t, `scalar Text string mcp A { @doc("x") prompt `+name+`x { response Text } }`, CodeToolNameLength)
-	expectMessage(t, d, `prompt "Xx`, ` of mcp A has a name of 129 characters for an AI client, which takes at most 128 - shorten it`)
+	for _, kind := range []string{"prompt", "resource"} {
+		mustClean(t, `scalar Text string mcp A { @doc("x") `+kind+" "+name+` { response Text } }`)
+		d := expectError(t, `scalar Text string mcp A { @doc("x") `+kind+" "+name+`x { response Text } }`, CodeToolNameLength)
+		expectMessage(t, d, kind+` "Xx`, ` of mcp A has a name of 129 characters for an AI client, which takes at most 128 - shorten it`)
+	}
 }
 
 // A member needs a @doc of its own with text in it, a hidden one too, and the
 // refusal says who reads it.
 func TestMemberWithoutDocRejected(t *testing.T) {
-	const members = "scalar Text string mcp A {\n%s prompt One { response Text }\n%[1]s tool Two {} }"
+	const members = "scalar Text string mcp A {\n%s prompt One { response Text }\n%[1]s tool Two {}\n%[1]s resource Three { response Text } }"
 	want := []string{
 		"2 prompt A.One has no @doc - a user picks a prompt by its description, so say what it is for",
 		"3 tool A.Two has no @doc - an AI picks a tool by its description, so say what it does and when to use it",
+		"4 resource A.Three has no @doc - a client picks a resource by its description, so say what it holds",
 	}
 	for _, decs := range []string{"", `@doc(" ")`, "@hidden"} {
 		_, diags := Analyze(parseFiles(t, fmt.Sprintf(members, decs)))
@@ -437,10 +462,13 @@ func TestMemberWithoutDocRejected(t *testing.T) {
 	}
 }
 
-// A block of prompts alone registers its route as one with tools does.
-func TestPromptsServeTheBlockRoute(t *testing.T) {
-	d := expectError(t, `@prefix("/mcp") mcp A { @doc("x") prompt One { response Text } } scalar Text string service S { post Hook /mcp {} }`, CodePathCollision)
-	expectMessage(t, d, "mcp A resolves to POST /mcp, which already binds S.Hook")
+// A block of prompts or of resources alone registers its route as one with tools
+// does.
+func TestBlockRouteOfAnyMember(t *testing.T) {
+	for _, member := range []string{"prompt One", "resource One /one"} {
+		d := expectError(t, `@prefix("/mcp") mcp A { @doc("x") `+member+` { response Text } } scalar Text string service S { post Hook /mcp {} }`, CodePathCollision)
+		expectMessage(t, d, "mcp A resolves to POST /mcp, which already binds S.Hook")
+	}
 }
 
 // The refusal of a @group with a `..` segment names the kind of block whose own

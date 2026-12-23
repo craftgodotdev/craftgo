@@ -1,7 +1,7 @@
-// Package route builds the URL route of a method or an mcp block, finds the
-// segments and pattern pairs net/http's ServeMux refuses, and names the
-// directory of the generated files of a service or mcp block. `@group` shapes
-// only that directory, never the URL.
+// Package route builds the URL route of a method or an mcp block and the URI of
+// a resource, finds the segments and pattern pairs net/http's ServeMux refuses,
+// and names the directory of the generated files of a service or mcp block.
+// `@group` shapes only that directory, never the URL.
 package route
 
 import (
@@ -36,6 +36,18 @@ func ResolveMCP(basePath string, block *ast.ServiceDecl) string {
 		return full
 	}
 	return "/{$}"
+}
+
+// ResourcePath returns the path of m, a resource of an mcp block, below its
+// block's scheme: m's own, or its kebab-cased name. No basePath or @prefix is
+// part of it.
+func ResourcePath(m *ast.Method) string { return Resolve("", nil, m) }
+
+// ResourceURI returns the URI a client reads m, a resource of mcp block block,
+// by: the block's kebab-cased name for a scheme, and its [ResourcePath]:
+// `assistant://products/{id}`.
+func ResourceURI(block *ast.ServiceDecl, m *ast.Method) string {
+	return idents.KebabCase(block.Name) + ":/" + ResourcePath(m)
 }
 
 // join joins the parts of a route, any of them empty, into an absolute route
