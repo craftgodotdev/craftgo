@@ -84,7 +84,7 @@ All paths are relative to the **project root** (the parent of the design folder,
 | `svccontext` | `./svccontext/svccontext.go`         | **file path**       | Single Go file with the dependency container (gen-once); `middlewares.go` lands beside it |
 | `openapi`    | `./docs/openapi.yaml`                | **file path**       | The generated OpenAPI 3.1 spec. It describes the `.craftgo` design, so a project whose design holds only `.proto` files writes none |
 | `config`     | `./config`                           | directory           | `config.go`, `config.yaml`, `example.config.yaml` (all gen-once) |
-| `main`       | `./main.go`                          | **file path**       | The project entry point (gen-once), written when the design declares an HTTP route, a tool or a proto service |
+| `main`       | `./main.go`                          | **file path**       | The project entry point (gen-once), written when the design declares an HTTP route, a member of an `mcp` block or a proto service |
 
 The three "file path" entries point at exact files. The other path keys are directories where craftgo writes one subfolder per package or service. `kind` is not a path at all - it says how much of the design this project generates.
 
@@ -358,7 +358,7 @@ Absent only from a project whose design declares gRPC services and no HTTP route
 | ---------------------------- | --------- | ----------------------------------------------------------------------- |
 | `addr`                       | string    | Listen address. `":8080"`, `"127.0.0.1:8080"`, etc.                     |
 | `readTimeout`                | duration  | Deadline for reading a whole request, its body included; a client sending slower is cut off. `30s` when left out; `0s` = none. |
-| `handlerTimeout`             | duration  | Global per-handler deadline. `0s` = no global cap; the `@timeout` of a method or tool overrides. |
+| `handlerTimeout`             | duration  | Global per-handler deadline. `0s` = no global cap; the `@timeout` of a method or of a member of an `mcp` block overrides. |
 | `maxBodySize`                | int       | Global request body cap in bytes; per-method `@maxBodySize` overrides. 10 MiB (`10485760`) when left out; `0` = no cap. |
 | `strictJSON`                 | bool      | Reject a JSON body with an unknown field (400 `{"message":"<field>: unknown field"}`) or data after the JSON value (400 `{"message":"body: unexpected data after the JSON value"}`). `false` ignores both, as `encoding/json` does; a tool's call is held to the names of its arguments either way. |
 | `cookies.path`               | string    | `Path` of the cookies a response's or an error's `@cookie` fields set. `/` when left out; `""` lets the browser scope a cookie to the request's directory. |

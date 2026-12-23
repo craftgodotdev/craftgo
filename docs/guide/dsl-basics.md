@@ -9,7 +9,7 @@ A `.craftgo` file has two parts:
 1. A `package` line, first in the file - only comments and the file-level decorators `@doc`, `@deprecated` and `@version` may come before it. A file that declares anything without one is rejected as `package/missing` at its first declaration; a file holding only comments needs none. The name is also the generated Go package's, so a Go keyword, a predeclared Go identifier such as `int` or `len`, `main`, `init` and `_` are rejected as `package/name`
 2. Declarations: `type`, `enum`, `scalar`, `error`, `service` (and `extend service`), `middleware`, `event`, `mcp` (and `extend mcp`)
 
-Declaration names start with an upper-case letter: a lower-case `type`, `enum`, `scalar`, `error`, `middleware`, `event`, method or tool name is rejected as `decl/name-case` (the Go identifier generated from it would be unexported); a lower-case service or `mcp` name only warns. Type parameter names follow the same rule (`type Page<T>`, not `<t>`).
+Declaration names start with an upper-case letter: a lower-case `type`, `enum`, `scalar`, `error`, `middleware`, `event`, method, tool or prompt name is rejected as `decl/name-case` (the Go identifier generated from it would be unexported); a lower-case service or `mcp` name only warns. Type parameter names follow the same rule (`type Page<T>`, not `<t>`).
 
 Every declaration produces specific generated code. The DSL is the single source of truth: change a field once, every generated artifact updates.
 
@@ -67,7 +67,7 @@ Every craftgo file declares from this set:
 | `service`   | Group of HTTP methods                         |
 | `middleware`| Named middleware slot                         |
 | `event`     | Event contract this package owns              |
-| `mcp`       | Group of tools an AI client calls             |
+| `mcp`       | Group of tools and prompts for AI clients     |
 
 ```craftgo
 package design
@@ -82,10 +82,10 @@ event UserCreated { payload User }
 mcp Assistant {}
 ```
 
-A service body holds HTTP methods and nothing else, an `mcp` body tools; `event`
+A service body holds HTTP methods and nothing else, an `mcp` body tools and prompts; `event`
 is a file-level declaration like the rest. Methods are covered below; see
 [Events](/guide/events) for contracts and the listeners that receive them, and
-[MCP](/guide/mcp) for tools.
+[MCP](/guide/mcp) for tools and prompts.
 
 ## Types
 
@@ -248,7 +248,7 @@ The extend block's `@middlewares` / `@security` decorators apply to every method
 - `extend service` blocks may carry **method-level-applicable** decorators (any decorator a method takes, such as `@middlewares`, `@security`, `@tags` or `@timeout`, which every method of the block inherits) plus `@group` (which moves that block's own methods into the group's directory). `@prefix` on an extend raises `service/extend-decorator-not-method`, as does `@operationId`, which names a single operation.
 - The extended service must be declared in the **same package** - a file declaring the same `package` name, in any folder, before or after the extend block; an extend whose primary lives in another package raises `service/extend-orphan`.
 - Multiple `extend` blocks for the same service are allowed (one per file is the typical pattern). Each block contributes its own decorators only to its own methods.
-- `extend mcp` adds tools to an [`mcp` block](/guide/mcp) by the same rules, except that `@doc` and `@summary` go on each tool.
+- `extend mcp` adds members to an [`mcp` block](/guide/mcp) by the same rules, except that `@doc` and `@summary` go on each member.
 
 The extended methods inherit every service-level decorator from the primary AND every decorator on the extend block. Method-level decorators of the same kind (`@middlewares`, `@security`, `@tags`) append; use `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags` to drop the inherited chain for one specific method, or on the extend block to drop the primary's chain for every method of the block.
 
@@ -359,7 +359,7 @@ A blank line between that comment and the keyword leaves it out of the doc. A co
 ## Next
 
 - [Events](/guide/events) - event contracts, listeners, and the event runtime
-- [MCP](/guide/mcp) - tools for AI clients
+- [MCP](/guide/mcp) - tools and prompts for AI clients
 - [Decorators](/guide/decorators) - the full decorator catalog
 - [Validators](/guide/validators) - validation runtime semantics
 - [Types and Scalars](/guide/types-and-scalars) - generics, mixins, advanced types

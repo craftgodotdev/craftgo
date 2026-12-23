@@ -844,15 +844,15 @@ conn, err := rpc.Dial(addr, rpc.WithClientStatsHandler(tel.GRPCClientHandler()))
 
 ## MCP runtime
 
-The tools of an [`mcp` block](/guide/mcp) are served by `github.com/craftgodotdev/craftgo/pkg/mcp`, over the protocol's Go SDK. The generated `routes.go` calls `Handler`:
+The members of an [`mcp` block](/guide/mcp) are served by `github.com/craftgodotdev/craftgo/pkg/mcp`, over the protocol's Go SDK. The generated `routes.go` calls `Handler`:
 
 ```go
 func Handler(srv *server.Server, info Info, members ...Member) http.Handler
 ```
 
-The members are the tools of the block, each a `Tool`.
+A `Member` is a `Tool` or a `Prompt`.
 
-The handler answers a `POST` route of `srv` over the Streamable HTTP transport: one JSON answer to one message, and no session. It is tested with the protocol versions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28. `Handler` reads the server's default handler timeout, so set that first, as for `Handle`. It panics on two tools of one name and on a tool no client can call.
+The handler answers a `POST` route of `srv` over the Streamable HTTP transport: one JSON answer to one message, and no session. It is tested with the protocol versions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28. `Handler` reads the server's default handler timeout, so set that first, as for `Handle`. It panics on two members of one name and on a member no client can ask for.
 
 `Info` is what the block tells of itself: `Name`, `Version` and `Instructions`. A `Tool` has these fields:
 
@@ -868,13 +868,27 @@ The handler answers a `POST` route of `srv` over the Streamable HTTP transport: 
 | `Middlewares` | The [chain](#chain) around each call, one whose arguments are refused included. |
 | `Handler` | Answers a call. It gets the request of the route - context, headers and path variables - with the arguments for a JSON body. The body it writes is the text of the result, a status of 300 or more is a failed call, and headers are dropped. |
 
+A `Prompt` has these:
+
+| Field | Description |
+|---|---|
+| `Name`, `Title`, `Description` | What a client asks for, shows, and has the user pick by. |
+| `Arguments` | What the user gives, in the order a client shows it: an `Argument` each, with `Name`, `Description` and `Required`. A client that leaves a required one out, or sends one that is not here, is refused. |
+| `Hidden` | Out of the list; a client that asks for it by name gets it. |
+| `Timeout` | The deadline of a run; 0 is the server's default handler timeout. |
+| `Middlewares` | The [chain](#chain) around the handler, once the arguments are ones the prompt has. The URL it sees holds the arguments and not the name of the prompt. |
+| `Handler` | Answers a `GET` with the arguments for its query, and otherwise the request of the route. The JSON string it writes is the text of the prompt; a status of 300 or more is an error. |
+
 What a client gets from the route:
 
 | Request | Answer |
 |---|---|
 | A call, failed or not | 200; the result of a failed one has `isError` set. |
 | A call whose logic asks the user | 200; the result has the `resultType` `input_required` and the question in `inputRequests`. |
-| A call to a name the block does not have | The protocol's error -32602, `unknown tool "gone"`, with a 200, or a 400 from version 2026-07-28 on. |
+| A prompt | 200; the result has one message, the text, with the role `user`. |
+| A prompt that fails with a status below 500 | The protocol's error -32602, with a 200, or a 400 from version 2026-07-28 on. |
+| A prompt that fails with another status | The protocol's error -32603, with a 200. |
+| A name the block does not have | The protocol's error -32602, `unknown tool "gone"`, with a 200, or a 400 from version 2026-07-28 on. |
 | `Accept` without both `application/json` and `text/event-stream` | 400, as plain text. |
 | A `Content-Type` other than `application/json` | 415, as plain text. |
 | A body that is no message of the protocol | 400, as plain text. |
@@ -909,6 +923,7 @@ The [`http access`](#built-in-middleware) line of the route has these fields mor
 |---|---|
 | `mcp_method` | The method of the message, such as `tools/call`. |
 | `tool`, `tool_status` | For a call that ran, the tool's name and the status its handler answered. |
+| `prompt`, `prompt_status` | The same for a prompt that ran. |
 | `mcp_error` | The code of the protocol's error, for a message that got one. |
 
 ## Related packages

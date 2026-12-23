@@ -65,7 +65,7 @@ Inside `@timeout(...)` or `@maxBodySize(...)`, common values appear as presets. 
 //        ^ shows: 10ns, 10us, 10µs, 10ms, 10s, 10m, 10h
 ```
 
-Inside a tool of an `mcp` block, `request`, `ask` and `response` are offered where a clause starts, and after `ask` only the types a [form](/guide/mcp#what-a-form-can-hold) can be.
+Inside an `mcp` block, `tool` and `prompt` are offered where a member starts, and after the `response` of a prompt only scalars over `string`. Inside a tool, `request`, `ask` and `response` are offered where a clause starts, and after `ask` only the types a [form](/guide/mcp#what-a-form-can-hold) can be.
 
 ### Hover
 
@@ -73,7 +73,7 @@ Hover over an identifier to see its declaration and doc comment. Works on:
 
 - Decorators (`@length`, `@format`, `@default`, ...) - shows purpose, allowed sites, argument shape
 - Type references inside fields - shows the declaration's header line (`type Contact`, `enum Status`) and its `//` doc comment
-- Tools of an `mcp` block - shows what an AI client is told: the name it calls and the `@doc`
+- Members of an `mcp` block - shows what an AI client is told: the name it asks for and the `@doc`
 - HTTP verbs, built-in primitives, error categories, field names, and middleware and error names inside `@middlewares(...)` / `@errors(...)`
 
 ### Diagnostics
@@ -91,11 +91,13 @@ Errors appear inline as you type:
 - `service/duplicate-route` - two methods of one service on the same verb + route
 - `path/collision` - two routes, of methods in any services or of `mcp` blocks, that net/http's ServeMux cannot both register: the same route up to its variable names, or two that match a common path with neither more specific (`{name...}` is less specific than any other segment, a literal more specific than `{name}`, and `{name}` shares no path with `{$}`)
 - `enum/value-collision` - two values produce the same Go constant (warning)
-- `tool/doc-missing` - a tool of an `mcp` block has no `@doc` for an AI client to pick it by
+- `tool/doc-missing` - a member of an `mcp` block has no `@doc` to pick it by
 - `tool/argument-doc-missing` - an argument of a tool has no `@doc` (warning)
 - `tool/unknown-name` - a text an AI client reads names a tool the block does not list (warning)
 - `tool/binding` - a tool's request or response holds a field bound with `@path`, `@query`, `@header`, `@cookie` or `@form`
 - `tool/form` - the `ask` of a tool names no `type`, or one with a field a user cannot fill in, such as a list or a `@sensitive` field
+- `prompt/argument` - an argument of a prompt is no single value, or takes `null`, or is bound with anything but `@query`
+- `prompt/response` - a prompt has no `response`, or one that is no scalar over `string`
 
 A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at the top of the manifest, naming the key, and an edit that stops the manifest from loading shows the error there.
 

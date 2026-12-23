@@ -1,13 +1,20 @@
 ---
 title: MCP
-description: Declare tools for AI clients in the DSL as a service declares its methods, and craftgo generates the handlers, the logic stubs and one more route on the server your services use.
+description: Declare tools and prompts for AI clients in the DSL as a service declares its methods, and craftgo generates the handlers, the logic stubs and one more route on the server your services use.
 ---
 
 # MCP
 
-An `mcp` block declares **tools**: calls that an AI client - Claude Code, an editor, an agent of your own - makes over the Model Context Protocol (MCP). The client asks your server for its list of tools and gives it to the model. The model picks a tool by its description, sends the arguments as JSON and reads the answer as text.
+An `mcp` block declares what your app offers an AI client - Claude Code, an editor, an agent of your own - over the Model Context Protocol (MCP). It holds two kinds of members:
 
-The block is the twin of `service`. A tool has a request, a response, validators, typed errors, middlewares and a gen-once logic stub, all as a method has them. What differs is the reader. A model knows only the names, the types with their limits and defaults, and your texts.
+| Member | Who picks it | What it is |
+|---|---|---|
+| [`tool`](#declaring-tools) | The model | A call that looks something up or changes it. |
+| [`prompt`](#prompts) | The user | A text for the conversation, often behind a slash command. |
+
+A **tool** is what most blocks need. The client asks your server for its list of tools and gives it to the model. The model picks a tool by its description, sends the arguments as JSON and reads the answer as text.
+
+The block is the twin of `service`. A member has a request, a response, validators, typed errors, middlewares and a gen-once logic stub, all as a method has them. What differs is the reader. A model knows only the names, the types with their limits and defaults, and your texts.
 
 ## How it fits together
 
@@ -16,12 +23,12 @@ design/shop/assistant.craftgo           yours - the design
         │
         ▼ craftgo gen
 internal/types/shop/                    REGEN     types, validators, errors
-internal/transport/assistant/<tool>.go  REGEN     one handler per tool
-internal/service/assistant/<tool>.go    GEN-ONCE  the logic, yours
+internal/transport/assistant/<name>.go  REGEN     one handler per member
+internal/service/assistant/<name>.go    GEN-ONCE  the logic, yours
 internal/routes/assistant/routes.go     REGEN     the block's one route
 ```
 
-Each block is **one route** on the server your services use, attached by the same `wiring.Register`: no second process, port or listener. One block can hold the tools for all your services, so a client connects to one URL. A design may declare several blocks. To a client each is an MCP server of its own, with its own URL, tools and middlewares.
+Each block is **one route** on the server your services use, attached by the same `wiring.Register`: no second process, port or listener. One block can hold what all your services offer, so a client connects to one URL. A design may declare several blocks. To a client each is an MCP server of its own, with its own URL, members and middlewares.
 
 A call runs the tool's handler in memory with the arguments as the JSON body, so required members, `@default`, validators and typed errors work as on a `post`.
 
@@ -76,11 +83,11 @@ error Conflict SlotTaken
 The response types and the `SignedIn` middleware are declared as they are for a service. `@readOnly` and `@closedWorld` are [hints](#hints) to the client. The [registry](/reference/decorator-registry#mcp-level) lists the decorators a block and a tool take.
 
 - **The route** is `POST` on the block's `@prefix`, or on its name in kebab-case when it has none, under `openapi.basePath`: with the `/api` that `craftgo init` writes, `POST /api/mcp/assistant`.
-- **The name** a client calls is the tool's in snake_case, `return_order`, whatever `output.fileCase` says. The title it shows is `@summary`, or else the name in words, `Return order`.
+- **The name** a client calls is the tool's in snake_case, `return_order`, whatever `output.fileCase` says. No two members of a block may share one. The title it shows is `@summary`, or else the name in words, `Return order`.
 - **`request`** names a type and **`response`** a type, an enum or a scalar; a tool may leave out either. Each is one JSON message: none of its fields, at any depth, is bound with `@path`, `@query`, `@header`, `@cookie` or `@form`, and none is a `file`. A request type may not contain itself.
 - **`ask`**, between the two, names a form the logic can put to the user; see [Ask the user](#ask-the-user).
 - **An id that can pass 2^53** is a `string`: many clients round a whole number that large.
-- **`extend mcp Assistant { ... }`** adds tools in another file of the package. `@group` moves the generated files, as on a service; the block's route does not change.
+- **`extend mcp Assistant { ... }`** adds members in another file of the package. `@group` moves the generated files, as on a service; the block's route does not change.
 
 ## What the model reads
 
@@ -110,7 +117,7 @@ In a text, write the name the client knows, `list_slots`. craftgo looks at each 
 - a name close to a tool's: with a slip (`list_slot`) or another first word (`get_slots`);
 - a tool spelled as in the DSL: `@doc names the tool ListSlots, which an AI knows as list_slots - write that`.
 
-Any other name passes, so after a rename search your texts for the old one.
+Any other name passes, that of a prompt too, so search your texts for the old one after you rename a tool or make it a prompt.
 
 ### Hints
 
@@ -262,6 +269,88 @@ A form asks for no secret, as the answer passes through the user's client: a `@s
 
 The answer says what the user chose. It does not prove who they are, and a client could send one without asking anybody. Who may cancel an order is checked as for any tool, by the middlewares and against the caller on the context.
 
+## Prompts
+
+A prompt is a text the user picks in their client instead of typing it. Use one for a request that comes back again and again, where the wording is worth getting right once: which tools to call, what to leave out, how to answer.
+
+```craftgo
+extend mcp Assistant {
+	@doc("Sum up what you spent in a month.")
+	prompt MonthlySpending {
+		request  MonthlySpendingReq
+		response Text
+	}
+}
+
+type MonthlySpendingReq {
+	@doc("The month, such as 2026-11.")
+	month   string   @pattern("^[0-9]{4}-[0-9]{2}$")
+	@doc("What to add up by.")
+	groupBy GroupBy? @default(Week)
+}
+
+enum GroupBy {
+	Week     = "week"
+	Category = "category"
+}
+
+scalar Text string
+```
+
+The logic returns the text. It has all a tool's logic has, so it can look up what belongs in the text:
+
+```go
+func (l *MonthlySpendingService) MonthlySpending(req *types.MonthlySpendingReq) (*types.Text, error) {
+	text := types.Text(fmt.Sprintf(
+		"Call list_orders and add up what I spent in %s, one line per %s. Leave out what I sent back.",
+		req.Month, *req.GroupBy))
+	return &text, nil
+}
+```
+
+The text enters the conversation as a message of the user, so write it in their voice. A tool in it has the name the client knows, `list_orders`; craftgo does not check the texts in your Go.
+
+- **`request`** names the arguments. The user gives each as a text, read as a `get` reads its query: a string, a bool, a number, an enum or a scalar over one of these. A list, another type or a `datetime` is an error. Validators and `@default` work as on a method.
+- **`response`** is a scalar over `string`, such as `Text`. A prompt has to have one.
+- **`@doc`** is what the user picks the prompt by, so a prompt without one is an error. That of an argument says what to give.
+- The other decorators of a prompt are `@summary`, `@deprecated`, `@hidden`, `@middlewares` and `@timeout`. A prompt has no hints and no `@errors`, and cannot [ask](#ask-the-user): what it needs to know are its arguments.
+
+### What the client shows
+
+A client gets each prompt with its title and `@doc`, and each argument with its name, whether it is required, and a text: its `@doc`, the values of its enum and its default. For `groupBy` that is:
+
+```
+What to add up by.
+
+One of:
+week
+category
+
+Default: week
+```
+
+In Claude Code a prompt is a slash command, `/mcp__<server>__<prompt>`, with the name the user gave the server and the arguments behind it:
+
+```
+/mcp__shop__monthly_spending 2026-11 category
+```
+
+The arguments go by their order in the design, so put the required ones first.
+
+### When a prompt fails
+
+The client gets an error in place of the text, and nothing enters the conversation:
+
+| What fails | What the client is told |
+|---|---|
+| A required argument left out | `invalid params: missing required argument "month" for prompt "monthly_spending"` |
+| An invalid argument | The validation message: `month: does not match pattern`, `groupBy: must be one of [week category]`. |
+| An argument the prompt does not have | `by: unknown argument` |
+| A declared error the logic returns | `CODE: <its message>`, as in `ORDER_NOT_FOUND: Not found`. |
+| The deadline | `gateway timeout` |
+| Any other error, or a panic | `internal server error`; the cause goes to the log. |
+| A stub you have not written yet | `not implemented` |
+
 ## Changing a tool
 
 An open client session keeps the list of tools it read, so calls written for the old list still arrive after a deploy. Adding a tool or an optional argument is safe, and so is changing a `@doc` or the response. When a change would refuse such a call - another name, one more required argument, an argument taken away, a tighter limit - add a new tool beside the old one. `ReturnOrderV2` asks for a reason as well:
@@ -289,6 +378,10 @@ type ReturnOrderV2Req {
 2. Put `@hidden` on it. It leaves the list, and a call to it is still answered.
 3. Delete it and its logic stub once the access log shows no more calls to it.
 
+`@deprecated` and `@hidden` do the same for a prompt. Its name is a command its users type, and Claude Code fills the arguments in by their order, so keep both.
+
+craftgo does not change a stub that is there. A member with a new name or another `@group` gets a new one, which answers `not implemented` until you move your logic over. A tool you make a prompt keeps its stub, and the build does not tell that the `response` is another type now: logic that still returns an `OrderList` puts the JSON of that list into the conversation.
+
 ## What is generated
 
 The handler, the stub and the types are those of a method. The block adds one `srv.Handle` to `routes.go`:
@@ -315,16 +408,16 @@ srv.Handle("POST /api/mcp/assistant", mcp.Handler(srv, mcp.Info{
 }), svcCtx.SignedIn)
 ```
 
-A tool with an `ask` has one field more, `FormSchema`, the JSON Schema of its form.
+A tool with an `ask` has one field more, `FormSchema`, the JSON Schema of its form. A prompt is an `mcp.Prompt` in the same list, with its `Arguments`.
 
-`Version` is that of the OpenAPI document: `openapi.version` in the manifest, or a file-level `@version`. The document has no tools in it: the block's route is no operation, and the types only tools use, their forms included, are left out. The names of those types still count: a type `Order` that a block declares makes the `Order` of a package `orders` `OrdersOrder` in the document, as any two types of one name have their package's prefix there.
+`Version` is that of the OpenAPI document: `openapi.version` in the manifest, or a file-level `@version`. The document has nothing of the block in it: its route is no operation, and the types only its members use, forms included, are left out. The names of those types still count: a type `Order` that a block declares makes the `Order` of a package `orders` `OrdersOrder` in the document, as any two types of one name have their package's prefix there.
 
 ## Runtime
 
-- **Middlewares.** Those of the block run on the route, so a client that one of them refuses does not get the list either. Those of a tool, or of its `extend mcp` block, run around a call to it, and a refusal there is a failed call. One named in both places runs once, on the route.
-- **Authentication** is a middleware on the block that reads a header. Let it check the token and [put the caller on the request's context](/guide/middleware#accessing-middleware-values-from-logic), where the logic of every tool finds it. Never take the caller from an argument or a form: the model writes the one, and the user the other.
-- **Deadlines.** `@timeout` replaces `server.handlerTimeout` for its tool, shorter or longer. A client that leaves cancels the call. Neither undoes what the logic has done, and `gateway timeout` does not say so. Where that matters, return an error of your own once `l.ctx` has ended, with a `@doc` that says how to check: `The return may be booked. Look with list_orders before you try again.`
-- **Access log.** The `http access` line has `mcp_method`, and for a call `tool` and `tool_status`. A failed call is an HTTP 200, so `tool_status` is where it shows. A message the protocol refuses, such as a call to a tool that is gone, has the protocol's code instead, as `mcp_error`.
+- **Middlewares.** Those of the block run on the route, so a client that one of them refuses does not get the list either. Those of a member, or of its `extend mcp` block, run around that member, and a refusal there is a failed call or prompt. One named in both places runs once, on the route. A middleware of a prompt gets a `GET` with the arguments in the query. Its URL does not name the prompt, so do not put one that goes by the URL, such as a cache, on two prompts.
+- **Authentication** is a middleware on the block that reads a header. Let it check the token and [put the caller on the request's context](/guide/middleware#accessing-middleware-values-from-logic), where the logic of every member finds it. Never take the caller from an argument or a form: the model writes the one, and the user the other.
+- **Deadlines.** `@timeout` replaces `server.handlerTimeout` for its member, shorter or longer. A client that leaves cancels the call. Neither undoes what the logic has done, and `gateway timeout` does not say so. Where that matters, return an error of your own once `l.ctx` has ended, with a `@doc` that says how to check: `The return may be booked. Look with list_orders before you try again.`
+- **Access log.** The `http access` line has `mcp_method`, for a call `tool` and `tool_status`, and for a prompt `prompt` and `prompt_status`. A failed call is an HTTP 200, so `tool_status` is where it shows. A message that gets an error of the protocol, such as a call to a tool that is gone or a prompt that failed, has its code as `mcp_error`.
 
 ## Connecting a client
 
@@ -351,6 +444,12 @@ To call a tool, send this body instead:
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_orders","arguments":{"limit":5}}}
+```
+
+`prompts/list` lists the prompts, and this gets one:
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"monthly_spending","arguments":{"month":"2026-11"}}}
 ```
 
 The protocol asks for both types in `Accept`; with one of them alone the answer is 400.
@@ -404,21 +503,22 @@ srv.SetCORS(server.CORSOptions{
 
 A client that is no browser sends no `Origin` and needs none of this. A page of the server's own origin needs it in one case: behind a proxy on the same machine that passes `Host` on, the server takes it for a foreign page, so list that origin as well.
 
-## Adding tools to an existing project
+## Adding a block to an existing project
 
 `main.go` calls `wiring.Register` already, so a block adds nothing to it but the line that assigns a new middleware, as a service does. Run `go mod tidy` once after the first block: the generated routes import `pkg/mcp`, which brings the Go SDK of the protocol. A project with gRPC services alone has no HTTP listener yet, and `craftgo gen` names the files to extend, as it does for a first HTTP route.
 
 A tool's logic has the `ServiceContext` a method's has. To do what a method does, call that method's logic, as in `orders.NewListOrdersService(l.ctx, l.svcCtx).ListOrders(req)`, rather than writing it twice.
 
-For a whole project, read `example/taskflow` in the repository: its assistant runs the logic of the services beside it, its `ArchiveProject` asks the user first, and `mcp_test.go` shows a tool changing what the HTTP API returns.
+For a whole project, read `example/taskflow` in the repository: its assistant runs the logic of the services beside it, its `ArchiveProject` asks the user first, `Standup` is a prompt, and `mcp_test.go` shows a tool changing what the HTTP API returns.
 
 ## What is not there
 
-- Tools are all a block serves: there are no prompts, resources or progress messages.
+- A block serves tools and prompts: there are no resources and no progress messages.
+- A prompt is one message of text, and the client gets no suggestions for its arguments.
 - There is no OAuth: a client sends a token you gave out, in a header.
 - A question to the user is a form or a yes or no: a tool cannot have the client open a web page.
 - An answer is text: no images, and no schema of the response.
-- The list of tools is fixed while the server runs, and nothing tells an open session of a new one.
+- The lists are fixed while the server runs, and nothing tells an open session of a new tool or prompt.
 - An HTTP request holds one message, and the server keeps nothing from one to the next. A batch, several messages in one JSON array, is refused with 400.
 
 The runtime is `pkg/mcp`; its API is on the [Runtime API](/reference/runtime-api#mcp-runtime) page.

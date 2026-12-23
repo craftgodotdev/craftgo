@@ -1,6 +1,6 @@
 # Middleware
 
-Middleware in craftgo is a regular `func(http.Handler) http.Handler`. There are two ways to wire it up: directly in `main.go`, or declared in the DSL and attached to services, methods, `mcp` blocks or tools.
+Middleware in craftgo is a regular `func(http.Handler) http.Handler`. There are two ways to wire it up: directly in `main.go`, or declared in the DSL and attached to services, methods, `mcp` blocks or their members.
 
 This page is the **HTTP** side. Event consumers have their own middleware - a different Go shape (`func(sub events.Subscription, next events.Handler) events.Handler`), never declared in the DSL, but the same outermost-first ordering as below. See [Middleware](/guide/events#middleware) in the events guide.
 
@@ -8,7 +8,7 @@ This page is the **HTTP** side. Event consumers have their own middleware - a di
 
 ```
 [ 1 ] Runtime middleware - srv.Use(...) in main.go - applies to every request
-[ 2 ] Declared middleware - DSL keyword + @middlewares(...) - per service, method, mcp block or tool
+[ 2 ] Declared middleware - DSL keyword + @middlewares(...) - per service, method, mcp block or member of one
 ```
 
 (For consumers: `bus.Use(...)` is the same idea on the events side - a chain built in ordinary Go where the bus is, covered in the [events guide](/guide/events#middleware).)
@@ -125,7 +125,7 @@ service UserService {
 
 ### On an `mcp` block
 
-The middlewares of an [`mcp` block](/guide/mcp) run on its one route, before the tool is known, so a client that one of them refuses does not get the list of tools either. Those of a tool run around a call to it:
+The middlewares of an [`mcp` block](/guide/mcp) run on its one route, before the member is known, so a client that one of them refuses does not get the lists either. Those of a tool or a prompt run around that member:
 
 ```craftgo
 @middlewares(AuthRequired)
@@ -144,7 +144,7 @@ mcp Assistant {
 }
 ```
 
-When `AdminOnly` refuses, the call fails and the model reads why; the HTTP response is still a 200. A value `AuthRequired` puts on the request context reaches the logic of every tool. A tool that [asks the user](/guide/mcp#ask-the-user) is called again with the answer, so both chains run again too.
+When `AdminOnly` refuses, the call fails and the model reads why; the HTTP response is still a 200. A value `AuthRequired` puts on the request context reaches the logic of every member. A tool that [asks the user](/guide/mcp#ask-the-user) is called again with the answer, so both chains run again too. A middleware of a prompt gets a `GET` with the arguments in the query, and a client it refuses gets an error in place of the text.
 
 ## `extend service` for cross-file additions
 
@@ -236,7 +236,7 @@ For a request to a method like `DeleteUser` above, the chain executes outermost-
 [handler] decode body, validate, call logic, encode response
 ```
 
-The health probes are answered ahead of all of it, inside Recovery only. A route's limits wrap its own `@middlewares`, so a middleware that reads the body, as a webhook signature check does, meets the body cap, and one that calls a dependency sees the deadline. On the route of an `mcp` block, a tool's own `@timeout` and `@middlewares` come last, around its handler.
+The health probes are answered ahead of all of it, inside Recovery only. A route's limits wrap its own `@middlewares`, so a middleware that reads the body, as a webhook signature check does, meets the body cap, and one that calls a dependency sees the deadline. On the route of an `mcp` block, a member's own `@timeout` and `@middlewares` come last, around its handler.
 
 An HTTP middleware does its work on the way IN, so the first one listed is the first to run and that reads the way it sounds. A consumer [`events.Chain`](/guide/events#middleware) folds the same way - first listed is outermost - so the intuition carries over unchanged.
 

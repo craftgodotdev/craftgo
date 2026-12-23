@@ -30,21 +30,22 @@ package <ident>
   [@decorator]* extend service Name { members... }
   [@decorator]* middleware Name
   [@decorator]* event Name { payload Type }      // or `payload Type[]`
-  [@decorator]* mcp Name { tools... }
-  [@decorator]* extend mcp Name { tools... }
+  [@decorator]* mcp Name { mcp members... }
+  [@decorator]* extend mcp Name { mcp members... }
 
 <service member> is one of:
   [@decorator]* <verb> Name [path] { [request Type] [response Type] }
 
-<tool> is:
+<mcp member> is one of:
   [@decorator]* tool Name { [request Type] [ask Type] [response Type] }
+  [@decorator]* prompt Name { [request Type] response Type }
 ```
 
-Every file that declares anything starts with its `package` line; a file without one is rejected (`package/missing`), and a comment-only file needs none. File-level decorators (`@version`, `@doc`, `@deprecated`) go above the `package` line; below it they attach to the first declaration (`decorator/placement`). The name is also the generated Go package's: a Go keyword, a predeclared Go identifier (`int`, `len`, `nil`, ...), `main`, `init` or `_` is rejected (`package/name`). Files that declare the same `package` form one package wherever they sit under the design root (a folder per package is the convention) and see each other's declarations; another package's declaration is referenced as `pkg.Type`. There is no import statement: a file-level line starting with `import` is a parse error telling you to delete it. Type, enum, scalar, error, middleware, event, method and tool names start with an uppercase letter (`decl/name-case`: the generated Go identifiers must be exported); a lower-case service or `mcp` name is a warning. Packages whose type or error declarations reference each other in a cycle are rejected (`ref/package-cycle`); event payloads do not count.
+Every file that declares anything starts with its `package` line; a file without one is rejected (`package/missing`), and a comment-only file needs none. File-level decorators (`@version`, `@doc`, `@deprecated`) go above the `package` line; below it they attach to the first declaration (`decorator/placement`). The name is also the generated Go package's: a Go keyword, a predeclared Go identifier (`int`, `len`, `nil`, ...), `main`, `init` or `_` is rejected (`package/name`). Files that declare the same `package` form one package wherever they sit under the design root (a folder per package is the convention) and see each other's declarations; another package's declaration is referenced as `pkg.Type`. There is no import statement: a file-level line starting with `import` is a parse error telling you to delete it. Type, enum, scalar, error, middleware, event, method, tool and prompt names start with an uppercase letter (`decl/name-case`: the generated Go identifiers must be exported); a lower-case service or `mcp` name is a warning. Packages whose type or error declarations reference each other in a cycle are rejected (`ref/package-cycle`); event payloads do not count.
 
 ## Keywords (16)
 
-`package`, `type`, `enum`, `error`, `scalar`, `service`, `extend`, `middleware`, `request`, `response`, `event`, `payload`, `map`, `true`, `false`, `null`. Plus HTTP verbs (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`). `mcp`, `tool` and `ask` are not reserved: each is a keyword only where an `mcp` block, a tool of one or the `ask` clause of a tool starts, and a name anywhere else.
+`package`, `type`, `enum`, `error`, `scalar`, `service`, `extend`, `middleware`, `request`, `response`, `event`, `payload`, `map`, `true`, `false`, `null`. Plus HTTP verbs (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`). `mcp`, `tool`, `prompt` and `ask` are not reserved: each is a keyword only where an `mcp` block, a member of one or the `ask` clause of a tool starts, and a name anywhere else.
 
 A reserved word is still legal where the grammar leaves no ambiguity: as a field name in a type body, as an enum value name, as a decorator argument naming a field, and as a path segment or path-parameter name.
 
@@ -237,7 +238,7 @@ extend service Users {
 }
 ```
 
-`@prefix` belongs on the **primary** `service` block and `@operationId` on each method - putting either on extend raises `service/extend-decorator-not-method`. `@group` is allowed on an extend block, where it moves only that block's methods into the group's directory (per-block grouping) and adds the group value as an OpenAPI tag on those methods. `@group` REPLACES the service-name segment rather than nesting under it, so several services may deliberately share one output directory; their methods merge into that directory's single `routes.go` and the umbrella calls it once. A shared directory must not straddle DSL packages (`group/package-straddle`, since generated files take their Go package from the DSL package) and its contributors must not repeat a method name (`group/method-collision`, since handlers are one file per method). In any one directory, methods writing one file (`GetURL` beside `GetUrl`) or one Go name (`Order` beside `NewOrder`, both `NewOrderService`), and a method named `Logger`, are `service/method-name-clash`. Multiple `extend` blocks for the same service are allowed (one per file is the typical pattern). The extended service's primary must be in the same package or `service/extend-orphan` fires. `extend mcp Name { ... }` adds tools to an `mcp` block by the same rules (see [MCP tools](#mcp-tools)).
+`@prefix` belongs on the **primary** `service` block and `@operationId` on each method - putting either on extend raises `service/extend-decorator-not-method`. `@group` is allowed on an extend block, where it moves only that block's methods into the group's directory (per-block grouping) and adds the group value as an OpenAPI tag on those methods. `@group` REPLACES the service-name segment rather than nesting under it, so several services may deliberately share one output directory; their methods merge into that directory's single `routes.go` and the umbrella calls it once. A shared directory must not straddle DSL packages (`group/package-straddle`, since generated files take their Go package from the DSL package) and its contributors must not repeat a method name (`group/method-collision`, since handlers are one file per method). In any one directory, methods writing one file (`GetURL` beside `GetUrl`) or one Go name (`Order` beside `NewOrder`, both `NewOrderService`), and a method named `Logger`, are `service/method-name-clash`. Multiple `extend` blocks for the same service are allowed (one per file is the typical pattern). The extended service's primary must be in the same package or `service/extend-orphan` fires. `extend mcp Name { ... }` adds members to an `mcp` block by the same rules (see [MCP blocks](#mcp-blocks)).
 
 ### Inheritance and opt-outs
 
@@ -255,7 +256,7 @@ Declared at file (package) level. Codegen produces two artefacts:
 - `svccontext/middlewares.go` (regenerated every run) - a `Middlewares` struct with one field per declaration (field type `<Name>Middleware`), meant to be embedded in your `ServiceContext`.
 - `internal/middleware/<name>_middleware.go` (gen-once - you fill it) - a `New<Name>Middleware() server.Middleware` stub. The filename follows `output.fileCase` (default `snake`; `<name>-middleware.go` with `kebab`).
 
-Wire each field once at startup in `main.go`, then attach via `@middlewares(Name, ...)` on services, methods, `mcp` blocks or tools:
+Wire each field once at startup in `main.go`, then attach via `@middlewares(Name, ...)` on services, methods, `mcp` blocks or their members:
 
 ```go
 svc.AuthRequired = middleware.NewAuthRequiredMiddleware()
@@ -477,8 +478,8 @@ Argument types: `string`, `int`, `number` (int or float), `bool`, `ident`, `dura
 
 | Decorator                    | Sites                                                        | Args                      |
 | ---------------------------- | ------------------------------------------------------------ | ------------------------- |
-| `@doc("...")`                | any level (file, type, field, service, method, enum, error, scalar, middleware, event, enumValue, errorField, mcp, tool) | `(string)` |
-| `@deprecated`                | file, type, field, service, method, enumValue, middleware, event, errorField, tool | `()` or `(string)`  |
+| `@doc("...")`                | any level (file, type, field, service, method, enum, error, scalar, middleware, event, enumValue, errorField, mcp, tool, prompt) | `(string)` |
+| `@deprecated`                | file, type, field, service, method, enumValue, middleware, event, errorField, tool, prompt | `()` or `(string)`  |
 | `@example(value)`            | field, errorField                                            | literal (string/int/float/bool; `null` only on an `any`, struct or map field) or array - **not** an object |
 | `@requiresOneOf(a, b, ...)`  | type                                                         | idents or strings (or array literal) |
 | `@mutuallyExclusive(a, ...)` | type                                                         | idents or strings (or array literal) |
@@ -546,21 +547,21 @@ A field with no binding decorator whose name matches a `{name}` in the route (or
 | --------------------------- | --------------- | -------------------------------------- |
 | `@prefix("/path")`          | service, mcp    | `(string)`                             |
 | `@group("name")`            | service, mcp    | `(string)`                             |
-| `@middlewares(A, B, ...)`   | service, method, mcp, tool | idents (or array literal)   |
+| `@middlewares(A, B, ...)`   | service, method, mcp, tool, prompt | idents (or array literal) |
 | `@tags(a, b, ...)`          | service, method | idents/strings (or array literal)      |
 | `@security(A, B, ...)`      | service, method | variadic scheme idents (AND within one decorator, OR across multiple) |
 | `@ignoreMiddleware`         | method          | `()` - clear inherited middleware chain |
 | `@ignoreSecurity`           | method          | `()` - clear inherited security chain   |
 | `@ignoreTags`               | method          | `()` - clear inherited tags             |
-| `@hidden`                   | service, method, tool | none (flag) - leave out of OpenAPI, or out of the list of tools; the route or tool is still served |
-| `@summary("...")`           | method, tool    | `(string)`                             |
+| `@hidden`                   | service, method, tool, prompt | none (flag) - leave out of OpenAPI, or out of the lists of an `mcp` block; the route or member is still served |
+| `@summary("...")`           | method, tool, prompt | `(string)`                        |
 | `@operationId("name")`      | method          | `(string)`                             |
 | `@status(code)`             | method          | `(int)`                                |
 | `@errors(E1, E2, ...)`      | method, tool    | error idents (or array literal)        |
 | `@passthrough`              | method          | none (flag) - both sides raw           |
 | `@rawRequest`               | method          | none (flag) - logic reads `*http.Request` |
 | `@rawResponse`              | method          | none (flag) - logic writes `http.ResponseWriter` |
-| `@timeout(d)`               | method, tool    | `(duration)`                           |
+| `@timeout(d)`               | method, tool, prompt | `(duration)`                      |
 | `@maxBodySize(n)`           | method          | `(size)`                               |
 
 `@hidden` on a method, a service or an `extend service` block leaves those methods out of the OpenAPI document, with each schema and security scheme only hidden methods use; their routes are still generated and served.
@@ -596,7 +597,7 @@ All four are flags, and only tell an AI client what a tool does. Without them it
 | `@idempotent`  | tool      | The same call again changes nothing more. |
 | `@closedWorld` | mcp, tool | It reaches nothing outside the application. |
 
-A block also takes `@doc`, `@prefix`, `@group` and `@middlewares`; a tool `@doc`, `@summary`, `@deprecated`, `@errors`, `@timeout`, `@middlewares` and `@hidden`; an `extend mcp` block `@group` and what a tool takes but `@doc` and `@summary`.
+A block also takes `@doc`, `@prefix`, `@group` and `@middlewares`; a tool `@doc`, `@summary`, `@deprecated`, `@errors`, `@timeout`, `@middlewares` and `@hidden`; a prompt the same as a tool but for `@errors` and the four flags; an `extend mcp` block `@group` and what a member in it takes but `@doc` and `@summary`, each member getting those its kind takes.
 
 ## CLI
 
@@ -789,7 +790,7 @@ project/
 
 Default paths come from `applyDefaults()` in `internal/config/config.go`. Override any of them in `craftgo.design.yaml`.
 
-File and directory names derived from DSL identifiers use `output.fileCase` (default `snake`), so service `UserService` method `CreateUser` produces `internal/transport/user_service/create_user.go` and `internal/service/user_service/create_user.go`. `enums.go` is emitted only when the package declares enums; `errors.go` only when it declares errors. An `mcp` block takes the place of `<svc>`, and a tool that of `<method>`.
+File and directory names derived from DSL identifiers use `output.fileCase` (default `snake`), so service `UserService` method `CreateUser` produces `internal/transport/user_service/create_user.go` and `internal/service/user_service/create_user.go`. `enums.go` is emitted only when the package declares enums; `errors.go` only when it declares errors. An `mcp` block takes the place of `<svc>`, and a tool or a prompt that of `<method>`.
 
 ## Generated handler shape
 
@@ -1064,9 +1065,9 @@ Runtime `pkg/rpc`: `rpc.New(svc, rpc.WithStatsHandler(tel.GRPCServerHandler()), 
 
 Calling one: the pb client is generated (`pb.NewGreeterClient(cc)`), and the connection comes from `rpc.Dial(addr, rpc.WithClientStatsHandler(tel.GRPCClientHandler()), rpc.WithClientTimeout(d), rpc.WithClientAccessLog(l), rpc.WithClientTransportCredentials(c), rpc.WithDialOptions(...))`. **A gRPC client sends no `traceparent` without a stats handler**, so an uninstrumented caller breaks the trace at the wire. Dial once, keep the conn on the ServiceContext. Another module can import the client only when the pb code is outside `internal/` - `output.kind: contracts` puts it in `./gen/pb`.
 
-## MCP tools
+## MCP blocks
 
-An `mcp` block declares tools an AI client calls over the Model Context Protocol:
+An `mcp` block declares what an AI client gets over the Model Context Protocol: tools, which the model picks and calls, and prompts, texts the user picks:
 
 ```craftgo
 @doc("Orders and returns of the signed-in customer.")
@@ -1086,6 +1087,12 @@ mcp Assistant {
 		ask      CancelForm
 		response Order
 	}
+
+	@doc("Sum up what you spent in a month.")
+	prompt MonthlySpending {
+		request  MonthlySpendingReq
+		response Text
+	}
 }
 
 type CancelForm {
@@ -1094,6 +1101,13 @@ type CancelForm {
 	@doc("What the shop could do better.")
 	comment  string?  @maxLength(500)
 }
+
+type MonthlySpendingReq {
+	@doc("The month, such as 2026-11.")
+	month string @pattern("^[0-9]{4}-[0-9]{2}$")
+}
+
+scalar Text string
 ```
 
 - A block is one route, `POST` on its `@prefix` or its kebab-cased name under `openapi.basePath`, on the same `server.Server` as the services and registered by the same `wiring.Register`. A design may have several. An empty block registers nothing.
@@ -1101,9 +1115,10 @@ type CancelForm {
 - A client calls `ListOrders` as `list_orders`. Its title is `@summary`, else `List orders`.
 - The model reads `@doc`, never a `//` comment: a block's as the server's instructions, a tool's as its description, an argument's joined by that of its type. A tool without one is `tool/doc-missing`; an argument without one, or an error in `@errors` without one, is a warning. The schema of the arguments carries `@default`, `@example` and the validators. In an argument's `@doc`, say which tool returns the id it takes, and ask for no id the logic can look up. A text that names a tool the block does not list draws `tool/unknown-name`.
 - Request and response are one JSON message each: no field bound with `@path`, `@query`, `@header`, `@cookie` or `@form` and no `file` (`tool/binding`, `binding/file-position`), and no request that contains itself (`tool/recursive-request`). The response is text to the model, with no schema. An id that can pass 2^53 is a `string`: many clients round a whole number that large.
-- A call that fails is a 200 whose result has `isError` and the text `CODE: <text>`: the error's `@doc` when `@errors` names it, else its message. A validation failure reads as on a method (`limit: out of range [1, 50]`), a deadline `gateway timeout`, an unknown error `internal server error`. The `http access` line has the tool and its status as `tool` and `tool_status`, or the code of a message the protocol refuses as `mcp_error`.
-- The block's `@middlewares` run on the route before the tool is known, so authentication belongs there; a tool's own run around the call. A tool takes no `@ignoreMiddleware`. `@timeout` replaces `server.handlerTimeout` for its tool.
+- A call that fails is a 200 whose result has `isError` and the text `CODE: <text>`: the error's `@doc` when `@errors` names it, else its message. A validation failure reads as on a method (`limit: out of range [1, 50]`), a deadline `gateway timeout`, an unknown error `internal server error`. The `http access` line has the tool and its status as `tool` and `tool_status`, or the code of an error of the protocol as `mcp_error`.
+- The block's `@middlewares` run on the route before the member is known, so authentication belongs there; a member's own run around it. A member takes no `@ignoreMiddleware`. `@timeout` replaces `server.handlerTimeout` for its member.
 - `ask` names the form the logic can put to the user with `mcp.Ask` (below). Each field is one value: `string`, `bool`, a number, `datetime`, an enum of strings, none empty, or a scalar over one of these, optional or not. Anything else, a bound field and a `@sensitive` one are `tool/form`: a form must not ask for a secret. The user sees the field's name in words, its `@doc`, each enum value with its `@doc`, and the `@default`.
+- A prompt is a text the user picks, in Claude Code the slash command `/mcp__<server>__monthly_spending 2026-11`, with the arguments by their order in the design. The logic returns the text, written as the user would say it: `text := types.Text("..."); return &text, nil`. `response` is required and a scalar over `string` (`prompt/response`). Each argument is one value: `string`, `bool`, a number, an enum or a scalar over one of these, never a list, a type or a `datetime` (`prompt/argument`). A prompt needs a `@doc`, which the user picks it by, and takes no `@errors`. One that fails is an error of the protocol: `month: does not match pattern`, or `CODE: <message>` of a typed error. The access line has `prompt` and `prompt_status`.
 - A change that would refuse a call of the old list is a new tool, in an `extend mcp` block with a `@group` for its files: mark the old one `@deprecated("Call return_order_v2.")`, then `@hidden`, which leaves the list and still answers, then delete it.
 
 Asking the user, in the logic of a tool:
@@ -1122,11 +1137,11 @@ return l.svcCtx.Orders.Cancel(l.ctx, order.ID, form.RefundTo, form.Comment)
 - A user who declines or closes the form is `mcp.ErrDeclined`, a 409, and the model reads `the user declined`. A client that cannot ask, as it speaks a protocol before 2026-07-28 or offers no forms, is `mcp.ErrCannotAsk`, a 412. An answer that fails the form's validators is asked for again, with the reason below the message. A question is logged with `tool_status` 202.
 - The answer says what the user chose, not who they are: authorization stays with the middlewares.
 
-Runtime `pkg/mcp`: the generated `routes.go` passes `mcp.Handler(srv, mcp.Info{...}, mcp.Tool{...}, ...)` to `srv.Handle`. Run `go mod tidy` after the first block. Connect with `claude mcp add --transport http <name> <url> --header "Authorization: Bearer ..."`. A page of another origin needs `srv.SetCORS` with `Mcp-Protocol-Version`, `Mcp-Method` and `Mcp-Name` in its `AllowedHeaders`. The OpenAPI document has no tools in it.
+Runtime `pkg/mcp`: the generated `routes.go` passes `mcp.Handler(srv, mcp.Info{...}, mcp.Tool{...}, mcp.Prompt{...}, ...)` to `srv.Handle`. Run `go mod tidy` after the first block. Connect with `claude mcp add --transport http <name> <url> --header "Authorization: Bearer ..."`. A page of another origin needs `srv.SetCORS` with `Mcp-Protocol-Version`, `Mcp-Method` and `Mcp-Name` in its `AllowedHeaders`. The OpenAPI document has nothing of the block in it.
 
 ## Things craftgo does not do
 
-- MCP prompts, resources, progress messages or OAuth - an `mcp` block serves tools
+- MCP resources, progress messages or OAuth - an `mcp` block serves tools and prompts
 - Service discovery (etcd, k8s)
 - Database model generation
 - Runtime middleware library (auth, ratelimit, breaker) - use any `func(http.Handler) http.Handler` (or a gRPC interceptor)

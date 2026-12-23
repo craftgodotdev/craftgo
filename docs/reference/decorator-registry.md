@@ -18,13 +18,14 @@ A decorator's **level** is where it may be written. Applying one at the wrong le
 | event | an `event` declaration (file level) |
 | mcp | an `mcp` block (file level) |
 | tool | a tool inside an `mcp` block |
+| prompt | a prompt inside an `mcp` block |
 
 ## Documentation & lifecycle
 
 | Decorator | Levels | Args | Effect |
 |---|---|---|---|
-| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum, method or a service's tag. The editor hover shows a declaration's `//` comment, not `@doc`, except on a tool. The model behind an AI client reads the `@doc`, never the comment, of an `mcp` block, its tools, their arguments and the errors they name, and the user that of the fields of a form a tool asks with; see [MCP level](#mcp-level). |
-| `@deprecated` / `@deprecated("why")` | file, type, field, service, method, enum-value, middleware, event, error-field, tool | `(string?)` | Marks the construct deprecated: OpenAPI's `deprecated` flag on a type, field or operation (a service's marks each of its operations), and a Go `// Deprecated:` paragraph on a type or field. An enum value's reason joins its description in the schema's `x-enum-descriptions`, and a tool's ends its description. No generated effect on a file, middleware or event. |
+| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum, method or a service's tag. The editor hover shows a declaration's `//` comment, not `@doc`, except on a member of an `mcp` block. The model behind an AI client reads the `@doc`, never the comment, of an `mcp` block, its tools, their arguments and the errors they name, and the user that of a prompt, its arguments and the fields of a form a tool asks with; see [MCP level](#mcp-level). |
+| `@deprecated` / `@deprecated("why")` | file, type, field, service, method, enum-value, middleware, event, error-field, tool, prompt | `(string?)` | Marks the construct deprecated: OpenAPI's `deprecated` flag on a type, field or operation (a service's marks each of its operations), and a Go `// Deprecated:` paragraph on a type or field. An enum value's reason joins its description in the schema's `x-enum-descriptions`, and that of a tool or prompt ends its description. No generated effect on a file, middleware or event. |
 | `@example(v)` | field, error-field | `(literal \| [literals])` | Example value rendered in the field's OpenAPI schema and in a tool's argument schema; an object literal is refused. |
 | `@version("1.2.3")` | file | `(string)` | OpenAPI document version (overrides `openapi.version` in the manifest); the first file in path order that carries one wins. |
 
@@ -156,8 +157,8 @@ See the [MCP guide](/guide/mcp) for the full picture. On an `mcp` block:
 |---|---|---|
 | `@doc("...")` | `(string)` | The instructions a client gives the model beside the tools. |
 | `@prefix("/mcp/desk")` | `(string)` | The block's one route, in place of its name in kebab-case. |
-| `@middlewares(A, B)` | variadic idents / array | Run on the route, before the tool is known, so a client that one refuses does not get the list of tools either. |
-| `@group("desk/v2")` | `(string)` | Directory of the handlers and stubs of the block's tools, in place of its own. The route stays. |
+| `@middlewares(A, B)` | variadic idents / array | Run on the route, before the member is known, so a client that one refuses does not get the lists either. |
+| `@group("desk/v2")` | `(string)` | Directory of the handlers and stubs of the block's members, in place of its own. The route stays. |
 | `@closedWorld` | - | Every tool of the block reaches nothing outside the application. |
 
 On a tool:
@@ -176,7 +177,18 @@ On a tool:
 | `@deprecated` / `@deprecated("why")` | `(string?)` | Ends the description with `Deprecated: why`. |
 | `@hidden` | - | Out of the list a client gets; a call to it is still answered. |
 
-An `extend mcp` block takes `@group` and, for each of its tools, what a tool takes but `@doc` and `@summary`. Nothing else applies to a tool: it is no OpenAPI operation, its answer has no status, and its call is held to the global `server.maxBodySize`.
+On a prompt:
+
+| Decorator | Args | Effect |
+|---|---|---|
+| `@doc("...")` | `(string)` | What the user picks the prompt by; a prompt without one is `tool/doc-missing`. |
+| `@summary("...")` | `(string)` | The title a client shows, in place of the prompt's name in words. |
+| `@timeout(10s)` | `(duration)` | Deadline of a run, in place of the global `server.handlerTimeout`; the client reads `gateway timeout`. |
+| `@middlewares(A)` | variadic idents / array | Run around the prompt, inside those of the block. A refusal gives the client an error in place of the text. |
+| `@deprecated` / `@deprecated("why")` | `(string?)` | Ends the description with `Deprecated: why`. |
+| `@hidden` | - | Out of the list a client gets; one that asks for the prompt by name still gets it. |
+
+An `extend mcp` block takes `@group` and, for each of its members, what a member in it takes but `@doc` and `@summary`; each member gets those its kind takes. Nothing else applies to a member: it is no OpenAPI operation, its answer has no status, and its message is held to the global `server.maxBodySize`.
 
 ## Not supported
 

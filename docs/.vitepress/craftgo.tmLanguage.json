@@ -107,7 +107,7 @@
       ]
     },
     "declHeaders": {
-      "comment": "Highlight the IDENTIFIER right after `type | enum | scalar | service | middleware | event`, so user-chosen names get the type-name colour even when they break the PascalCase convention (e.g. `enum priority`, `type my_thing`). The `error <Category> <Name>` shape captures three groups: keyword, reserved category, then user identifier. `mcp` is not reserved, so it is a keyword only with a block after its name: `mcp string` is a field.",
+      "comment": "Highlight the IDENTIFIER right after `type | enum | scalar | service | middleware | event`, so user-chosen names get the type-name colour even when they break the PascalCase convention (e.g. `enum priority`, `type my_thing`). The `error <Category> <Name>` shape captures three groups: keyword, reserved category, then user identifier. `mcp` and `prompt` are not reserved, so either is a keyword only with a block after its name: `mcp string` is a field.",
       "patterns": [
         {
           "match": "\\b(error)\\s+([A-Z][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -125,7 +125,7 @@
           }
         },
         {
-          "match": "\\b(mcp)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
+          "match": "\\b(mcp|prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
           "captures": {
             "1": { "name": "keyword.declaration.craftgo" },
             "2": { "name": "entity.name.type.craftgo" }
