@@ -850,9 +850,9 @@ The members of an [`mcp` block](/guide/mcp) are served by `github.com/craftgodot
 func Handler(srv *server.Server, info Info, members ...Member) http.Handler
 ```
 
-A `Member` is a `Tool` or a `Prompt`.
+A `Member` is a `Tool`, a `Prompt` or a `Resource`.
 
-The handler answers a `POST` route of `srv` over the Streamable HTTP transport: one JSON answer to one message, and no session. It is tested with the protocol versions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28. `Handler` reads the server's default handler timeout, so set that first, as for `Handle`. It panics on two members of one name and on a member no client can ask for.
+The handler answers a `POST` route of `srv` over the Streamable HTTP transport: one JSON answer to one message, and no session. It is tested with the protocol versions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28. `Handler` reads the server's default handler timeout, so set that first, as for `Handle`. It panics on two members of one name, on two resources that would answer one URI, and on a member no client can ask for.
 
 `Info` is what the block tells of itself: `Name`, `Version` and `Instructions`. A `Tool` has these fields:
 
@@ -879,6 +879,18 @@ A `Prompt` has these:
 | `Middlewares` | The [chain](#chain) around the handler, once the arguments are ones the prompt has. The URL it sees holds the arguments and not the name of the prompt. |
 | `Handler` | Answers a `GET` with the arguments for its query, and otherwise the request of the route. The JSON string it writes is the text of the prompt; a status of 300 or more is an error. |
 
+A `Resource` has these:
+
+| Field | Description |
+|---|---|
+| `Name`, `Title`, `Description` | What a client shows. |
+| `URI` | What a client reads it by: a scheme and a path, as in `assistant://orders/{id}`. A segment in braces is a variable, for one segment that is not empty; a segment spelled out beats a variable. |
+| `MIMEType` | The type of the text. |
+| `Hidden` | Out of the lists; a client that reads its URI gets it. |
+| `Timeout` | The deadline of a run; 0 is the server's default handler timeout. |
+| `Middlewares` | The [chain](#chain) around the handler. |
+| `Handler` | Answers a `GET` with the variables for its path values and the URI as `uri` in the query, and otherwise the request of the route. The JSON it writes is the text, or for a `MIMEType` of `text/...` what the JSON string says; a status of 300 or more is an error. |
+
 What a client gets from the route:
 
 | Request | Answer |
@@ -886,8 +898,10 @@ What a client gets from the route:
 | A call, failed or not | 200; the result of a failed one has `isError` set. |
 | A call whose logic asks the user | 200; the result has the `resultType` `input_required` and the question in `inputRequests`. |
 | A prompt | 200; the result has one message, the text, with the role `user`. |
-| A prompt that fails with a status below 500 | The protocol's error -32602, with a 200, or a 400 from version 2026-07-28 on. |
-| A prompt that fails with another status | The protocol's error -32603, with a 200. |
+| A resource | 200; the result has one content, with the `uri`, the `mimeType` and the `text`. |
+| A URI the block does not have, or a resource that fails with 404 | The protocol's error -32602, `Resource not found`, with a 200, or a 400 from version 2026-07-28 on. |
+| A prompt or resource that fails with another status below 500 | The protocol's error -32602, with a 200, or a 400 from version 2026-07-28 on. |
+| A prompt or resource that fails with a status of 500 or more | The protocol's error -32603, with a 200. |
 | A name the block does not have | The protocol's error -32602, `unknown tool "gone"`, with a 200, or a 400 from version 2026-07-28 on. |
 | `Accept` without both `application/json` and `text/event-stream` | 400, as plain text. |
 | A `Content-Type` other than `application/json` | 415, as plain text. |
@@ -924,6 +938,7 @@ The [`http access`](#built-in-middleware) line of the route has these fields mor
 | `mcp_method` | The method of the message, such as `tools/call`. |
 | `tool`, `tool_status` | For a call that ran, the tool's name and the status its handler answered. |
 | `prompt`, `prompt_status` | The same for a prompt that ran. |
+| `resource`, `resource_status` | The same for a resource that ran. |
 | `mcp_error` | The code of the protocol's error, for a message that got one. |
 
 ## Related packages

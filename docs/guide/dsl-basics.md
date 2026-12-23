@@ -9,7 +9,7 @@ A `.craftgo` file has two parts:
 1. A `package` line, first in the file - only comments and the file-level decorators `@doc`, `@deprecated` and `@version` may come before it. A file that declares anything without one is rejected as `package/missing` at its first declaration; a file holding only comments needs none. The name is also the generated Go package's, so a Go keyword, a predeclared Go identifier such as `int` or `len`, `main`, `init` and `_` are rejected as `package/name`
 2. Declarations: `type`, `enum`, `scalar`, `error`, `service` (and `extend service`), `middleware`, `event`, `mcp` (and `extend mcp`)
 
-Declaration names start with an upper-case letter: a lower-case `type`, `enum`, `scalar`, `error`, `middleware`, `event`, method, tool or prompt name is rejected as `decl/name-case` (the Go identifier generated from it would be unexported); a lower-case service or `mcp` name only warns. Type parameter names follow the same rule (`type Page<T>`, not `<t>`).
+Declaration names start with an upper-case letter: a lower-case `type`, `enum`, `scalar`, `error`, `middleware`, `event`, method, tool, prompt or resource name is rejected as `decl/name-case` (the Go identifier generated from it would be unexported); a lower-case service or `mcp` name only warns. Type parameter names follow the same rule (`type Page<T>`, not `<t>`).
 
 Every declaration produces specific generated code. The DSL is the single source of truth: change a field once, every generated artifact updates.
 
@@ -67,7 +67,7 @@ Every craftgo file declares from this set:
 | `service`   | Group of HTTP methods                         |
 | `middleware`| Named middleware slot                         |
 | `event`     | Event contract this package owns              |
-| `mcp`       | Group of tools and prompts for AI clients     |
+| `mcp`       | Tools, prompts and resources for AI clients   |
 
 ```craftgo
 package design
@@ -82,10 +82,10 @@ event UserCreated { payload User }
 mcp Assistant {}
 ```
 
-A service body holds HTTP methods and nothing else, an `mcp` body tools and prompts; `event`
-is a file-level declaration like the rest. Methods are covered below; see
+A service body holds HTTP methods and nothing else, an `mcp` body tools, prompts
+and resources; `event` is a file-level declaration like the rest. Methods are covered below; see
 [Events](/guide/events) for contracts and the listeners that receive them, and
-[MCP](/guide/mcp) for tools and prompts.
+[MCP](/guide/mcp) for tools, prompts and resources.
 
 ## Types
 
@@ -359,7 +359,7 @@ A blank line between that comment and the keyword leaves it out of the doc. A co
 ## Next
 
 - [Events](/guide/events) - event contracts, listeners, and the event runtime
-- [MCP](/guide/mcp) - tools and prompts for AI clients
+- [MCP](/guide/mcp) - tools, prompts and resources for AI clients
 - [Decorators](/guide/decorators) - the full decorator catalog
 - [Validators](/guide/validators) - validation runtime semantics
 - [Types and Scalars](/guide/types-and-scalars) - generics, mixins, advanced types

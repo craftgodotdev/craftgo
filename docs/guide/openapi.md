@@ -41,8 +41,8 @@ Every `craftgo gen` writes `docs/openapi.yaml` covering:
 - `servers` - the `openapi.basePath`, as the routes take it: `api`, `/api/`
   and `//api` are all `/api`
 
-The tools and prompts of an [`mcp` block](/guide/mcp) are not in it: a client
-asks the block itself for them. The types only they use, the forms a tool asks
+The tools, prompts and resources of an [`mcp` block](/guide/mcp) are not in it:
+a client asks the block itself for them. The types only they use, the forms a tool asks
 the user with included, are left out, as those only `@hidden` methods use are. Their names
 still count: as with any two types of one name, a type `Order` that a block
 declares makes the `Order` of a package `orders` `OrdersOrder` here.

@@ -123,7 +123,7 @@ Kafka transports ship in `pkg/events/nats` and `pkg/events/kafka`.
 - **A real type system.** Scalars that inherit their validators, enums, generics such as `Page<User>`, cross-package composition, mixins, typed error categories.
 - **Editor support.** A language server with completion, hover, go-to-definition, diagnostics and formatting, plus a VS Code extension.
 - **gRPC from protobuf.** A `.proto` in the design folder is a gRPC design: craftgo runs the protoc plugins for the pb code and generates the same structure around it - server layer, logic stubs, wiring, config, main - on the same runtime.
-- **Tools and prompts for AI clients.** An `mcp` block declares them as a service declares methods, and the same server serves them over the Model Context Protocol. A tool can ask the user in the middle of a call.
+- **Tools, prompts and resources for AI clients.** An `mcp` block declares them as a service declares methods, and the same server serves them over the Model Context Protocol. A tool can ask the user in the middle of a call.
 - **Safe to regenerate.** Your logic lives in stubs the CLI writes once and never overwrites.
 
 ## What gets generated
@@ -155,7 +155,7 @@ the payload types and the event descriptors - which is what a shared events pack
 [DSL basics](https://craftgodotdev.github.io/craftgo/guide/dsl-basics) is the syntax, and the
 [decorator registry](https://craftgodotdev.github.io/craftgo/reference/decorator-registry) lists every decorator.
 [Events](https://craftgodotdev.github.io/craftgo/guide/events) covers contracts, subscriptions and codecs.
-[MCP](https://craftgodotdev.github.io/craftgo/guide/mcp) covers tools and prompts for AI clients.
+[MCP](https://craftgodotdev.github.io/craftgo/guide/mcp) covers tools, prompts and resources for AI clients.
 [llms.md](https://craftgodotdev.github.io/craftgo/llms) is the whole reference on one page, for pasting into a prompt.
 
 ## License

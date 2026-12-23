@@ -88,7 +88,7 @@ my-app/
 
 A package's `types/` folder holds `enums.go` only when it declares an enum and `errors.go` only when it declares an error; `events/`, `pb/`, `grpc/` and `middleware/` appear when the design declares events, protos and middlewares.
 
-An `mcp` block takes the folders a service takes, with one file per tool or prompt; its `routes.go` registers the one route that serves them all.
+An `mcp` block takes the folders a service takes, with one file per tool, prompt or resource; its `routes.go` registers the one route that serves them all.
 
 File and directory names derived from your identifiers (`user_service/`,
 `create_user.go`, `auth_required_middleware.go`) use **snake_case** by default.

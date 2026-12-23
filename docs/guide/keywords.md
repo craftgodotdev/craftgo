@@ -1,6 +1,6 @@
 # Keywords
 
-The DSL has 16 keywords plus the seven HTTP verbs. They are reserved - identifiers cannot use these names, with the contextual carve-outs noted below. Four more words, `mcp`, `tool`, `prompt` and `ask`, are [not reserved](#contextual-use).
+The DSL has 16 keywords plus the seven HTTP verbs. They are reserved - identifiers cannot use these names, with the contextual carve-outs noted below. Five more words, `mcp`, `tool`, `prompt`, `resource` and `ask`, are [not reserved](#contextual-use).
 
 ## Declaration keywords
 
@@ -15,10 +15,10 @@ The DSL has 16 keywords plus the seven HTTP verbs. They are reserved - identifie
 | `extend`     | top level   | Add methods to an existing service (`extend service Name`), or members to an `mcp` block (`extend mcp Name`) |
 | `middleware` | top level   | Declare a named middleware slot                               |
 | `event`      | top level   | Declare an event contract this package owns                   |
-| `mcp`        | top level   | Declare the tools and prompts an AI client gets               |
+| `mcp`        | top level   | Declare the tools, prompts and resources an AI client gets    |
 
-A `service` body holds HTTP methods only, an `mcp` body tools and prompts only.
-`event` is a file-level declaration and there is no consumer declaration at all - which
+A `service` body holds HTTP methods only, an `mcp` body tools, prompts and
+resources only. `event` is a file-level declaration and there is no consumer declaration at all - which
 events a deployable listens to is Go code, written where its bus is built. See
 [Events](/guide/events).
 
@@ -28,8 +28,9 @@ events a deployable listens to is Go code, written where its bus is built. See
 | ----------- | --------------------- | ---------------------------------------- |
 | `tool`      | inside `mcp` body     | Declares one tool                        |
 | `prompt`    | inside `mcp` body     | Declares one prompt                      |
-| `request`   | inside method, tool or prompt body | Names the request type      |
-| `response`  | inside method, tool or prompt body | Names the response type     |
+| `resource`  | inside `mcp` body     | Declares one resource                    |
+| `request`   | inside method, tool, prompt or resource body | Names the request type |
+| `response`  | inside method, tool, prompt or resource body | Names the response type |
 | `ask`       | inside tool body      | Names the form the tool can ask the user with |
 | `payload`   | inside event body     | Names the type an event contract carries (or an array of it: `Type[]`) |
 
@@ -55,8 +56,8 @@ a field, and as a path segment or path-parameter name. `type Msg { event string?
 payload string? }` with `@requiresOneOf(payload, event)` above it is a valid
 design.
 
-`mcp`, `tool` and `prompt` are keywords only where an `mcp` block or a member of
-one starts, `ask` only where a clause of a tool does. Everywhere else they are names: a
+`mcp`, `tool`, `prompt` and `resource` are keywords only where an `mcp` block or
+a member of one starts, `ask` only where a clause of a tool does. Everywhere else they are names: a
 package, a field or an enum value may take any of them, and `tool.Item` is a type
 of the package `tool`.
 
@@ -247,7 +248,7 @@ See [Events](/guide/events).
 
 ## `mcp`
 
-Declare what an AI client gets over the Model Context Protocol, tools and prompts:
+Declare what an AI client gets over the Model Context Protocol, tools, prompts and resources:
 
 ```craftgo
 @doc("Orders and parcels of the signed-in customer.")
@@ -262,9 +263,11 @@ mcp Assistant {
 }
 ```
 
-The body holds zero or more tools and prompts. Tool form: `tool <Name> { request <Type>  ask <Type>  response <Type> }`, each clause optional. A tool has neither verb nor path, as its block is one route, and it needs a `@doc`: the text the model picks it by.
+The body holds zero or more members. Tool form: `tool <Name> { request <Type>  ask <Type>  response <Type> }`, each clause optional. A tool has neither verb nor path, as its block is one route, and it needs a `@doc`: the text the model picks it by.
 
 Prompt form: `prompt <Name> { request <Type>  response <Scalar> }`, with the `request` optional. The response is a scalar over `string`, the text the prompt puts into the conversation, and the `@doc` is what the user picks it by.
+
+Resource form: `resource <Name> /path/{id} { request <Type>  response <Type> }`. The path is optional, and without one the resource has its name in kebab-case. After the name of the block it makes the URI a client reads, `assistant://path/{id}`. The request, which a path with a variable needs, has one field for each variable and no other. A resource needs a `response` and a `@doc`, which says what it holds.
 
 A block and a service of one package take different names, as their files go into folders named after them.
 
@@ -272,7 +275,7 @@ See [MCP](/guide/mcp).
 
 ## `request` and `response`
 
-Used inside a method, tool or prompt body to name the request and response types:
+Used inside the body of a method, tool, prompt or resource to name the request and response types:
 
 ```craftgo
 post CreateUser /users {
@@ -281,7 +284,7 @@ post CreateUser /users {
 }
 ```
 
-Both are optional, but for the `response` of a prompt. Methods without `request` accept no body. Methods without `response` return an empty body with the configured status; a tool without one answers `OK`.
+Both are optional, but for the `response` of a prompt or a resource. Methods without `request` accept no body. Methods without `response` return an empty body with the configured status; a tool without one answers `OK`.
 
 Each clause names a `type`. A bare array (`Order[]`) and a built-in primitive (`string`, `bytes`, `any`, ...) are rejected in both clauses - neither has the fields a request binds, and a primitive names no generated type at all - so wrap the value instead: `type Resp { value string }`. A scalar or an enum is rejected in `request` for that same fieldless reason, but is fine in `response`, where it generates a real named type.
 
@@ -336,15 +339,14 @@ where <decl> is one of:
   [@decorator]* extend service Name { methods... }
   [@decorator]* middleware Name
   [@decorator]* event Name { payload Type }        // or `payload Type[]` for an array body
-  [@decorator]* mcp Name { tools and prompts... }
-  [@decorator]* extend mcp Name { tools and prompts... }
+  [@decorator]* mcp Name { members... }
+  [@decorator]* extend mcp Name { members... }
 
 and a method is:
   [@decorator]* <verb> Name [/path] { [request Type] [response Type] }
 
-and a tool is:
+and a member of an mcp block is one of:
   [@decorator]* tool Name { [request Type] [ask Type] [response Type] }
-
-and a prompt is:
   [@decorator]* prompt Name { [request Type] response Type }
+  [@decorator]* resource Name [/path] { [request Type] response Type }
 ```

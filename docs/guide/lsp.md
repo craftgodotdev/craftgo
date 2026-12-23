@@ -65,7 +65,7 @@ Inside `@timeout(...)` or `@maxBodySize(...)`, common values appear as presets. 
 //        ^ shows: 10ns, 10us, 10µs, 10ms, 10s, 10m, 10h
 ```
 
-Inside an `mcp` block, `tool` and `prompt` are offered where a member starts, and after the `response` of a prompt only scalars over `string`. Inside a tool, `request`, `ask` and `response` are offered where a clause starts, and after `ask` only the types a [form](/guide/mcp#what-a-form-can-hold) can be.
+Inside an `mcp` block, `tool`, `prompt` and `resource` are offered where a member starts, after the `response` of a prompt only scalars over `string`, and in the path of a resource, after `/{`, the fields of its request. Inside a tool, `request`, `ask` and `response` are offered where a clause starts, and after `ask` only the types a [form](/guide/mcp#what-a-form-can-hold) can be.
 
 ### Hover
 
@@ -73,7 +73,7 @@ Hover over an identifier to see its declaration and doc comment. Works on:
 
 - Decorators (`@length`, `@format`, `@default`, ...) - shows purpose, allowed sites, argument shape
 - Type references inside fields - shows the declaration's header line (`type Contact`, `enum Status`) and its `//` doc comment
-- Members of an `mcp` block - shows what an AI client is told: the name it asks for and the `@doc`
+- Members of an `mcp` block - shows what an AI client is told: the name it asks for, or the URI of a resource, and the `@doc`
 - HTTP verbs, built-in primitives, error categories, field names, and middleware and error names inside `@middlewares(...)` / `@errors(...)`
 
 ### Diagnostics
@@ -98,6 +98,10 @@ Errors appear inline as you type:
 - `tool/form` - the `ask` of a tool names no `type`, or one with a field a user cannot fill in, such as a list or a `@sensitive` field
 - `prompt/argument` - an argument of a prompt is no single value, or takes `null`, or is bound with anything but `@query`
 - `prompt/response` - a prompt has no `response`, or one that is no scalar over `string`
+- `resource/path` - a resource has the path `/`, one that answers a URI another resource of the block answers too, or a variable the block's route has as well
+- `resource/request` - a field of a resource's request is no variable of its path
+- `resource/response` - a resource has no `response`, or one with a bound field
+- `resource/scheme` - the name of a block with resources gives their URIs the scheme `file`, `http` or `https`, which a client takes for a file or a web page, or one that does not start with a letter
 
 A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at the top of the manifest, naming the key, and an edit that stops the manifest from loading shows the error there.
 
@@ -107,7 +111,7 @@ A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at 
 
 ### Rename
 
-Rename a type, enum, scalar, error, middleware, event, service or `mcp` block from its name or any reference to it; every reference in the project follows. A new name the declaration cannot hold is refused: a reserved word, a built-in type such as `string`, a name another declaration already has, or one starting in lower case for anything but a service or an `mcp` block.
+Rename a type, enum, scalar, error, middleware, event, service or `mcp` block from its name or any reference to it; every reference in the project follows. A new name the declaration cannot hold is refused: a reserved word, a built-in type such as `string`, a name another declaration already has, or one starting in lower case for anything but a service or an `mcp` block. So is `File`, `Http` or `Https` for an `mcp` block with resources.
 
 ### Format
 

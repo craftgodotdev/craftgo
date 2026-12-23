@@ -236,7 +236,7 @@ service UserService {
 
 The OpenAPI spec shows each declared error as a per-status response with the schema attached.
 
-On a tool of an `mcp` block, `@errors` does act at runtime: when a call fails with an error it names, the model reads that error's `@doc` in place of the message. See [When a call fails](/guide/mcp#when-a-call-fails). A prompt takes no `@errors`; one that fails gives the client [an error of the protocol](/guide/mcp#when-a-prompt-fails).
+On a tool of an `mcp` block, `@errors` does act at runtime: when a call fails with an error it names, the model reads that error's `@doc` in place of the message. See [When a call fails](/guide/mcp#when-a-call-fails). A prompt and a resource take no `@errors`; one that fails gives the client an error of the protocol: see [When a prompt fails](/guide/mcp#when-a-prompt-fails) and [When a read fails](/guide/mcp#when-a-read-fails).
 
 ## Default error responses
 
@@ -263,7 +263,7 @@ The errors the framework writes itself are JSON `{"message": "..."}`, with `Cont
 | 501 | a logic stub craftgo wrote that is not filled in yet (`server.ErrNotImplemented`) | `{"message":"not implemented"}` |
 | 504 | a deadline, as above | `{"message":"gateway timeout"}` |
 
-The route of an `mcp` block refuses a few requests more, some of them in plain text; [MCP runtime](/reference/runtime-api#mcp-runtime) lists them. A call that fails is a 200 there, with the failure in its result, and a prompt that fails is an error of the protocol.
+The route of an `mcp` block refuses a few requests more, some of them in plain text; [MCP runtime](/reference/runtime-api#mcp-runtime) lists them. A call that fails is a 200 there, with the failure in its result, and a prompt or a read that fails is an error of the protocol.
 
 ## Custom error responses
 

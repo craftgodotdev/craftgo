@@ -125,7 +125,7 @@ service UserService {
 
 ### On an `mcp` block
 
-The middlewares of an [`mcp` block](/guide/mcp) run on its one route, before the member is known, so a client that one of them refuses does not get the lists either. Those of a tool or a prompt run around that member:
+The middlewares of an [`mcp` block](/guide/mcp) run on its one route, before the member is known, so a client that one of them refuses does not get the lists either. Those of a member run around that member:
 
 ```craftgo
 @middlewares(AuthRequired)
@@ -144,7 +144,7 @@ mcp Assistant {
 }
 ```
 
-When `AdminOnly` refuses, the call fails and the model reads why; the HTTP response is still a 200. A value `AuthRequired` puts on the request context reaches the logic of every member. A tool that [asks the user](/guide/mcp#ask-the-user) is called again with the answer, so both chains run again too. A middleware of a prompt gets a `GET` with the arguments in the query, and a client it refuses gets an error in place of the text.
+When `AdminOnly` refuses, the call fails and the model reads why; the HTTP response is still a 200. A value `AuthRequired` puts on the request context reaches the logic of every member. A tool that [asks the user](/guide/mcp#ask-the-user) is called again with the answer, so both chains run again too. A middleware of a prompt gets a `GET` with the arguments in the query, one of a resource a `GET` with its URI as `uri` in the query and the variables of that as path values, and a client either refuses gets an error in place of the text.
 
 ## `extend service` for cross-file additions
 
