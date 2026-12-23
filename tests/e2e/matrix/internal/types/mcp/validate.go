@@ -29,6 +29,11 @@ func (v *FindOrdersReq) Validate() error {
 }
 
 // Validate returns the first constraint v violates, or nil.
+func (v *OrderKey) Validate() error {
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
 func (v *PinNoteReq) Validate() error {
 	if utf8.RuneCountInString(v.Text) > 280 {
 		return fmt.Errorf("text: length greater than 280")
@@ -40,6 +45,30 @@ func (v *PinNoteReq) Validate() error {
 func (v *RefundReq) Validate() error {
 	if v.Amount < 1 {
 		return fmt.Errorf("amount: below minimum 1")
+	}
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
+func (v *ReturnForm) Validate() error {
+	if v.Amount < 1 {
+		return fmt.Errorf("amount: below minimum 1")
+	}
+	if v.Amount%100 != 0 {
+		return fmt.Errorf("amount: must be a multiple of 100")
+	}
+	if v.PayTo != nil {
+		if err := v.PayTo.Validate(); err != nil {
+			return fmt.Errorf("payTo: %w", err)
+		}
+	}
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
+func (v *ReturnedGoods) Validate() error {
+	if err := v.RtOrder.Validate(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -58,6 +87,16 @@ func (v OrderSort) Validate() error {
 	case OrderSortNewest, OrderSortTotal:
 	default:
 		return fmt.Errorf("must be one of [newest total]")
+	}
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
+func (v PayTo) Validate() error {
+	switch v {
+	case PayToCard, PayToVoucher:
+	default:
+		return fmt.Errorf("must be one of [card voucher]")
 	}
 	return nil
 }

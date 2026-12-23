@@ -55,6 +55,36 @@ type FindOrdersReq {
 	total TotalRange?
 }
 
+// OwnOrder refuses a call for the order of another customer: the guard of one
+// tool, which sees its arguments.
+middleware OwnOrder
+
+@doc("The order is another customer's. Take the one latest_order returns.")
+error Forbidden OtherCustomer
+
+type OrderKey {
+	@doc("Id of the order, as latest_order returns it.")
+	orderId string
+}
+
+enum PayTo {
+	Card    = "card"
+	Voucher = "voucher"
+}
+
+// ReturnForm is filled in by the user, not by the model. Only an `ask` leads to it
+// and to PayTo, and that alone keeps both out of openapi.yaml.
+type ReturnForm {
+	@doc("Cents to pay back, in whole euros.")
+	amount int    @gte(1) @multipleOf(100)
+	payTo  PayTo? @default(Card)
+}
+
+type ReturnedGoods {
+	runtime.RtOrder
+	paidTo string
+}
+
 type PinNoteReq {
 	@doc("What the note says.")
 	text string @maxLength(280)
@@ -85,6 +115,23 @@ mcp Desk {
 	tool FindOrders {
 		request  FindOrdersReq
 		response FindOrdersReq
+	}
+
+	// Pays back what the user fills in, with the logic of Refunds.
+	@doc("Take goods of an order back.")
+	@errors(OtherCustomer, OverTotal, Settled)
+	@middlewares(OwnOrder)
+	tool ReturnGoods {
+		request  OrderKey
+		ask      ReturnForm
+		response ReturnedGoods
+	}
+
+	// Asks for a yes or no, which takes no `ask`.
+	@doc("Cancel the latest order and pay all of it back.")
+	@errors(Settled)
+	tool CancelOrder {
+		response runtime.RtOrder
 	}
 }
 

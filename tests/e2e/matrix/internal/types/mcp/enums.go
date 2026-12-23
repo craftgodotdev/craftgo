@@ -9,3 +9,10 @@ const (
 	OrderSortNewest OrderSort = "newest"
 	OrderSortTotal  OrderSort = "total"
 )
+
+type PayTo string
+
+const (
+	PayToCard    PayTo = "card"
+	PayToVoucher PayTo = "voucher"
+)

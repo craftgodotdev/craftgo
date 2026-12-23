@@ -30,6 +30,12 @@ type AuthRequiredMiddleware = server.Middleware
 // BasicAuthMiddleware is the BasicAuth middleware.
 type BasicAuthMiddleware = server.Middleware
 
+// OwnOrder refuses a call for the order of another customer: the guard of one
+// tool, which sees its arguments.
+//
+// OwnOrderMiddleware is the OwnOrder middleware.
+type OwnOrderMiddleware = server.Middleware
+
 // ProfileAuth is the bearer-token middleware. The runtime resolves it
 // against the project's `middleware.NewAuthRequiredMiddleware(...)`
 // implementation, wired in main.go.
@@ -66,6 +72,7 @@ type Middlewares struct {
 	Audit        AuditMiddleware
 	AuthRequired AuthRequiredMiddleware
 	BasicAuth    BasicAuthMiddleware
+	OwnOrder     OwnOrderMiddleware
 	ProfileAuth  ProfileAuthMiddleware
 	RateLimit    RateLimitMiddleware
 	RequestStamp RequestStampMiddleware

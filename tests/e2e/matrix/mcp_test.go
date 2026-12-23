@@ -1,7 +1,9 @@
 package matrix
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -29,13 +31,44 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 // dialMCP connects an MCP client that sends token to the block at path of ts.
 func dialMCP(t *testing.T, ts *httptest.Server, path string, token bearer) *mcp.ClientSession {
 	t.Helper()
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "matrix", Version: "1"}, nil).Connect(callCtx(t),
-		&mcp.StreamableClientTransport{Endpoint: ts.URL + path, HTTPClient: &http.Client{Transport: token}}, nil)
+	return dialUser(t, ts, path, token, "", nil)
+}
+
+// asker puts the question of a tool to the user of a client.
+type asker func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error)
+
+// dialUser is dialMCP for a client that speaks version, the latest when that is empty, and asks its
+// user through ask. Without one it tells the block that it cannot.
+func dialUser(t *testing.T, ts *httptest.Server, path string, token http.RoundTripper, version string, ask asker) *mcp.ClientSession {
+	t.Helper()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "matrix", Version: "1"}, &mcp.ClientOptions{ElicitationHandler: ask}).Connect(callCtx(t),
+		&mcp.StreamableClientTransport{Endpoint: ts.URL + path, HTTPClient: &http.Client{Transport: token}},
+		&mcp.ClientSessionOptions{ProtocolVersion: version})
 	if err != nil {
 		t.Fatalf("%s: %v", path, err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 	return cs
+}
+
+// form is what a user fills in, by the names of its fields.
+type form = map[string]any
+
+// user sends back one of answers for each question, nil to decline it.
+type user struct {
+	answers []form
+	asked   []string
+}
+
+func (u *user) answer(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+	u.asked = append(u.asked, req.Params.Message)
+	if len(u.asked) > len(u.answers) {
+		return nil, errors.New("asked once more than there are answers")
+	}
+	if filled := u.answers[len(u.asked)-1]; filled != nil {
+		return &mcp.ElicitResult{Action: "accept", Content: filled}, nil
+	}
+	return &mcp.ElicitResult{Action: "decline"}, nil
 }
 
 // callTool returns whether a call of tool failed, and its text.
@@ -46,6 +79,16 @@ func callTool(t *testing.T, cs *mcp.ClientSession, tool string, args any) (faile
 		t.Fatalf("%s: %v", tool, err)
 	}
 	return res.IsError, res.Content[0].(*mcp.TextContent).Text
+}
+
+// orderTotal returns the total of the order as OrdersService answers it.
+func orderTotal(t *testing.T, ts *httptest.Server) int {
+	t.Helper()
+	var order runtimetypes.RtOrder
+	if code := getJSON(t, ts, "/api/orders/latest", &order); code != http.StatusOK {
+		t.Fatalf("OrdersService answers %d", code)
+	}
+	return order.Total
 }
 
 // A block is one more route of the server the services use: the method Refund and the tool
@@ -86,10 +129,12 @@ func TestMCP_ListTellsTheDesign(t *testing.T) {
 		tools  []told
 	}{
 		"/api/mcp/desk": {"Desk 1.0.0: Orders of the signed-in customer.", []told{
+			{"cancel_order", "Cancel order", "Cancel the latest order and pay all of it back.", false, true, false, true},
 			{"find_orders", "Find orders", "Find orders by the words in them.", true, false, false, true},
 			{"latest_order", "Latest order", "The latest order.", true, false, false, true},
 			{"newest_order", "Newest order", "The newest order.\n\nDeprecated: Call latest_order.", true, false, false, true},
 			{"refund_order", "Refund order", "Pay back part of an order.", false, true, false, true},
+			{"return_goods", "Return goods", "Take goods of an order back.", false, true, false, true},
 		}},
 		"/api/shop-floor": {"ShopFloor 1.0.0: The shop floor.", []told{
 			{"await_delivery", "Await delivery", "Wait for the next delivery.", true, false, false, false},
@@ -194,6 +239,81 @@ func TestMCP_TimeoutOverTheServersDefault(t *testing.T) {
 	}
 }
 
+// A tool that its own guard lets a call through to asks the user, and changes the order the services
+// answer only once they have agreed.
+func TestMCP_ToolsAskTheUser(t *testing.T) {
+	ts := bootAll(t)
+	const goods, cancel = "Take back goods of order ord-1?", "Cancel order ord-1 and get 9000 cents back?"
+	own := map[string]any{"orderId": "ord-1"}
+	for _, c := range []struct {
+		name, tool string
+		args       map[string]any
+		answers    []form
+		asked      []string
+		failed     bool
+		want       string
+		left       int
+	}{
+		{"a declined form", "return_goods", own, []form{nil}, []string{goods}, true, "the user declined", 9900},
+		{"a default left alone", "return_goods", own, []form{{"amount": 200}}, []string{goods}, false, `{"id":"ord-1","total":9700,"paidTo":"card"}`, 9700},
+		// The form says nothing of whole euros but in its text.
+		{"a wrong answer", "return_goods", own, []form{{"amount": 750, "payTo": "voucher"}, {"amount": 700, "payTo": "voucher"}},
+			[]string{goods, goods + "\n\namount: must be a multiple of 100"}, false, `{"id":"ord-1","total":9000,"paidTo":"voucher"}`, 9000},
+		{"a refusal of the logic", "return_goods", own, []form{{"amount": 9100}}, []string{goods}, true, "OVER_TOTAL: The order has less than that. Pay back what is left.\n" + `{"left":9000}`, 9000},
+		{"the guard of the tool", "return_goods", map[string]any{"orderId": "ord-2"}, nil, nil, true, "OTHER_CUSTOMER: The order is another customer's. Take the one latest_order returns.", 9000},
+		{"no", "cancel_order", nil, []form{nil}, []string{cancel}, true, "the user declined", 9000},
+		{"yes", "cancel_order", nil, []form{{}}, []string{cancel}, false, `{"id":"ord-1","total":0}`, 0},
+		{"nothing left to pay back", "cancel_order", nil, nil, nil, true, "SETTLED: The order is paid back in full.", 0},
+	} {
+		user := &user{answers: c.answers}
+		failed, text := callTool(t, dialUser(t, ts, "/api/mcp/desk", bearer(authToken), "", user.answer), c.tool, c.args)
+		if failed != c.failed || text != c.want {
+			t.Errorf("%s: %q (failed %v), want %q (failed %v)", c.name, text, failed, c.want, c.failed)
+		}
+		if !slices.Equal(user.asked, c.asked) {
+			t.Errorf("%s: asked %q, want %q", c.name, user.asked, c.asked)
+		}
+		if left := orderTotal(t, ts); left != c.left {
+			t.Errorf("%s: %d cents are left, want %d", c.name, left, c.left)
+		}
+	}
+}
+
+// A client that cannot put a question to its user has the call fail, and the order stays as it is.
+func TestMCP_ClientsThatCannotAsk(t *testing.T) {
+	ts := bootAll(t)
+	for name, cs := range map[string]*mcp.ClientSession{
+		"without forms":        dialMCP(t, ts, "/api/mcp/desk", authToken),
+		"of an older protocol": dialUser(t, ts, "/api/mcp/desk", bearer(authToken), "2025-11-25", (&user{answers: []form{{"amount": 100}}}).answer),
+	} {
+		for tool, args := range map[string]any{"return_goods": map[string]any{"orderId": "ord-1"}, "cancel_order": nil} {
+			if failed, text := callTool(t, cs, tool, args); !failed || text != "this needs the user's answer, and their client cannot ask them" {
+				t.Errorf("%s of a client %s answers %q (failed %v)", tool, name, text, failed)
+			}
+		}
+	}
+	if left := orderTotal(t, ts); left != 9900 {
+		t.Errorf("%d cents are left, want all 9900", left)
+	}
+}
+
+// The block's guard runs around the call that brings the answer as around the one that asks: a user who
+// signs out in between has agreed to nothing.
+func TestMCP_SignedOutWhileAsked(t *testing.T) {
+	ts := bootAll(t)
+	token := bearer(authToken)
+	cs := dialUser(t, ts, "/api/mcp/desk", &token, "", func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		token = ""
+		return &mcp.ElicitResult{Action: "accept"}, nil
+	})
+	if res, err := cs.CallTool(callCtx(t), &mcp.CallToolParams{Name: "cancel_order"}); err == nil || !strings.Contains(err.Error(), "Unauthorized") {
+		t.Errorf("the call ends with %+v, %v; want Unauthorized", res, err)
+	}
+	if left := orderTotal(t, ts); left != 9900 {
+		t.Errorf("%d cents are left, want all 9900", left)
+	}
+}
+
 // The route takes one message a request, from a client the block's guard lets in, and answers
 // anything else with a status.
 func TestMCP_RawRequests(t *testing.T) {
@@ -226,6 +346,7 @@ func TestMCP_Undocumented(t *testing.T) {
 		"/refunds:": true, "RefundReq:": true, "OverTotalErr:": true, "RtOrder:": true,
 		"/mcp/desk": false, "/shop-floor": false, "name: Desk": false, "name: ShopFloor": false,
 		"FindOrders": false, "OrderSort": false, "TotalRange": false, "PinNote": false,
+		"OrderKey": false, "ReturnForm": false, "PayTo": false, "ReturnedGoods": false, "OtherCustomer": false,
 	} {
 		if got := strings.Contains(doc, text); got != want {
 			t.Errorf("openapi.yaml holds %s: %v, want %v", text, got, want)

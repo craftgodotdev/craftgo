@@ -2,6 +2,10 @@
 
 package mcp
 
+import (
+	"github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/types/runtime"
+)
+
 // FindOrdersReq is taken only by a tool, with the types it holds.
 type FindOrdersReq struct {
 	// Words to look for.
@@ -12,6 +16,11 @@ type FindOrdersReq struct {
 	Sort *OrderSort `json:"sort,omitempty"`
 	// Only orders in this range.
 	Total *TotalRange `json:"total,omitempty"`
+}
+
+type OrderKey struct {
+	// Id of the order, as latest_order returns it.
+	OrderID string `json:"orderId"`
 }
 
 type PinNoteReq struct {
@@ -25,6 +34,19 @@ type RefundReq struct {
 	OrderID string `json:"orderId"`
 	// Cents to pay back.
 	Amount int `json:"amount"`
+}
+
+// ReturnForm is filled in by the user, not by the model. Only an `ask` leads to it
+// and to PayTo, and that alone keeps both out of openapi.yaml.
+type ReturnForm struct {
+	// Cents to pay back, in whole euros.
+	Amount int    `json:"amount"`
+	PayTo  *PayTo `json:"payTo,omitempty"`
+}
+
+type ReturnedGoods struct {
+	runtime.RtOrder
+	PaidTo string `json:"paidTo"`
 }
 
 type TotalRange struct {

@@ -42,6 +42,28 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		ReadOnly:    true,
 		Handler:     transport.FindOrders(svcCtx),
 	}, mcp.Tool{
+		Name:        "return_goods",
+		Title:       "Return goods",
+		Description: "Take goods of an order back.",
+		InputSchema: `{"additionalProperties":false,"properties":{"orderId":{"description":"Id of the order, as latest_order returns it.","type":"string"}},"required":["orderId"],"type":"object"}`,
+		FormSchema:  `{"type":"object","properties":{"amount":{"type":"integer","title":"Amount","description":"Cents to pay back, in whole euros.","minimum":1},"payTo":{"type":"string","title":"Pay to","oneOf":[{"const":"card","title":"Card"},{"const":"voucher","title":"Voucher"}],"default":"card"}},"required":["amount"]}`,
+		Errors: map[string]string{
+			"OTHER_CUSTOMER": "The order is another customer's. Take the one latest_order returns.",
+			"OVER_TOTAL":     "The order has less than that. Pay back what is left.",
+			"SETTLED":        "The order is paid back in full.",
+		},
+		Middlewares: server.NewChain(svcCtx.OwnOrder),
+		Handler:     transport.ReturnGoods(svcCtx),
+	}, mcp.Tool{
+		Name:        "cancel_order",
+		Title:       "Cancel order",
+		Description: "Cancel the latest order and pay all of it back.",
+		InputSchema: `{"additionalProperties":false,"properties":{},"type":"object"}`,
+		Errors: map[string]string{
+			"SETTLED": "The order is paid back in full.",
+		},
+		Handler: transport.CancelOrder(svcCtx),
+	}, mcp.Tool{
 		Name:        "newest_order",
 		Title:       "Newest order",
 		Description: "The newest order.\n\nDeprecated: Call latest_order.",

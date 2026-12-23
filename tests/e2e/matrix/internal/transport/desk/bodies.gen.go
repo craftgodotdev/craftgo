@@ -51,3 +51,18 @@ func (w *findOrdersReqWire) to(dst *types.FindOrdersReq) string {
 	dst.Total = w.Total
 	return ""
 }
+
+// orderKeyWire is the wire form of types.OrderKey: each member is nil while absent or null.
+type orderKeyWire struct {
+	OrderID *string `json:"orderId"`
+}
+
+// to copies w into dst, filling the default of each member absent or null, and returns the JSON
+// path of the first required member w lacks, or "".
+func (w *orderKeyWire) to(dst *types.OrderKey) string {
+	if w.OrderID == nil {
+		return "orderId"
+	}
+	dst.OrderID = *w.OrderID
+	return ""
+}

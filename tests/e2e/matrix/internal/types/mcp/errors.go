@@ -6,6 +6,33 @@ import (
 	"encoding/json"
 )
 
+// ErrCodeOtherCustomer is the canonical machine-readable code for OtherCustomerErr.
+const ErrCodeOtherCustomer = "OTHER_CUSTOMER"
+
+// The order is another customer's. Take the one latest_order returns.
+//
+// OtherCustomerErr is the Forbidden error OtherCustomer.
+type OtherCustomerErr struct{}
+
+// NewOtherCustomerErr constructs OtherCustomerErr.
+func NewOtherCustomerErr() *OtherCustomerErr {
+	return &OtherCustomerErr{}
+}
+
+// Error returns the Forbidden category's default message.
+func (e *OtherCustomerErr) Error() string { return "Forbidden" }
+
+// ErrCode returns ErrCodeOtherCustomer.
+func (e *OtherCustomerErr) ErrCode() string { return ErrCodeOtherCustomer }
+
+// HTTPStatus returns the Forbidden status.
+func (e *OtherCustomerErr) HTTPStatus() int { return 403 }
+
+// MarshalJSON encodes the {"code", "message"} envelope.
+func (e *OtherCustomerErr) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]string{"code": ErrCodeOtherCustomer, "message": e.Error()})
+}
+
 // ErrCodeOverTotal is the canonical machine-readable code for OverTotalErr.
 const ErrCodeOverTotal = "OVER_TOTAL"
 
