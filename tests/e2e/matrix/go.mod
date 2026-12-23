@@ -1,6 +1,6 @@
 module github.com/craftgodotdev/craftgo/tests/e2e/matrix
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/craftgodotdev/craftgo v0.0.0
@@ -15,11 +15,11 @@ require (
 )
 
 require (
-	github.com/klauspost/compress v1.18.7 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
-	golang.org/x/net v0.60.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )
 
 require (
