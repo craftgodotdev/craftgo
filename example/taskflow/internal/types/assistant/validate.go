@@ -27,6 +27,30 @@ func (v *AddTaskReq) Validate() error {
 }
 
 // Validate returns the first constraint v violates, or nil.
+func (v *ArchiveProjectForm) Validate() error {
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
+func (v *ArchiveProjectReq) Validate() error {
+	if err := v.ProjectID.Validate(); err != nil {
+		return fmt.Errorf("projectId: %w", err)
+	}
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
+func (v *ArchiveProjectResp) Validate() error {
+	if err := v.OkResp.Validate(); err != nil {
+		return err
+	}
+	if v.TasksDone < 0 {
+		return fmt.Errorf("tasksDone: below minimum 0")
+	}
+	return nil
+}
+
+// Validate returns the first constraint v violates, or nil.
 func (v *FindProjectsReq) Validate() error {
 	if v.Name != nil && utf8.RuneCountInString(*v.Name) > 100 {
 		return fmt.Errorf("name: length greater than 100")

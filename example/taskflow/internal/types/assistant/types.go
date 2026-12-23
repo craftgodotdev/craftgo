@@ -18,6 +18,22 @@ type AddTaskReq struct {
 	Priority *tasks.Priority `json:"priority,omitempty"`
 }
 
+type ArchiveProjectForm struct {
+	// Leave it off and they stay as they are.
+	MarkOpenTasksDone *bool `json:"markOpenTasksDone,omitempty"`
+}
+
+type ArchiveProjectReq struct {
+	// Id of the project, as find_projects returns it.
+	ProjectID shared.ID `json:"projectId"`
+}
+
+// The AI does not see the form: tasksDone tells it what the user chose.
+type ArchiveProjectResp struct {
+	shared.OkResp
+	TasksDone int `json:"tasksDone"`
+}
+
 type FindProjectsReq struct {
 	// Part of the project's name, in any case. Leave it out for all projects.
 	Name *string `json:"name,omitempty"`

@@ -67,13 +67,18 @@ non-root, distroless binary that self-healthchecks via `taskflow -healthcheck`.
 - Generic pagination envelope `Page<T>` returned by every list endpoint.
 - `@group("admin")` nests the admin service's generated code under `admin/`.
 - **Tools for AI clients**: the `mcp` block in `design/assistant/` lets a model
-  find projects and tasks, add a task and move it. It is one more route on the
-  same server, and each tool runs the logic of an HTTP method, so the API
-  returns what a tool changed (`mcp_test.go` shows it). To connect Claude Code:
+  find projects and tasks, add a task, move it and archive a project. It is one
+  more route on the same server, and the tools run the logic of the HTTP
+  methods, so the API returns what a tool changed (`mcp_test.go` shows it). To
+  connect Claude Code:
   `claude mcp add --transport http taskflow http://localhost:8080/api/mcp/assistant`.
   The block has the `AuthRequired` of the services, a stub here that lets every
   request through; once yours reads a token, add
   `--header "Authorization: Bearer $TOKEN"`.
+- **A question to the user**: nothing in the API undoes `ArchiveProject`, so an AI
+  should not do it on its own. The tool names a form with `ask`, and its logic
+  reads what it needs, puts the question with `mcp.Ask` and writes only once the
+  user has agreed. Claude Code asks through a form in the terminal.
 
 **DSL surface** — scalars (`ID`, `Slug`, `Email`, `HexColor`, `Points`), string
 and int enums, mixins (`Timestamps`, `PageParams`), typed errors with bodies,

@@ -332,6 +332,19 @@ func (s *Store) ListTasks(req *tasks.ListTasksReq) (*shared.Page[tasks.Task], er
 	return paginate(out, req.Limit), nil
 }
 
+// OpenTasks returns every task of a project that is not done, in no order.
+func (s *Store) OpenTasks(projectID shared.ID) []tasks.Task {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []tasks.Task
+	for _, t := range s.tasks {
+		if t.ProjectID == projectID && t.Status != tasks.TaskStatusDone {
+			out = append(out, *t)
+		}
+	}
+	return out
+}
+
 func (s *Store) SetTaskStatus(projectID, id shared.ID, status tasks.TaskStatus) (*tasks.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

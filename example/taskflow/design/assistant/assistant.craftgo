@@ -1,6 +1,6 @@
 // Tools for AI clients over the projects and their tasks. The block is one more
-// route on the server the services use, and each tool runs the logic of one of
-// their methods.
+// route on the server the services use, and its tools run the logic of their
+// methods.
 package assistant
 
 // PageLimit stands in for shared.PageParams, which binds to the query string: a
@@ -42,6 +42,22 @@ type MoveTaskReq {
 	status tasks.TaskStatus
 }
 
+type ArchiveProjectReq {
+	@doc("Id of the project, as find_projects returns it.")
+	projectId shared.ID
+}
+
+type ArchiveProjectForm {
+	@doc("Leave it off and they stay as they are.")
+	markOpenTasksDone bool? @default(false)
+}
+
+// The AI does not see the form: tasksDone tells it what the user chose.
+type ArchiveProjectResp {
+	shared.OkResp
+	tasksDone int @gte(0)
+}
+
 // The middlewares are those of the services whose logic the tools run. AccessLog
 // is left out: server.AccessLog in main.go logs each call already, with its tool.
 @doc("The team's projects and their tasks. Every task is in a project, so start with find_projects.")
@@ -78,5 +94,14 @@ mcp Assistant {
 	tool MoveTask {
 		request  MoveTaskReq
 		response tasks.Task
+	}
+
+	@doc("Archive a project. It can still be read, but nothing makes it active again. The user confirms it in a form and decides there about its open tasks, so do not ask them yourself.")
+	@idempotent
+	@errors(shared.ResourceNotFound)
+	tool ArchiveProject {
+		request  ArchiveProjectReq
+		ask      ArchiveProjectForm
+		response ArchiveProjectResp
 	}
 }

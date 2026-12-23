@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,9 +38,9 @@ func bootServer(t *testing.T, svc *svccontext.ServiceContext) string {
 }
 
 // connect returns a session of an AI client with the assistant under api.
-func connect(t *testing.T, api string) *mcp.ClientSession {
+func connect(t *testing.T, api string, opts *mcp.ClientOptions) *mcp.ClientSession {
 	t.Helper()
-	client := mcp.NewClient(&mcp.Implementation{Name: "taskflow-test", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "taskflow-test", Version: "1"}, opts)
 	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: api + "/mcp/assistant"}, nil)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -68,13 +69,42 @@ func callTool[T any](t *testing.T, session *mcp.ClientSession, name string, args
 	return answer
 }
 
+// get returns what the API answers a GET with.
+func get[T any](t *testing.T, url string) T {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var answer T
+	if err := json.NewDecoder(res.Body).Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+	return answer
+}
+
+// addProject stores a project with n tasks, all todo.
+func addProject(t *testing.T, svc *svccontext.ServiceContext, key shared.Slug, n int) (shared.ID, []tasks.Task) {
+	t.Helper()
+	p, err := svc.Store.CreateProject(&project.CreateProjectReq{Key: key, Name: "Team " + string(key)})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	added, err := svc.Store.BulkCreateTasks(&tasks.BulkCreateReq{ProjectID: p.ID, Tasks: make([]tasks.CreateTaskItem, n)})
+	if err != nil {
+		t.Fatalf("create tasks: %v", err)
+	}
+	return p.ID, added.Items
+}
+
 // The assistant and the HTTP API are routes of one server over the same logic:
 // a task the tools add and finish is what the API returns, and it reaches the
 // activity feed as it does from a POST and a PATCH.
 func TestAssistantChangesWhatTheAPIReturns(t *testing.T) {
 	svc, transport := bootEvents(t)
 	api := bootServer(t, svc)
-	session := connect(t, api)
+	session := connect(t, api, nil)
 
 	if _, err := svc.Store.CreateProject(&project.CreateProjectReq{Key: "apollo", Name: "Apollo"}); err != nil {
 		t.Fatalf("create project: %v", err)
@@ -91,15 +121,7 @@ func TestAssistantChangesWhatTheAPIReturns(t *testing.T) {
 	}
 	callTool[tasks.Task](t, session, "move_task", map[string]any{"taskId": added.ID, "status": "done"})
 
-	res, err := http.Get(api + "/projects/v1/" + string(id) + "/tasks/" + string(added.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	var task tasks.Task
-	if err := json.NewDecoder(res.Body).Decode(&task); err != nil {
-		t.Fatal(err)
-	}
+	task := get[tasks.Task](t, api+"/projects/v1/"+string(id)+"/tasks/"+string(added.ID))
 	if task.Title != "ship the tools" || task.Status != tasks.TaskStatusDone {
 		t.Errorf("GET returns %+v, want the task added and done", task)
 	}
@@ -107,5 +129,91 @@ func TestAssistantChangesWhatTheAPIReturns(t *testing.T) {
 	transport.Drain()
 	if feed := svc.Activity.For(string(id)); len(feed) != 2 {
 		t.Errorf("activity feed = %+v, want the creation and the move", feed)
+	}
+}
+
+// Nothing undoes archiving, so the user has the last word: without their yes the
+// API returns the project as it was, and with it what they chose in the form. The
+// open tasks are more than the page ListTasks returns by itself.
+func TestArchiveProjectAsksTheUser(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		answer mcp.ElicitResult
+		result string
+		status project.ProjectStatus
+		done   int
+	}{
+		{
+			name:   "declined",
+			answer: mcp.ElicitResult{Action: "decline"},
+			result: "the user declined",
+			status: project.ProjectStatusActive,
+			done:   1,
+		},
+		{
+			name:   "accepted as it is",
+			answer: mcp.ElicitResult{Action: "accept"},
+			result: `{"ok":true,"tasksDone":0}`,
+			status: project.ProjectStatusArchived,
+			done:   1,
+		},
+		{
+			name:   "accepted with the tick",
+			answer: mcp.ElicitResult{Action: "accept", Content: map[string]any{"markOpenTasksDone": true}},
+			result: `{"ok":true,"tasksDone":24}`,
+			status: project.ProjectStatusArchived,
+			done:   25,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _ := bootEvents(t)
+			api := bootServer(t, svc)
+			var question string
+			session := connect(t, api, &mcp.ClientOptions{
+				ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+					question = req.Params.Message
+					return &tt.answer, nil
+				},
+			})
+			id, open := addProject(t, svc, "apollo", 25)
+			for i, status := range []tasks.TaskStatus{tasks.TaskStatusDone, tasks.TaskStatusInProgress, tasks.TaskStatusBlocked} {
+				callTool[tasks.Task](t, session, "move_task", map[string]any{"taskId": open[i].ID, "status": status})
+			}
+			other, _ := addProject(t, svc, "gemini", 1)
+
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "archive_project", Arguments: map[string]any{"projectId": id}})
+			if err != nil {
+				t.Fatalf("archive_project: %v", err)
+			}
+			if question != "Archive the project Team apollo (apollo)? Open tasks: 24." {
+				t.Errorf("the user was asked %q", question)
+			}
+			if text := res.Content[0].(*mcp.TextContent).Text; text != tt.result {
+				t.Errorf("archive_project answers %s, want %s", text, tt.result)
+			}
+			projects := api + "/projects/v1/"
+			if got := get[project.Project](t, projects+string(id)); got.Status != tt.status {
+				t.Errorf("GET returns the project as %s, want %s", got.Status, tt.status)
+			}
+			if got := get[shared.Page[tasks.Task]](t, projects+string(id)+"/tasks?status=done"); got.Total != tt.done {
+				t.Errorf("GET returns %d tasks of the project as done, want %d", got.Total, tt.done)
+			}
+			if got := get[shared.Page[tasks.Task]](t, projects+string(other)+"/tasks?status=done"); got.Total != 0 {
+				t.Errorf("GET returns the task of another project as done")
+			}
+		})
+	}
+}
+
+// This client cannot ask its user, so a question would fail the call.
+func TestArchivingAgainAsksNobody(t *testing.T) {
+	svc, _ := bootEvents(t)
+	session := connect(t, bootServer(t, svc), nil)
+	id, _ := addProject(t, svc, "apollo", 1)
+	if err := svc.Store.ArchiveProject(id); err != nil {
+		t.Fatal(err)
+	}
+	if res := callTool[shared.OkResp](t, session, "archive_project", map[string]any{"projectId": id}); !res.Ok {
+		t.Errorf("archive_project = %+v, want ok", res)
 	}
 }

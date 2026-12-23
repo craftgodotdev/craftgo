@@ -57,5 +57,17 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 			"RESOURCE_NOT_FOUND": "There is no such resource. List what exists and use an id from there.",
 		},
 		Handler: transport.MoveTask(svcCtx),
+	}, mcp.Tool{
+		Name:        "archive_project",
+		Title:       "Archive project",
+		Description: "Archive a project. It can still be read, but nothing makes it active again. The user confirms it in a form and decides there about its open tasks, so do not ask them yourself.",
+		InputSchema: `{"additionalProperties":false,"properties":{"projectId":{"description":"Id of the project, as find_projects returns it.","maxLength":64,"minLength":1,"pattern":"^[A-Za-z0-9_-]+$","type":"string"}},"required":["projectId"],"type":"object"}`,
+		FormSchema:  `{"type":"object","properties":{"markOpenTasksDone":{"type":"boolean","title":"Mark open tasks done","description":"Leave it off and they stay as they are.","default":false}}}`,
+		Idempotent:  true,
+		ClosedWorld: true,
+		Errors: map[string]string{
+			"RESOURCE_NOT_FOUND": "There is no such resource. List what exists and use an id from there.",
+		},
+		Handler: transport.ArchiveProject(svcCtx),
 	}), svcCtx.RequestID, svcCtx.RateLimit, svcCtx.AuthRequired)
 }

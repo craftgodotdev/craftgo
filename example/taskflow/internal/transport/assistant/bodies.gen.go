@@ -110,3 +110,18 @@ func (w *moveTaskReqWire) to(dst *types.MoveTaskReq) string {
 	dst.Status = *w.Status
 	return ""
 }
+
+// archiveProjectReqWire is the wire form of types.ArchiveProjectReq: each member is nil while absent or null.
+type archiveProjectReqWire struct {
+	ProjectID *shared.ID `json:"projectId"`
+}
+
+// to copies w into dst, filling the default of each member absent or null, and returns the JSON
+// path of the first required member w lacks, or "".
+func (w *archiveProjectReqWire) to(dst *types.ArchiveProjectReq) string {
+	if w.ProjectID == nil {
+		return "projectId"
+	}
+	dst.ProjectID = *w.ProjectID
+	return ""
+}
