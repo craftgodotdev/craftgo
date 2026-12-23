@@ -56,6 +56,56 @@ func TestToolRejectsDuplicateClauses(t *testing.T) {
 	}
 }
 
+// A prompt stands beside the tools of a block and has their clauses but the
+// ask.
+func TestParsePrompt(t *testing.T) {
+	f := mustParse(t, `package assistant
+
+mcp Assistant {
+	tool FindGift {}
+	// Finds a gift.
+	@hidden
+	prompt GiftIdeas {
+		response shared.Markdown
+		request  Page<GiftIdeasReq>
+	}
+}
+
+extend mcp Assistant { prompt prompt { request prompt.R response prompt } prompt Empty {} }`)
+	if o := outline(f); !slices.Equal(o, []string{"Assistant{tool FindGift,prompt GiftIdeas}", "Assistant{prompt prompt,prompt Empty}"}) {
+		t.Errorf("declarations = %q", o)
+	}
+	gift := f.Decls[0].(*ast.ServiceDecl).Methods()[1]
+	if gift.Path != nil || gift.Ask != nil || gift.Request.String() != "Page<GiftIdeasReq>" || gift.Response.Type.String() != "shared.Markdown" ||
+		len(gift.Doc) != 1 || len(gift.Decorators) != 1 {
+		t.Errorf("prompt = %+v", gift)
+	}
+}
+
+// A prompt cannot ask the user: the clause is reported and left out, and the
+// ones after it stay.
+func TestPromptRejectsAnAsk(t *testing.T) {
+	for _, ask := range []string{"ask F", "Ask F", "ask forms.F<int>"} {
+		f, msgs := parseWithErrors(t, "mcp A { prompt X { request Q "+ask+" response R } }")
+		if want := []string{"`ask` is a clause of a tool - only a tool can ask the user"}; !slices.Equal(msgs, want) {
+			t.Errorf("%s: diagnostics = %q, want %q", ask, msgs, want)
+		}
+		if m := f.Decls[0].(*ast.ServiceDecl).Methods()[0]; m.Ask != nil || m.Request == nil || m.Response == nil {
+			t.Errorf("%s: prompt = %+v, want its request and response alone", ask, m)
+		}
+	}
+}
+
+// The path a tool or a prompt was given is reported and left out.
+func TestPathOfAToolOrPromptIsLeftOut(t *testing.T) {
+	for _, member := range []string{"tool", "prompt"} {
+		f, msgs := parseWithErrors(t, "mcp A { "+member+" X /x/{id} { request R } }")
+		if m := f.Decls[0].(*ast.ServiceDecl).Methods()[0]; len(msgs) != 1 || m.Path != nil || m.Request == nil {
+			t.Errorf("%s: %+v with diagnostics %q, want one and no path", member, m, msgs)
+		}
+	}
+}
+
 // A tool's ask stands anywhere among its clauses and names its form as a
 // request names its type.
 func TestParseAsk(t *testing.T) {
@@ -115,7 +165,7 @@ func TestAskRejected(t *testing.T) {
 }
 
 // blockWords are the words of an mcp block but `mcp`.
-var blockWords = []string{"tool", "ask"}
+var blockWords = []string{"tool", "prompt", "ask"}
 
 // `mcp` and the words of its block are keywords only where a block, a member
 // or a clause starts; anywhere else they are names.
@@ -184,6 +234,8 @@ func TestTokensMarkMCPKeywords(t *testing.T) {
 		"mcp A { tool X { request ask ask ask response ask } }":                                                  {"1:1", "1:9", "1:30"},
 		"mcp A {\n\ttool X {\n\t\trequest ask.\n\t\task F\n\t}\n}\n":                                             {"1:1", "2:2", "4:3"},
 		"mcp A {\n\ttool {\n\t\task\n\t}\n\ttool X /ask/{ask} {\n\t\task":                                        {"1:1", "2:2", "3:3", "5:2", "6:3"},
+		"mcp prompt {\n\tprompt prompt {\n\t\trequest\n\t\tprompt\n\t}\n\ttool prompt {}\n\tprompt tool {}\n}\n": {"1:1", "2:2", "6:2", "7:2"},
+		"mcp A {\n\t@doc(\"d\")\n\tprompt\n}\nprompt X {}\n":                                                     {"1:1", "3:2", "5:1"},
 	} {
 		p := New("t.craftgo", src)
 		p.Parse()

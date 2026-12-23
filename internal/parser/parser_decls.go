@@ -56,15 +56,15 @@ func (p *Parser) parseTopLevelWith(extra []*ast.Decorator) ast.Decl {
 		}
 		return nil
 	}
-	switch {
+	switch _, member := lexer.LookupMCPMember(t.Text); {
 	case t.Kind == lexer.Ident && t.Text == "import":
 		p.errorf(t.Pos, "`import` was removed - reference another package's declaration as `pkg.Type`; delete this line")
 		p.skipLine()
 		return nil
 	case t.Kind == lexer.Ident && t.Text == "consume":
 		p.errorf(t.Pos, "there is no `consume` declaration - which events a deployable listens to is Go code, written where its bus is built")
-	case t.Text == ast.VerbTool:
-		p.errorf(t.Pos, "`tool` is a member of an `mcp` block - write it inside `mcp Name { ... }`")
+	case member:
+		p.errorf(t.Pos, "`%s` is a member of an `mcp` block - write it inside `mcp Name { ... }`", t.Text)
 	case t.Kind == lexer.Ident:
 		p.errorf(t.Pos, "%s", unknownKeyword(t.Text))
 	default:

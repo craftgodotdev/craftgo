@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/idents"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
@@ -22,12 +21,12 @@ func (p *Parser) unclosed(open lexer.Token) {
 	p.errorf(open.Pos, "unclosed `%s` - add the `%s` that closes it", open.Kind, closerOf[open.Kind])
 }
 
-// closedBrackets returns, by token index, whether each opening bracket of
-// toks is closed. A `(`, `[` or `{` is closed by its closer, unless a closer
-// of a bracket around it comes first; a stray closer closes nothing. A `<` is
-// closed by a `>` before any token no type argument list holds.
-func closedBrackets(toks []lexer.Token) []bool {
-	closed := make([]bool, len(toks))
+// bracketEnds returns, by token index, the index of the token that closes each
+// opening bracket of toks, or 0. A `(`, `[` or `{` is closed by its closer,
+// unless a closer of a bracket around it comes first; a stray closer closes
+// nothing. A `<` is closed by a `>` before any token no type argument list holds.
+func bracketEnds(toks []lexer.Token) []int {
+	ends := make([]int, len(toks))
 	var brackets, angles []int
 	for i, t := range toks {
 		switch t.Kind {
@@ -35,7 +34,7 @@ func closedBrackets(toks []lexer.Token) []bool {
 			angles = append(angles, i)
 		case lexer.RAngle:
 			if n := len(angles); n > 0 {
-				closed[angles[n-1]] = true
+				ends[angles[n-1]] = i
 				angles = angles[:n-1]
 			}
 		case lexer.Ident, lexer.KwMap, lexer.Dot, lexer.Comma, lexer.Question:
@@ -53,21 +52,25 @@ func closedBrackets(toks []lexer.Token) []bool {
 				j--
 			}
 			if j >= 0 {
-				closed[brackets[j]] = true
+				ends[brackets[j]] = i
 				brackets = brackets[:j]
 			}
 		}
 	}
-	return closed
+	return ends
+}
+
+// endOf returns the index of the token that closes the bracket at token index
+// open, or 0 when none does.
+func (p *Parser) endOf(open int) int {
+	if p.ends == nil {
+		p.ends = bracketEnds(p.tokens)
+	}
+	return p.ends[open]
 }
 
 // closes reports whether the bracket at token index open is closed.
-func (p *Parser) closes(open int) bool {
-	if p.closed == nil {
-		p.closed = closedBrackets(p.tokens)
-	}
-	return p.closed[open]
-}
+func (p *Parser) closes(open int) bool { return p.endOf(open) > 0 }
 
 // list is a bracketed list being parsed: the index of its opener, and whether
 // anything closes it. One nothing closes ends with its opener's line.
@@ -173,26 +176,36 @@ func (p *Parser) startsMember(mcp bool) bool {
 }
 
 // memberKeyword returns the keyword t starts a member with, a verb or, when
-// mcp, `tool`; t may spell it in upper or mixed case, such as `GET`.
+// mcp, the word of a member of a block; t may spell it in upper or mixed case,
+// such as `GET`.
 func memberKeyword(t lexer.Token, mcp bool) (string, bool) {
 	lower := strings.ToLower(t.Text)
 	if mcp {
-		return lower, lower == ast.VerbTool
+		_, ok := lexer.LookupMCPMember(lower)
+		return lower, ok
 	}
 	k, ok := lexer.LookupKeyword(lower)
 	return lower, ok && k.IsVerb()
 }
 
-// markWords gives `mcp` and `tool` their kinds where a name and a `{` follow.
-// After a keyword on their line they are its name, as in `package tool`, except
-// after `extend`.
+// markWords gives `mcp` and the words of its members their kinds where a name
+// and a `{` follow. After a keyword on their line they are its name, as in
+// `package tool`, except after `extend`.
 func markWords(toks []lexer.Token) {
 	for i := range max(len(toks)-2, 0) {
 		named := i > 0 && toks[i-1].Pos.Line == toks[i].Pos.Line && toks[i-1].Kind.IsKeyword() && toks[i-1].Kind != lexer.KwExtend
 		if !named && toks[i+1].Kind == lexer.Ident && toks[i+2].Kind == lexer.LBrace {
 			mark(&toks[i], lexer.KwMCP)
-			mark(&toks[i], lexer.KwTool)
+			markMember(&toks[i])
 		}
+	}
+}
+
+// markMember gives t its kind when it is the name a member of an mcp block
+// starts with.
+func markMember(t *lexer.Token) {
+	if k, ok := lexer.LookupMCPMember(t.Text); ok {
+		mark(t, k)
 	}
 }
 

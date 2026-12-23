@@ -25,9 +25,9 @@ type Parser struct {
 	claimed map[int]bool
 	// chainComments becomes the file's [ast.File.ChainComments].
 	chainComments map[int][]string
-	// closed holds, by token index, whether each opening bracket is closed;
-	// [Parser.closes] fills it on first use.
-	closed []bool
+	// ends holds, by token index, the index of the token that closes each opening
+	// bracket, or 0; [Parser.endOf] fills it on first use.
+	ends []int
 }
 
 // docAbove claims the comment lines directly above the current token and

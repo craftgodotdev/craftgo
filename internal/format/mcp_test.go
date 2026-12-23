@@ -80,6 +80,34 @@ mcp A {
 		"package p\n\nmcp A {\n\ttool X {\n\t\trequest  R\n\t\task      F\n\t\tresponse S\n\t}\n\ttool Y {\n\t\task      F\n\t}\n}\n")
 }
 
+// A prompt prints as a tool does, beside one.
+func TestFormatPrompt(t *testing.T) {
+	src := `package p
+
+mcp A {
+	tool X {}
+
+	// Finds a gift.
+	@doc("d") // why
+	prompt GiftIdeas { // after the prompt
+		request  GiftIdeasReq // after request
+		// above response
+		response shared.Markdown
+	}
+	prompt Empty {} // after Empty
+}
+
+extend mcp A {
+	prompt More {
+		response shared.Markdown
+	}
+}
+`
+	formatExact(t, src, src)
+	formatExact(t, "package p\nmcp A { prompt  G { response S request R } @hidden prompt H {} }\n",
+		"package p\n\nmcp A {\n\tprompt G {\n\t\trequest  R\n\t\tresponse S\n\t}\n\t@hidden\n\tprompt H {}\n}\n")
+}
+
 // A comment beside a clause that would print elsewhere keeps the file as it is.
 func TestFormatRefusesToReorderACommentedAsk(t *testing.T) {
 	for clauses, want := range map[string]string{
@@ -112,10 +140,12 @@ func TestFormatNamesSpeltLikeBlockWords(t *testing.T) {
 @tags(WORD)
 @WORD
 service WORD { get WORD /WORD/{WORD} { request WORD response WORD.WORD } }
-mcp WORD { @WORD(WORD: WORD) tool WORD { request WORD ask WORD response WORD.WORD } }
+mcp WORD { @WORD(WORD: WORD) tool WORD { request WORD ask WORD response WORD.WORD }
+prompt WORD { request WORD response WORD.WORD } }
 extend mcp WORD { tool X { request
 WORD<WORD, WORD.WORD> ask
-WORD.WORD } }
+WORD.WORD } prompt Y { response
+WORD } }
 enum WORD { WORD
 WORD = 1 }
 type WORD<WORD, X> { WORD WORD
@@ -128,8 +158,8 @@ scalar WORD string
 middleware WORD
 `
 	named := func(name string) string { return strings.ReplaceAll(src, "WORD", name) }
-	for _, word := range []string{"mcp", "tool", "ask"} {
-		other := "wxyz"[:len(word)]
+	for _, word := range []string{"mcp", "tool", "prompt", "ask"} {
+		other := "stuvwxyz"[:len(word)]
 		want := strings.ReplaceAll(formatStable(t, named(other)), other, word)
 		formatExact(t, named(word), want)
 	}

@@ -44,6 +44,15 @@ func TestDeclMarkers(t *testing.T) {
 	}
 }
 
+// Noun calls a member of an mcp block by its keyword and any other a method.
+func TestMethodNoun(t *testing.T) {
+	for verb, want := range map[string]string{VerbTool: "tool", VerbPrompt: "prompt", "get": "method", "POST": "method", "": "method"} {
+		if got := (&Method{Verb: verb}).Noun(); got != want {
+			t.Errorf("Noun of verb %q = %q, want %q", verb, got, want)
+		}
+	}
+}
+
 // Clauses lists the clauses a method has, whatever their order in the source.
 func TestMethodClauses(t *testing.T) {
 	request, ask, response := Named("Req").Named, Named("Form").Named, Named("Resp").Named

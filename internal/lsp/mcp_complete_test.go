@@ -70,9 +70,11 @@ func TestCompletionOfTheClausesOfAMember(t *testing.T) {
 		"mcp M {\n\ttool T {\n\t\trequest Address\n\t\ta|\n\t\tresponse Address\n\t}\n}\n": tool,
 		"mcp M {\n\ttool T { ask Address | }\n}\n":                                         tool,
 		"mcp M {\n\ttool T { ask| }\n}\n":                                                  tool,
+		"extend mcp M {\n\tprompt P {}\n\ttool T {\n\t\t|":                                 tool,
 		"mcp M {\n\ttool A {\n\t\trequest Address\n\ttool T {\n\t\t|\n\t}\n}\n":            tool,
 		"mcp M {\n\tTOOL T { | }\n}\n":                                                     tool,
 		"service S {\n\tget A /a { | }\n}\n\nmcp M { tool T {} }\n":                        method,
+		"mcp M {\n\ttool T {}\n\tprompt P { | }\n}\n":                                      method,
 		"mcp M {\n\ttool T {}\n}\n\nmcp N {\n\tnone T { | }\n}\n":                          method,
 	} {
 		if got := labelsAt(t, "", typeSlotFixtures+body); !slices.Equal(got, want) {
@@ -146,6 +148,7 @@ func TestCompletionAfterAskInABrokenBody(t *testing.T) {
 		"mcp M {\n\ttool T {\n\t\trequest |\n\t\task Form\n\t}\n}\n":           types,
 		"mcp M {\n\ttool T {\n\t\task Form\n\t\tresponse |\n\t}\n}\n":          types,
 		"service S {\n\tget A /a {\n\t\trequest\n\t\task |\n\t}\n}\n":          {"request", "response"},
+		"mcp M {\n\tprompt P {\n\t\trequest\n\t\task |\n\t}\n}\n":              {"request", "response"},
 		"mcp M {\n\ttool T {\n\t\trequest ask |\n\t}\n}\n":                     {"request", "ask", "response"},
 		"mcp M {\n\ttool T {\n\t\trequest\n\t\tform |\n\t}\n}\n":               {"request", "ask", "response"},
 		"mcp M {\n\ttool T {\n\t\trequest Form\n\t\tresponse Form |\n\t}\n}\n": {"request", "ask", "response"},

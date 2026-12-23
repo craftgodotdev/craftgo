@@ -225,13 +225,13 @@ func TestOneMistakeOneDiagnostic(t *testing.T) {
 		{
 			"method in a block",
 			"mcp A {\n\tget G /g {\n\t\trequest R\n\t}\n\ttool X {}\n}\n",
-			"4:2: an mcp block holds tools only - move the HTTP method to a `service`",
+			"4:2: an mcp block holds tools and prompts - move the HTTP method to a `service`",
 			[]string{"A{tool X}"},
 		},
 		{
 			"unknown word in a block",
-			"mcp A {\n\tprompt G {\n\t\trequest R\n\t}\n\ttool X {}\n}\n",
-			"4:2: expected `tool`, got Ident",
+			"mcp A {\n\tquery G {\n\t\trequest R\n\t}\n\ttool X {}\n}\n",
+			"4:2: expected `tool` or `prompt`, got Ident",
 			[]string{"A{tool X}"},
 		},
 		{
@@ -257,6 +257,114 @@ func TestOneMistakeOneDiagnostic(t *testing.T) {
 			"mcp A {\n\ttool X {\n\t\treturns R\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
 			"5:3: expected request, ask or response in tool body, got Ident",
 			[]string{"A{tool X,tool Y}"},
+		},
+		{
+			"tool left open above a prompt",
+			"mcp A {\n\ttool X {\n\t\trequest R\n\n\tprompt G {}\n}\n",
+			"4:9: unclosed `{` - add the `}` that closes it",
+			[]string{"A{tool X,prompt G}"},
+		},
+		{
+			"prompt left open above a prompt",
+			"mcp A {\n\tprompt G {\n\t\trequest R\n\n\tprompt H {}\n}\n",
+			"4:11: unclosed `{` - add the `}` that closes it",
+			[]string{"A{prompt G,prompt H}"},
+		},
+		{
+			"block without its brace above a prompt",
+			"mcp A\n\tprompt G {}\n}\n",
+			"4:2: expected {, got prompt",
+			[]string{"A{prompt G}"},
+		},
+		{
+			"prompt without its brace",
+			"mcp A {\n\tprompt G\n\t\trequest R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected {, got request",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"prompt without a name",
+			"mcp A {\n\tprompt {\n\t\trequest R\n\t}\n\ttool Y {}\n}\n",
+			"4:9: expected Ident, got {",
+			[]string{"A{prompt ,tool Y}"},
+		},
+		{
+			"upper-case prompt",
+			"mcp A {\n\tPrompt G {}\n\ttool Y {}\n}\n",
+			"4:2: `prompt` is lower case - write `prompt`",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"path on a prompt",
+			"mcp A {\n\tprompt G /g/{id} {\n\t\trequest R\n\t}\n\ttool Y {}\n}\n",
+			"4:11: a prompt has no path - a client gets it by its name",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"junk above a prompt",
+			"mcp A {\n\t= 5 { a }\n\tprompt G {}\n}\n",
+			"4:2: expected `tool` or `prompt`, got =",
+			[]string{"A{prompt G}"},
+		},
+		{
+			"prompt in a service",
+			"service S {\n\tprompt G {\n\t\trequest R\n\t}\n\tget H /h {}\n}\n",
+			"4:2: `prompt` is a member of an `mcp` block; a service holds HTTP methods only",
+			[]string{"S{get H}"},
+		},
+		{
+			"prompt at file level",
+			"prompt G {\n\trequest R\n}\n\ntype T { a string }\n",
+			"3:1: `prompt` is a member of an `mcp` block - write it inside `mcp Name { ... }`",
+			[]string{"T{a}"},
+		},
+		{
+			"junk in a prompt body",
+			"mcp A {\n\tprompt G {\n\t\treturns R\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected request or response in prompt body, got Ident",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"ask in a prompt",
+			"mcp A {\n\tprompt G {\n\t\task F\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: `ask` is a clause of a tool - only a tool can ask the user",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"prompt for a clause",
+			"mcp A {\n\ttool X {\n\t\tprompt F\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected request, ask or response in tool body, got Ident",
+			[]string{"A{tool X,tool Y}"},
+		},
+		{
+			"prompt in a tool",
+			"mcp A {\n\ttool X {\n\t\tprompt G {\n\t\t\trequest R\n\t\t}\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected request, ask or response in tool body, got prompt",
+			[]string{"A{tool X,tool Y}"},
+		},
+		{
+			"tool in a prompt",
+			"mcp A {\n\tprompt G {\n\t\ttool X {}\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected request or response in prompt body, got tool",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"decorator in a prompt",
+			"mcp A {\n\tprompt G {\n\t\t@doc(\"d\")\n\t\tresponse R\n\t}\n\ttool Y {}\n}\n",
+			"5:3: expected request or response in prompt body, got @",
+			[]string{"A{prompt G,tool Y}"},
+		},
+		{
+			"tool without its body above a prompt",
+			"mcp A {\n\ttool X\n\n\tprompt G {}\n}\n",
+			"6:2: expected {, got prompt",
+			[]string{"A{tool X,prompt G}"},
+		},
+		{
+			"decorator after a prompt",
+			"mcp A {\n\tprompt G {} @hidden\n\n\ttool Y {}\n}\n",
+			"4:14: decorator @hidden follows a prompt on its line; a decorator goes before what it decorates",
+			[]string{"A{prompt G,tool Y}"},
 		},
 		{
 			"upper-case ask",
@@ -357,5 +465,19 @@ func TestOneMistakeOneDiagnostic(t *testing.T) {
 				t.Errorf("declarations = %q, want %q", o, c.outline)
 			}
 		})
+	}
+}
+
+// A line that starts with a verb ends a body its braces do not, and so does the
+// next member below a body whose `}` was skipped with an open parenthesis.
+func TestNextMemberEndsABody(t *testing.T) {
+	for src, want := range map[string]string{
+		"service S {\n\tget A /a {\n\t\trequest R\n\t\tget B /b {}\n\t}\n}\n":         "S{get A,get B}",
+		"mcp A {\n\ttool X {\n\t\trequest (R\n\t}\n\n\tprompt G {}\n\ttool Y {}\n}\n": "A{tool X,prompt G,tool Y}",
+	} {
+		f, _ := parseWithErrors(t, src)
+		if o := outline(f); !slices.Equal(o, []string{want}) {
+			t.Errorf("%q: declarations = %q, want %s", src, o, want)
+		}
 	}
 }

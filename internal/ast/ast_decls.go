@@ -223,11 +223,15 @@ type ServiceMember interface {
 	MemberPos() Pos
 }
 
-// VerbTool is the Verb of a tool, the member of an `mcp` block.
-const VerbTool = "tool"
+// The Verb of each member of an `mcp` block.
+const (
+	VerbTool   = "tool"
+	VerbPrompt = "prompt"
+)
 
 // Method is `verb Name /path { ... }`; Path is nil when omitted, as it always
-// is on a tool. Ask is the form a tool may put to the user, nil on a method.
+// is on a tool and a prompt. Ask is the form a tool may put to the user, nil on
+// any other.
 type Method struct {
 	Pos          Pos
 	NamePos      Pos
@@ -246,10 +250,11 @@ type Method struct {
 func (*Method) serviceMember()   { astMarker() }
 func (m *Method) MemberPos() Pos { return m.Pos }
 
-// Noun returns what m is called: a tool or a method.
+// Noun returns what m is called: a tool, a prompt or a method.
 func (m *Method) Noun() string {
-	if m.Verb == VerbTool {
-		return "tool"
+	switch m.Verb {
+	case VerbTool, VerbPrompt:
+		return m.Verb
 	}
 	return "method"
 }

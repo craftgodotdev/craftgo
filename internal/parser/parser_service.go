@@ -14,8 +14,9 @@ func (p *Parser) parseServiceDecl(decs []*ast.Decorator, doc []string, header in
 	kw := p.advance()
 	name, _ := p.expect(lexer.Ident)
 	sd := &ast.ServiceDecl{Pos: kw.Pos, NamePos: name.Pos, Decorators: decs, Doc: doc, Name: name.Text, Extend: extend, MCP: kw.Kind == lexer.KwMCP}
+	closed := p.closes(p.pos)
 	rbrace := p.braced(nil, func() {
-		if m := p.parseServiceMember(sd.MCP); m != nil {
+		if m := p.parseServiceMember(sd.MCP, closed); m != nil {
 			sd.Members = append(sd.Members, m)
 		}
 	})
@@ -82,15 +83,16 @@ func (p *Parser) parseEventPayloadSuffix(pl *ast.EventPayload) {
 	p.rejectOptionalSuffix("payload")
 }
 
-// parseServiceMember parses one method, or one tool when mcp, with its doc and
-// decorators. Its keyword in upper case is reported and read as the keyword.
-func (p *Parser) parseServiceMember(mcp bool) ast.ServiceMember {
+// parseServiceMember parses one method, or one member of a block when mcp, with
+// its doc and decorators; closed tells whether the braces around it match. Its
+// keyword in upper case is reported and read as the keyword.
+func (p *Parser) parseServiceMember(mcp, closed bool) ast.ServiceMember {
 	doc := p.docAbove()
 	decs := p.parseDecorators()
 	starts := lexer.Kind.IsVerb
 	if mcp {
-		mark(&p.tokens[p.pos], lexer.KwTool)
-		starts = func(k lexer.Kind) bool { return k == lexer.KwTool }
+		markMember(&p.tokens[p.pos])
+		starts = lexer.Kind.IsMCPMember
 	}
 	t := p.peek()
 	verb, ok := memberKeyword(t, mcp)
@@ -104,27 +106,27 @@ func (p *Parser) parseServiceMember(mcp bool) ast.ServiceMember {
 	if t.Text != verb {
 		what := "HTTP verbs are"
 		if mcp {
-			what = "`tool` is"
+			what = "`" + verb + "` is"
 		}
 		p.errorf(t.Pos, "%s lower case - write `%s`", what, verb)
 	}
 	p.claimChain(decs, t.Pos.Line)
-	m := p.parseMethod(decs, doc, verb)
+	m := p.parseMethod(decs, doc, verb, mcp, closed)
 	p.rejectDecoratorsAfter(m.Noun(), starts)
 	return m
 }
 
 // serviceMemberError is the diagnostic for a member of a service that is not a
-// method, or of an mcp block that is not a tool; the words a user may take for
-// one get their own.
+// method, or of an mcp block that is none of its members; the words a user may
+// take for one get their own.
 func serviceMemberError(t lexer.Token, mcp bool) string {
-	switch {
+	switch _, member := lexer.LookupMCPMember(t.Text); {
 	case mcp && t.Kind.IsVerb():
-		return "an mcp block holds tools only - move the HTTP method to a `service`"
+		return "an mcp block holds tools and prompts - move the HTTP method to a `service`"
 	case mcp:
-		return "expected `tool`, got " + t.Kind.String()
-	case t.Text == ast.VerbTool:
-		return "`tool` is a member of an `mcp` block; a service holds HTTP methods only"
+		return "expected `tool` or `prompt`, got " + t.Kind.String()
+	case member:
+		return "`" + t.Text + "` is a member of an `mcp` block; a service holds HTTP methods only"
 	case t.Kind == lexer.KwEvent:
 		return "`event` is a file-level declaration - move `event ... { payload ... }` out of the service body; a service holds HTTP methods only"
 	case t.Kind == lexer.Ident && t.Text == "consume":
@@ -157,31 +159,46 @@ func (p *Parser) parseMemberBody(header int, stop func() bool, fn func(lexer.Tok
 	}
 }
 
-// parseMethod parses `verb Name /path { ... }`, where the path is optional and
-// a tool has none; verb is the keyword the first token spells. One starting a
-// line ends a body nothing closes.
-func (p *Parser) parseMethod(decs []*ast.Decorator, doc []string, verb string) *ast.Method {
+// parseMethod parses `verb Name /path { ... }`, a method or, when mcp, a member
+// of a block, where the path is optional and a tool and a prompt have none; verb
+// is the keyword the first token spells. One starting a line ends a body nothing
+// closes; closed tells whether the braces around the method match.
+func (p *Parser) parseMethod(decs []*ast.Decorator, doc []string, verb string, mcp, closed bool) *ast.Method {
 	verbTok := p.advance()
 	name, _ := p.expect(lexer.Ident)
 	m := &ast.Method{Pos: verbTok.Pos, NamePos: name.Pos, Decorators: decs, Doc: doc, Verb: verb, Name: name.Text}
-	mcp := verb == ast.VerbTool
 	if slash := p.peek(); slash.Kind == lexer.Slash {
 		m.Path = p.parsePath()
-		if mcp {
+		switch verb {
+		case ast.VerbTool:
 			m.Path = nil
 			p.errorf(slash.Pos, "a tool has no path - a client calls it by its name")
+		case ast.VerbPrompt:
+			m.Path = nil
+			p.errorf(slash.Pos, "a prompt has no path - a client gets it by its name")
 		}
 	}
+	// A verb is reserved, so it can only start the next method. The word of a
+	// member is a name too, and starts none before the `}` of the body where the
+	// braces around the member match.
+	end := 0
+	if mcp && closed {
+		end = p.endOf(p.pos)
+	}
+	stop := func() bool { return p.pos > end && p.startsMember(mcp) }
 	clauses := "request or response"
 	if verb == ast.VerbTool {
 		clauses = "request, ask or response"
 	}
-	body := p.parseMemberBody(verbTok.Pos.Line, func() bool { return p.startsMember(mcp) }, func(lexer.Token) bool {
-		switch kw := p.clauseKeyword(mcp); kw {
+	body := p.parseMemberBody(verbTok.Pos.Line, stop, func(lexer.Token) bool {
+		switch kw := p.clauseKeyword(verb, mcp); kw {
 		case lexer.KwRequest:
 			m.Request = p.parseClause(m, kw, m.Request != nil)
 		case lexer.KwAsk:
-			m.Ask = p.parseClause(m, kw, m.Ask != nil)
+			ref := p.parseClause(m, kw, m.Ask != nil)
+			if verb == ast.VerbTool {
+				m.Ask = ref
+			}
 		case lexer.KwResponse:
 			ref := p.parseClause(m, kw, m.Response != nil)
 			m.Response = &ast.MethodResponse{Pos: ref.Pos, Type: ref}
@@ -194,17 +211,21 @@ func (p *Parser) parseMethod(decs []*ast.Decorator, doc []string, verb string) *
 	return m
 }
 
-// clauseKeyword returns the kind of the word a clause starts with, marking an
-// `ask` when mcp, as it is a keyword only there. One in upper case is reported
-// and read as the keyword.
-func (p *Parser) clauseKeyword(mcp bool) lexer.Kind {
+// clauseKeyword returns the kind of the word a clause of a verb member starts
+// with. An `ask` is marked in a tool, where alone it is a keyword; in another
+// member of a block, or in upper case, it is reported and read as one.
+func (p *Parser) clauseKeyword(verb string, mcp bool) lexer.Kind {
 	t := p.peek()
 	if !mcp || t.Kind != lexer.Ident || strings.ToLower(t.Text) != lexer.KwAsk.String() {
 		return t.Kind
 	}
-	mark(&p.tokens[p.pos], lexer.KwAsk)
-	if !p.peekIs(lexer.KwAsk) {
+	switch {
+	case verb != ast.VerbTool:
+		p.errorf(t.Pos, "`ask` is a clause of a tool - only a tool can ask the user")
+	case t.Text != lexer.KwAsk.String():
 		p.errorf(t.Pos, "`ask` is lower case - write `ask`")
+	default:
+		mark(&p.tokens[p.pos], lexer.KwAsk)
 	}
 	return lexer.KwAsk
 }
