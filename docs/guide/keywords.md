@@ -1,6 +1,6 @@
 # Keywords
 
-The DSL has 16 keywords plus the seven HTTP verbs. They are reserved - identifiers cannot use these names, with the contextual carve-outs noted below. Two more words, `mcp` and `tool`, are [not reserved](#contextual-use).
+The DSL has 16 keywords plus the seven HTTP verbs. They are reserved - identifiers cannot use these names, with the contextual carve-outs noted below. Three more words, `mcp`, `tool` and `ask`, are [not reserved](#contextual-use).
 
 ## Declaration keywords
 
@@ -29,6 +29,7 @@ events a deployable listens to is Go code, written where its bus is built. See
 | `tool`      | inside `mcp` body     | Declares one tool                        |
 | `request`   | inside method or tool body | Names the request type              |
 | `response`  | inside method or tool body | Names the response type             |
+| `ask`       | inside tool body      | Names the form the tool can ask the user with |
 | `payload`   | inside event body     | Names the type an event contract carries (or an array of it: `Type[]`) |
 
 ## Type keywords
@@ -54,8 +55,9 @@ payload string? }` with `@requiresOneOf(payload, event)` above it is a valid
 design.
 
 `mcp` and `tool` are keywords only where an `mcp` block or a tool of one starts,
-and names everywhere else: a package, a field or an enum value may take either,
-and `tool.Item` is a type of the package `tool`.
+`ask` only where a clause of a tool does. Everywhere else they are names: a
+package, a field or an enum value may take any of them, and `tool.Item` is a type
+of the package `tool`.
 
 ## HTTP verbs
 
@@ -259,7 +261,7 @@ mcp Assistant {
 }
 ```
 
-The body holds zero or more tools. Tool form: `tool <Name> { request <Type>  response <Type> }`. A tool has neither verb nor path, as its block is one route, and it needs a `@doc`: the text the model picks it by. A block and a service of one package take different names, as their files go into folders named after them.
+The body holds zero or more tools. Tool form: `tool <Name> { request <Type>  ask <Type>  response <Type> }`, each clause optional. A tool has neither verb nor path, as its block is one route, and it needs a `@doc`: the text the model picks it by. A block and a service of one package take different names, as their files go into folders named after them.
 
 See [MCP](/guide/mcp).
 
@@ -277,6 +279,22 @@ post CreateUser /users {
 Both are optional. Methods without `request` accept no body. Methods without `response` return an empty body with the configured status; a tool without one answers `OK`.
 
 Each clause names a `type`. A bare array (`Order[]`) and a built-in primitive (`string`, `bytes`, `any`, ...) are rejected in both clauses - neither has the fields a request binds, and a primitive names no generated type at all - so wrap the value instead: `type Resp { value string }`. A scalar or an enum is rejected in `request` for that same fieldless reason, but is fine in `response`, where it generates a real named type.
+
+## `ask`
+
+Used inside a tool body to name the form the tool can put to the user in the middle of a call:
+
+```craftgo
+tool CancelOrder {
+	request  CancelOrderReq
+	ask      CancelForm
+	response Order
+}
+```
+
+It names a `type` whose fields are each one value the user fills in: a string, a bool, a number, a `datetime`, an enum of strings or a scalar over one of these. The clause sends nothing by itself: the logic of the tool decides whether to ask, with `mcp.Ask`.
+
+See [Ask the user](/guide/mcp#ask-the-user).
 
 ## `map`
 
@@ -320,5 +338,5 @@ and a method is:
   [@decorator]* <verb> Name [/path] { [request Type] [response Type] }
 
 and a tool is:
-  [@decorator]* tool Name { [request Type] [response Type] }
+  [@decorator]* tool Name { [request Type] [ask Type] [response Type] }
 ```

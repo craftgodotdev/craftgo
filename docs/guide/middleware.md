@@ -144,7 +144,7 @@ mcp Assistant {
 }
 ```
 
-When `AdminOnly` refuses, the call fails and the model reads why; the HTTP response is still a 200. A value `AuthRequired` puts on the request context reaches the logic of every tool.
+When `AdminOnly` refuses, the call fails and the model reads why; the HTTP response is still a 200. A value `AuthRequired` puts on the request context reaches the logic of every tool. A tool that [asks the user](/guide/mcp#ask-the-user) is called again with the answer, so both chains run again too.
 
 ## `extend service` for cross-file additions
 

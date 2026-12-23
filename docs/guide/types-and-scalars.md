@@ -43,7 +43,7 @@ Every type's struct gets a `Validate()` method, so a field whose Go name is `Val
 | `float64`  | `float64`  |                                      |
 | `bool`     | `bool`     |                                      |
 | `datetime` | `time.Time` | RFC 3339 string in JSON; body fields only |
-| `file`     | `*multipart.FileHeader` | a multipart part: a request's top-level field only, never in a response, an error body, an event payload or a tool's request |
+| `file`     | `*multipart.FileHeader` | a multipart part: a request's top-level field only, never in a response, an error body, an event payload, or a tool's request or form |
 | `cookie`   | `*http.Cookie` | a cookie the logic sets in full: a `@cookie` field of a response or an error body only (see [Cookie attributes](/guide/decorators#field-bindings)) |
 | `any`      | `any`      | an opaque JSON value; see the table below |
 

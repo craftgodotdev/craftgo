@@ -37,14 +37,14 @@ package <ident>
   [@decorator]* <verb> Name [path] { [request Type] [response Type] }
 
 <tool> is:
-  [@decorator]* tool Name { [request Type] [response Type] }
+  [@decorator]* tool Name { [request Type] [ask Type] [response Type] }
 ```
 
 Every file that declares anything starts with its `package` line; a file without one is rejected (`package/missing`), and a comment-only file needs none. File-level decorators (`@version`, `@doc`, `@deprecated`) go above the `package` line; below it they attach to the first declaration (`decorator/placement`). The name is also the generated Go package's: a Go keyword, a predeclared Go identifier (`int`, `len`, `nil`, ...), `main`, `init` or `_` is rejected (`package/name`). Files that declare the same `package` form one package wherever they sit under the design root (a folder per package is the convention) and see each other's declarations; another package's declaration is referenced as `pkg.Type`. There is no import statement: a file-level line starting with `import` is a parse error telling you to delete it. Type, enum, scalar, error, middleware, event, method and tool names start with an uppercase letter (`decl/name-case`: the generated Go identifiers must be exported); a lower-case service or `mcp` name is a warning. Packages whose type or error declarations reference each other in a cycle are rejected (`ref/package-cycle`); event payloads do not count.
 
 ## Keywords (16)
 
-`package`, `type`, `enum`, `error`, `scalar`, `service`, `extend`, `middleware`, `request`, `response`, `event`, `payload`, `map`, `true`, `false`, `null`. Plus HTTP verbs (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`). `mcp` and `tool` are not reserved: each is a keyword only where an `mcp` block or a tool of one starts, and a name anywhere else.
+`package`, `type`, `enum`, `error`, `scalar`, `service`, `extend`, `middleware`, `request`, `response`, `event`, `payload`, `map`, `true`, `false`, `null`. Plus HTTP verbs (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`). `mcp`, `tool` and `ask` are not reserved: each is a keyword only where an `mcp` block, a tool of one or the `ask` clause of a tool starts, and a name anywhere else.
 
 A reserved word is still legal where the grammar leaves no ambiguity: as a field name in a type body, as an enum value name, as a decorator argument naming a field, and as a path segment or path-parameter name.
 
@@ -67,7 +67,7 @@ A decorator on a line of its own decorates the member or declaration below it, a
 | `datetime`       | `time.Time`             | RFC 3339 in JSON, decoded by `time.Time` (which also takes a one-digit hour, `,5` and `+01:60`, and refuses `t`/`z` and leap seconds); an offset of a day or more fails `Validate()`; body fields only, no validators |
 | `any`            | `any`                   | arbitrary JSON value, decoded and re-encoded (`object` is rejected as a field type) |
 | `bytes @format(raw)` | `wire.Raw`          | the bytes ARE the value in the message's own encoding; the codec embeds them untouched, so an explicit `null`, an integer past 2^53 and `1.50` all survive (`any` loses all three). Body fields only, no other validator, no `@default`; `?` / `@nullable` stay `wire.Raw` (nil is absence, an explicit `null` is the four bytes `null`, which a `@requiresOneOf` / `@mutuallyExclusive` group counts as unset), from `github.com/craftgodotdev/craftgo/pkg/wire` (its own stdlib-only module) |
-| `file`           | `*multipart.FileHeader` | a multipart part: a request's top-level field only, never in a response, an error body, an event payload or a tool's request (`binding/file-position`) |
+| `file`           | `*multipart.FileHeader` | a multipart part: a request's top-level field only, never in a response, an error body, an event payload or a tool's request (`binding/file-position`), nor in the form of a tool (`tool/form`) |
 | `cookie`         | `*http.Cookie`          | a cookie the logic sets in full: a `@cookie` field of a response or an error body only, never in a request, an array, a map or a generic argument (`binding/cookie-position`); `New<Type><Field>Cookie(value)` builds it with the declared attributes |
 | `T?`             | `*T` or nilable as-is   | optional                                   |
 | `T[]`            | `[]T`                   | array                                      |
@@ -1079,6 +1079,20 @@ mcp Assistant {
 		request  ListOrdersReq
 		response OrderList
 	}
+
+	@doc("Cancel an order that is not on its way yet. The customer is asked to confirm it.")
+	tool CancelOrder {
+		request  CancelOrderReq
+		ask      CancelForm
+		response Order
+	}
+}
+
+type CancelForm {
+	@doc("Where the money goes.")
+	refundTo RefundTo
+	@doc("What the shop could do better.")
+	comment  string?  @maxLength(500)
 }
 ```
 
@@ -1086,10 +1100,27 @@ mcp Assistant {
 - A tool generates what a method does, a handler and a gen-once stub, and a call runs that handler with the arguments as the JSON body: required members, `@default`, validators and typed errors work as on a `post`. An argument the request does not declare is refused, whatever `server.strictJSON` says.
 - A client calls `ListOrders` as `list_orders`. Its title is `@summary`, else `List orders`.
 - The model reads `@doc`, never a `//` comment: a block's as the server's instructions, a tool's as its description, an argument's joined by that of its type. A tool without one is `tool/doc-missing`; an argument without one, or an error in `@errors` without one, is a warning. The schema of the arguments carries `@default`, `@example` and the validators. In an argument's `@doc`, say which tool returns the id it takes, and ask for no id the logic can look up. A text that names a tool the block does not list draws `tool/unknown-name`.
-- Request and response are one JSON message each: no field bound with `@path`, `@query`, `@header`, `@cookie` or `@form` and no `file` (`tool/binding`, `binding/file-position`), and no request that contains itself (`tool/recursive-request`). The response is text to the model, with no schema.
+- Request and response are one JSON message each: no field bound with `@path`, `@query`, `@header`, `@cookie` or `@form` and no `file` (`tool/binding`, `binding/file-position`), and no request that contains itself (`tool/recursive-request`). The response is text to the model, with no schema. An id that can pass 2^53 is a `string`: many clients round a whole number that large.
 - A call that fails is a 200 whose result has `isError` and the text `CODE: <text>`: the error's `@doc` when `@errors` names it, else its message. A validation failure reads as on a method (`limit: out of range [1, 50]`), a deadline `gateway timeout`, an unknown error `internal server error`. The `http access` line has the tool and its status as `tool` and `tool_status`, or the code of a message the protocol refuses as `mcp_error`.
 - The block's `@middlewares` run on the route before the tool is known, so authentication belongs there; a tool's own run around the call. A tool takes no `@ignoreMiddleware`. `@timeout` replaces `server.handlerTimeout` for its tool.
+- `ask` names the form the logic can put to the user with `mcp.Ask` (below). Each field is one value: `string`, `bool`, a number, `datetime`, an enum of strings, none empty, or a scalar over one of these, optional or not. Anything else, a bound field and a `@sensitive` one are `tool/form`: a form must not ask for a secret. The user sees the field's name in words, its `@doc`, each enum value with its `@doc`, and the `@default`.
 - A change that would refuse a call of the old list is a new tool, in an `extend mcp` block with a `@group` for its files: mark the old one `@deprecated("Call return_order_v2.")`, then `@hidden`, which leaves the list and still answers, then delete it.
+
+Asking the user, in the logic of a tool:
+
+```go
+var form types.CancelForm
+question := fmt.Sprintf("Cancel order %s and refund %s?", order.ID, order.Total)
+if err := mcp.Ask(l.ctx, question, &form); err != nil {
+	return nil, err // as it is, or wrapped with %w
+}
+return l.svcCtx.Orders.Cancel(l.ctx, order.ID, form.RefundTo, form.Comment)
+```
+
+- `mcp.Ask` ends the call with the question. The client asks the user and makes the call again with the answer, and the logic runs again from its start, middlewares included. So read before `mcp.Ask` and write after it, word the message the same both times (no time or random number in it), and put one question in a call.
+- `mcp.Ask(l.ctx, "Delete it?", nil)` asks for a plain yes or no, in any tool, without an `ask`.
+- A user who declines or closes the form is `mcp.ErrDeclined`, a 409, and the model reads `the user declined`. A client that cannot ask, as it speaks a protocol before 2026-07-28 or offers no forms, is `mcp.ErrCannotAsk`, a 412. An answer that fails the form's validators is asked for again, with the reason below the message. A question is logged with `tool_status` 202.
+- The answer says what the user chose, not who they are: authorization stays with the middlewares.
 
 Runtime `pkg/mcp`: the generated `routes.go` passes `mcp.Handler(srv, mcp.Info{...}, mcp.Tool{...}, ...)` to `srv.Handle`. Run `go mod tidy` after the first block. Connect with `claude mcp add --transport http <name> <url> --header "Authorization: Bearer ..."`. A page of another origin needs `srv.SetCORS` with `Mcp-Protocol-Version`, `Mcp-Method` and `Mcp-Name` in its `AllowedHeaders`. The OpenAPI document has no tools in it.
 

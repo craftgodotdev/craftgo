@@ -144,7 +144,7 @@ The code `protoc-gen-go` and `protoc-gen-go-grpc` write for every `.proto` under
 
 `routes/<svc>/routes.go` registers each method on the mux via `srv.Handle("VERB /path", transport.X(svcCtx), mws...)`, applying declared middleware. `routes/routes.go` is the umbrella that calls every per-service `RegisterRoutes`.
 
-The `routes.go` of an `mcp` block registers its one route, `srv.Handle("POST /path", mcp.Handler(srv, info, tools...), mws...)`, with every tool of the block, those of its `extend mcp` blocks included - see [MCP](/guide/mcp#what-is-generated).
+The `routes.go` of an `mcp` block registers its one route, `srv.Handle("POST /path", mcp.Handler(srv, info, members...), mws...)`, with an `mcp.Tool` for every tool of the block, those of its `extend mcp` blocks included. The tool has the JSON Schema of its arguments as `InputSchema` and, with an `ask`, that of its form as `FormSchema` - see [MCP](/guide/mcp#what-is-generated).
 
 ### `wiring/wiring.go` (regen)
 

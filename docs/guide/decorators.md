@@ -101,7 +101,7 @@ type User { ... }
 
 When a declaration has both, `@doc` wins in the generated output, and the hover shows the comment.
 
-The model behind an AI client reads the `@doc` of an `mcp` block, of its tools and their arguments, and of the errors a tool names. It never reads a comment. A tool has to have a `@doc`, and its hover shows it. See [What the model reads](/guide/mcp#what-the-model-reads).
+The model behind an AI client reads the `@doc` of an `mcp` block, of its tools and their arguments, and of the errors a tool names. The user reads that of the fields of a [form](/guide/mcp#ask-the-user) a tool asks with. Neither ever gets a comment. A tool has to have a `@doc`, and its hover shows it. See [What the model reads](/guide/mcp#what-the-model-reads).
 
 ### `@deprecated` / `@deprecated("reason")`
 
@@ -367,7 +367,7 @@ Server-only field: tagged `json:"-"` so neither the request decoder nor the resp
 | -------- | -------- |
 | Args  | `()` |
 
-Conflicts: cannot combine with any wire-shaping decorator (validators, bindings, `@json`, `@nullable`, `@default`).
+Conflicts: cannot combine with any wire-shaping decorator (validators, bindings, `@json`, `@nullable`, `@default`). The [form](/guide/mcp#ask-the-user) a tool asks the user with has no such field: `tool/form`.
 
 ```craftgo
 type Order {

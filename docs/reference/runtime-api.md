@@ -844,11 +844,13 @@ conn, err := rpc.Dial(addr, rpc.WithClientStatsHandler(tel.GRPCClientHandler()))
 
 ## MCP runtime
 
-The tools of an [`mcp` block](/guide/mcp) are served by `github.com/craftgodotdev/craftgo/pkg/mcp`, over the protocol's Go SDK. The generated `routes.go` calls its one function:
+The tools of an [`mcp` block](/guide/mcp) are served by `github.com/craftgodotdev/craftgo/pkg/mcp`, over the protocol's Go SDK. The generated `routes.go` calls `Handler`:
 
 ```go
-func Handler(srv *server.Server, info Info, tools ...Tool) http.Handler
+func Handler(srv *server.Server, info Info, members ...Member) http.Handler
 ```
+
+The members are the tools of the block, each a `Tool`.
 
 The handler answers a `POST` route of `srv` over the Streamable HTTP transport: one JSON answer to one message, and no session. It is tested with the protocol versions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28. `Handler` reads the server's default handler timeout, so set that first, as for `Handle`. It panics on two tools of one name and on a tool no client can call.
 
@@ -858,6 +860,7 @@ The handler answers a `POST` route of `srv` over the Streamable HTTP transport: 
 |---|---|
 | `Name`, `Title`, `Description` | What a client calls, shows, and gives the model to pick by. |
 | `InputSchema` | The JSON Schema of the arguments, an object. The model reads all of it; a call is held to the names it allows, at any depth, and the handler checks the values. |
+| `FormSchema` | The JSON Schema of the form [`Ask`](#asking-the-user) puts to the user, for a tool with an `ask`. |
 | `ReadOnly`, `Additive`, `Idempotent`, `ClosedWorld` | The [hints](/guide/mcp#hints). For one that is not set a client is told the opposite, except that a `ReadOnly` tool never counts as destructive. |
 | `Hidden` | Out of the list; a call to it is answered. |
 | `Timeout` | The deadline of a call; 0 is the server's default handler timeout. |
@@ -870,6 +873,7 @@ What a client gets from the route:
 | Request | Answer |
 |---|---|
 | A call, failed or not | 200; the result of a failed one has `isError` set. |
+| A call whose logic asks the user | 200; the result has the `resultType` `input_required` and the question in `inputRequests`. |
 | A call to a name the block does not have | The protocol's error -32602, `unknown tool "gone"`, with a 200, or a 400 from version 2026-07-28 on. |
 | `Accept` without both `application/json` and `text/event-stream` | 400, as plain text. |
 | A `Content-Type` other than `application/json` | 415, as plain text. |
@@ -877,6 +881,35 @@ What a client gets from the route:
 | A batch: a JSON array of messages | 400 `{"message":"batch requests are not supported"}`. |
 | Another method, such as the `GET` that asks for a stream | 405 `{"message":"method not allowed"}`. |
 | A browser page of another origin that [`SetCORS`](#cors) does not allow | 403 `{"message":"cross-origin request"}`. A page counts as one when it reaches a loopback address under another `Host`, as through a proxy on the same machine. |
+
+### Asking the user
+
+The logic of a tool puts a question to the user with `Ask`; see [Ask the user](/guide/mcp#ask-the-user).
+
+```go
+func Ask(ctx context.Context, message string, form any) error
+```
+
+`form` points to a value of the type the tool's `ask` names, or is nil for a plain yes or no, which any tool may ask. `Ask` returns nil once the user has agreed, with `form` set to the answer. The logic returns any other result as it is, or wrapped with `%w`:
+
+| Error | Status | When |
+|---|---|---|
+| `waiting for the user's answer` | 202 | No answer yet, or one the form cannot take: the call answers with the question. |
+| `ErrDeclined` | 409 | The user declined, or closed the form. The model reads `the user declined`. |
+| `ErrCannotAsk` | 412 | The client speaks a protocol version before 2026-07-28, or offers no forms. The model reads `this needs the user's answer, and their client cannot ask them`. |
+| Any other | 500, logged | A mistake in the logic: a form in a tool without `ask` or of another type, a second question in one call, a `ctx` that is not the call's. |
+
+`Ask` is called from one goroutine at a time.
+
+### Access line
+
+The [`http access`](#built-in-middleware) line of the route has these fields more:
+
+| Field | Value |
+|---|---|
+| `mcp_method` | The method of the message, such as `tools/call`. |
+| `tool`, `tool_status` | For a call that ran, the tool's name and the status its handler answered. |
+| `mcp_error` | The code of the protocol's error, for a message that got one. |
 
 ## Related packages
 

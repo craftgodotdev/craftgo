@@ -78,6 +78,8 @@ The response types and the `SignedIn` middleware are declared as they are for a 
 - **The route** is `POST` on the block's `@prefix`, or on its name in kebab-case when it has none, under `openapi.basePath`: with the `/api` that `craftgo init` writes, `POST /api/mcp/assistant`.
 - **The name** a client calls is the tool's in snake_case, `return_order`, whatever `output.fileCase` says. The title it shows is `@summary`, or else the name in words, `Return order`.
 - **`request`** names a type and **`response`** a type, an enum or a scalar; a tool may leave out either. Each is one JSON message: none of its fields, at any depth, is bound with `@path`, `@query`, `@header`, `@cookie` or `@form`, and none is a `file`. A request type may not contain itself.
+- **`ask`**, between the two, names a form the logic can put to the user; see [Ask the user](#ask-the-user).
+- **An id that can pass 2^53** is a `string`: many clients round a whole number that large.
 - **`extend mcp Assistant { ... }`** adds tools in another file of the package. `@group` moves the generated files, as on a service; the block's route does not change.
 
 ## What the model reads
@@ -143,6 +145,123 @@ SLOT_TAKEN: The slot is gone. Call list_slots and ask the customer again.
 
 An error with fields of its own adds its JSON on the next line; its `@header` and `@cookie` fields do not reach the model. An unknown argument is refused at any depth, a name in another case included, whatever `server.strictJSON` says: a model that misspells an optional argument would not notice otherwise.
 
+## Ask the user
+
+A tool can stop and ask the user before it goes on. Ask before a change that cannot be undone, and for a choice that has to be the user's own. A choice the model can put into words, as the slot of `ReturnOrder` above, needs no question from the logic: the model asks for it in the conversation.
+
+`ask` names the form, a type whose fields the user fills in:
+
+```craftgo
+extend mcp Assistant {
+	@doc("Cancel an order that is not on its way yet. The customer is asked to confirm it.")
+	@errors(OrderShipped)
+	tool CancelOrder {
+		request  CancelOrderReq
+		ask      CancelForm
+		response Order
+	}
+}
+
+type CancelOrderReq {
+	@doc("Order to cancel, as list_orders returns it.")
+	orderId string
+}
+
+type CancelForm {
+	@doc("Where the money goes.")
+	refundTo RefundTo
+	@doc("What the shop could do better.")
+	comment  string?  @maxLength(500)
+}
+
+enum RefundTo {
+	@doc("The card you paid with, in up to five days.")
+	Card   = "card"
+	@doc("Your balance in the shop, at once.")
+	Credit = "credit"
+}
+
+@doc("The order is on its way. Offer to send it back with return_order.")
+error Conflict OrderShipped
+```
+
+The logic puts the question with `mcp.Ask`, from `github.com/craftgodotdev/craftgo/pkg/mcp`:
+
+```go
+func (l *CancelOrderService) CancelOrder(req *types.CancelOrderReq) (*types.Order, error) {
+	order, err := l.svcCtx.Orders.Find(l.ctx, req.OrderID)
+	if err != nil {
+		return nil, err
+	}
+	if order.Status == "shipped" {
+		return nil, types.NewOrderShippedErr()
+	}
+
+	var form types.CancelForm
+	question := fmt.Sprintf("Cancel order %s and refund %s?", order.ID, order.Total)
+	if err := mcp.Ask(l.ctx, question, &form); err != nil {
+		return nil, err
+	}
+	return l.svcCtx.Orders.Cancel(l.ctx, order.ID, form.RefundTo, form.Comment)
+}
+```
+
+With `nil` for the form, `mcp.Ask(l.ctx, "Delete all your saved addresses?", nil)` asks for a plain yes or no. That needs no `ask` clause, so any tool can do it.
+
+### The logic runs again
+
+No request waits for the user. The call ends with the question, and the client makes it again with the answer:
+
+1. The model calls `cancel_order`. The logic reads the order and gets an error from `mcp.Ask`, which it returns. The call answers with the question and the form.
+2. The client shows them to the user. No deadline runs meanwhile.
+3. The client makes the same call with the answer. The logic runs again from its start. `mcp.Ask` fills `form` and returns nil this time, and the rest runs.
+
+So the logic keeps four rules:
+
+- **Read before `mcp.Ask`, write after it.** What stands before it runs both times, as the middlewares do.
+- **Word the message the same both times.** An answer holds for one message and one form. A message with the time or a random number in it is another question each time, and the user is asked again. Do put in what the user agrees to, such as the amount: when that has changed in between, they are asked about the new one.
+- **Put one question in a call.** Ask for all you need in one form. A second question fails the call with `internal server error`, and the log says that `Ask put two questions in one call`.
+- **Return the error of `mcp.Ask` as it is**, or wrapped with `%w`. That error is what ends the call with the question.
+
+### What the user sees
+
+The user sees the message, and below it one input for each field, in the order of the design. The field's name in words is the label, `Refund to`, and its `@doc` explains it. An enum is a list to pick from, with the `@doc` of each value: `Card: The card you paid with, in up to five days.` A field with a `?` may be left out, and a `@default` is filled in already.
+
+The answer is held to the validators of the form as a request is. When one fails, nothing after `mcp.Ask` runs and the user is asked again, with the reason below the message:
+
+```
+Cancel order 7 and refund 42.00 EUR?
+
+comment: length greater than 500
+```
+
+A client knows the lengths and bounds, and the formats `email`, `uri`, `date` and `date-time`, and may check those before it sends the answer.
+
+### When there is no answer
+
+| What happens | What the model reads | `tool_status` in the log |
+|---|---|---|
+| The user declines, or closes the form | `the user declined` | 409 |
+| The client cannot ask | `this needs the user's answer, and their client cannot ask them` | 412 |
+
+The question itself is logged with 202. A client can ask when it speaks protocol version 2026-07-28 and offers forms, as Claude Code does. For one that cannot, the logic may return an error of its own, whose `@doc` says what to do instead:
+
+```go
+if errors.Is(err, mcp.ErrCannotAsk) {
+	return nil, types.NewUseTheSiteErr()
+}
+```
+
+`mcp.ErrDeclined` tells a user who declined in the same way.
+
+### What a form can hold
+
+Each field is one value: a `string`, a `bool`, a number, a `datetime`, an enum of strings, or a scalar over one of these. Anything else, such as a list, a map or another type, is an error, and so is an enum of numbers or one with an empty value.
+
+A form asks for no secret, as the answer passes through the user's client: a `@sensitive` field is an error. For a password or a card number, give the user a link to a page of your own.
+
+The answer says what the user chose. It does not prove who they are, and a client could send one without asking anybody. Who may cancel an order is checked as for any tool, by the middlewares and against the caller on the context.
+
 ## Changing a tool
 
 An open client session keeps the list of tools it read, so calls written for the old list still arrive after a deploy. Adding a tool or an optional argument is safe, and so is changing a `@doc` or the response. When a change would refuse such a call - another name, one more required argument, an argument taken away, a tighter limit - add a new tool beside the old one. `ReturnOrderV2` asks for a reason as well:
@@ -196,12 +315,14 @@ srv.Handle("POST /api/mcp/assistant", mcp.Handler(srv, mcp.Info{
 }), svcCtx.SignedIn)
 ```
 
-`Version` is that of the OpenAPI document: `openapi.version` in the manifest, or a file-level `@version`. The document has no tools in it: the block's route is no operation, and the types only tools use are left out.
+A tool with an `ask` has one field more, `FormSchema`, the JSON Schema of its form.
+
+`Version` is that of the OpenAPI document: `openapi.version` in the manifest, or a file-level `@version`. The document has no tools in it: the block's route is no operation, and the types only tools use, their forms included, are left out. The names of those types still count: a type `Order` that a block declares makes the `Order` of a package `orders` `OrdersOrder` in the document, as any two types of one name have their package's prefix there.
 
 ## Runtime
 
 - **Middlewares.** Those of the block run on the route, so a client that one of them refuses does not get the list either. Those of a tool, or of its `extend mcp` block, run around a call to it, and a refusal there is a failed call. One named in both places runs once, on the route.
-- **Authentication** is a middleware on the block that reads a header. Let it check the token and [put the caller on the request's context](/guide/middleware#accessing-middleware-values-from-logic), where the logic of every tool finds it. Never take the caller from an argument: the model writes the arguments.
+- **Authentication** is a middleware on the block that reads a header. Let it check the token and [put the caller on the request's context](/guide/middleware#accessing-middleware-values-from-logic), where the logic of every tool finds it. Never take the caller from an argument or a form: the model writes the one, and the user the other.
 - **Deadlines.** `@timeout` replaces `server.handlerTimeout` for its tool, shorter or longer. A client that leaves cancels the call. Neither undoes what the logic has done, and `gateway timeout` does not say so. Where that matters, return an error of your own once `l.ctx` has ended, with a `@doc` that says how to check: `The return may be booked. Look with list_orders before you try again.`
 - **Access log.** The `http access` line has `mcp_method`, and for a call `tool` and `tool_status`. A failed call is an HTTP 200, so `tool_status` is where it shows. A message the protocol refuses, such as a call to a tool that is gone, has the protocol's code instead, as `mcp_error`.
 
@@ -234,6 +355,36 @@ To call a tool, send this body instead:
 
 The protocol asks for both types in `Accept`; with one of them alone the answer is 400.
 
+### Trying a tool that asks
+
+The `tools/call` above says nothing of forms, so a tool that [asks the user](#ask-the-user) answers such a call with `this needs the user's answer, and their client cannot ask them`. To see the question, send the call as version 2026-07-28 has it, and say that your client can ask:
+
+```sh
+curl http://localhost:8080/api/mcp/assistant \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'Mcp-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' \
+  -H 'Mcp-Name: cancel_order' \
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+    "name":"cancel_order",
+    "arguments":{"orderId":"7"},
+    "_meta":{
+      "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities":{"elicitation":{}}
+    }
+  }}'
+```
+
+`inputRequests` in the result holds the message and the form under an id. To answer, send the same call with that id and what the user filled in, beside `arguments`:
+
+```json
+"inputResponses":{"<the id>":{"action":"accept","content":{"refundTo":"card"}}}
+```
+
+In a Go test, the `ElicitationHandler` of the SDK's `mcp.ClientOptions` answers for the user, as in `TestArchiveProjectAsksTheUser` of `example/taskflow/mcp_test.go`.
+
 ### Browser clients
 
 A page of another origin is refused with 403 unless `srv.SetCORS` allows it. The client in the page sends three headers that neither `CORSPermissive` nor `CORSStrict` allows, so list them:
@@ -259,12 +410,13 @@ A client that is no browser sends no `Origin` and needs none of this. A page of 
 
 A tool's logic has the `ServiceContext` a method's has. To do what a method does, call that method's logic, as in `orders.NewListOrdersService(l.ctx, l.svcCtx).ListOrders(req)`, rather than writing it twice.
 
-For a whole project, read `example/taskflow` in the repository: its assistant runs the logic of the services beside it, and `mcp_test.go` shows a tool changing what the HTTP API returns.
+For a whole project, read `example/taskflow` in the repository: its assistant runs the logic of the services beside it, its `ArchiveProject` asks the user first, and `mcp_test.go` shows a tool changing what the HTTP API returns.
 
 ## What is not there
 
 - Tools are all a block serves: there are no prompts, resources or progress messages.
 - There is no OAuth: a client sends a token you gave out, in a header.
+- A question to the user is a form or a yes or no: a tool cannot have the client open a web page.
 - An answer is text: no images, and no schema of the response.
 - The list of tools is fixed while the server runs, and nothing tells an open session of a new one.
 - An HTTP request holds one message, and the server keeps nothing from one to the next. A batch, several messages in one JSON array, is refused with 400.

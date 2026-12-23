@@ -123,7 +123,7 @@ Kafka transports ship in `pkg/events/nats` and `pkg/events/kafka`.
 - **A real type system.** Scalars that inherit their validators, enums, generics such as `Page<User>`, cross-package composition, mixins, typed error categories.
 - **Editor support.** A language server with completion, hover, go-to-definition, diagnostics and formatting, plus a VS Code extension.
 - **gRPC from protobuf.** A `.proto` in the design folder is a gRPC design: craftgo runs the protoc plugins for the pb code and generates the same structure around it - server layer, logic stubs, wiring, config, main - on the same runtime.
-- **Tools for AI clients.** An `mcp` block declares tools as a service declares methods, and the same server serves them over the Model Context Protocol.
+- **Tools for AI clients.** An `mcp` block declares tools as a service declares methods, and the same server serves them over the Model Context Protocol. A tool can ask the user in the middle of a call.
 - **Safe to regenerate.** Your logic lives in stubs the CLI writes once and never overwrites.
 
 ## What gets generated

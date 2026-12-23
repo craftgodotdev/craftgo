@@ -65,6 +65,8 @@ Inside `@timeout(...)` or `@maxBodySize(...)`, common values appear as presets. 
 //        ^ shows: 10ns, 10us, 10µs, 10ms, 10s, 10m, 10h
 ```
 
+Inside a tool of an `mcp` block, `request`, `ask` and `response` are offered where a clause starts, and after `ask` only the types a [form](/guide/mcp#what-a-form-can-hold) can be.
+
 ### Hover
 
 Hover over an identifier to see its declaration and doc comment. Works on:
@@ -93,6 +95,7 @@ Errors appear inline as you type:
 - `tool/argument-doc-missing` - an argument of a tool has no `@doc` (warning)
 - `tool/unknown-name` - a text an AI client reads names a tool the block does not list (warning)
 - `tool/binding` - a tool's request or response holds a field bound with `@path`, `@query`, `@header`, `@cookie` or `@form`
+- `tool/form` - the `ask` of a tool names no `type`, or one with a field a user cannot fill in, such as a list or a `@sensitive` field
 
 A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at the top of the manifest, naming the key, and an edit that stops the manifest from loading shows the error there.
 

@@ -8,6 +8,7 @@
     { "include": "#strings" },
     { "include": "#decorators" },
     { "include": "#enumBody" },
+    { "include": "#toolBody" },
     { "include": "#declHeaders" },
     { "include": "#keywords" },
     { "include": "#verbs" },
@@ -85,8 +86,28 @@
         }
       ]
     },
+    "toolBody": {
+      "comment": "Tool block: `tool` and `ask` are not reserved, so the one is a keyword only with a block after its name and the other only in that block, before the name of a type: `tool string` is a field, and `request ask.Form` names a package.",
+      "begin": "\\b(tool)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(\\{)",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.craftgo" },
+        "2": { "name": "entity.name.type.craftgo" },
+        "3": { "name": "punctuation.section.block.begin.craftgo" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.section.block.end.craftgo" }
+      },
+      "patterns": [
+        {
+          "name": "keyword.other.craftgo",
+          "match": "\\bask\\b(?=\\s+[A-Za-z_])"
+        },
+        { "include": "$self" }
+      ]
+    },
     "declHeaders": {
-      "comment": "Highlight the IDENTIFIER right after `type | enum | scalar | service | middleware | event`, so user-chosen names get the type-name colour even when they break the PascalCase convention (e.g. `enum priority`, `type my_thing`). The `error <Category> <Name>` shape captures three groups: keyword, reserved category, then user identifier. `mcp` and `tool` are not reserved, so either is a keyword only with a block after its name: `mcp string` is a field.",
+      "comment": "Highlight the IDENTIFIER right after `type | enum | scalar | service | middleware | event`, so user-chosen names get the type-name colour even when they break the PascalCase convention (e.g. `enum priority`, `type my_thing`). The `error <Category> <Name>` shape captures three groups: keyword, reserved category, then user identifier. `mcp` is not reserved, so it is a keyword only with a block after its name: `mcp string` is a field.",
       "patterns": [
         {
           "match": "\\b(error)\\s+([A-Z][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -104,7 +125,7 @@
           }
         },
         {
-          "match": "\\b(mcp|tool)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
+          "match": "\\b(mcp)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
           "captures": {
             "1": { "name": "keyword.declaration.craftgo" },
             "2": { "name": "entity.name.type.craftgo" }

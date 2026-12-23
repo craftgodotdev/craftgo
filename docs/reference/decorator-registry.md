@@ -23,7 +23,7 @@ A decorator's **level** is where it may be written. Applying one at the wrong le
 
 | Decorator | Levels | Args | Effect |
 |---|---|---|---|
-| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum, method or a service's tag. The editor hover shows a declaration's `//` comment, not `@doc`, except on a tool. The model behind an AI client reads the `@doc`, never the comment, of an `mcp` block, its tools, their arguments and the errors they name; see [MCP level](#mcp-level). |
+| `@doc("...")` | everywhere | `(string)` | Free-form docs: the Go doc comment of the generated declaration, and the OpenAPI `description` of a file, type, field, error field, scalar, enum, method or a service's tag. The editor hover shows a declaration's `//` comment, not `@doc`, except on a tool. The model behind an AI client reads the `@doc`, never the comment, of an `mcp` block, its tools, their arguments and the errors they name, and the user that of the fields of a form a tool asks with; see [MCP level](#mcp-level). |
 | `@deprecated` / `@deprecated("why")` | file, type, field, service, method, enum-value, middleware, event, error-field, tool | `(string?)` | Marks the construct deprecated: OpenAPI's `deprecated` flag on a type, field or operation (a service's marks each of its operations), and a Go `// Deprecated:` paragraph on a type or field. An enum value's reason joins its description in the schema's `x-enum-descriptions`, and a tool's ends its description. No generated effect on a file, middleware or event. |
 | `@example(v)` | field, error-field | `(literal \| [literals])` | Example value rendered in the field's OpenAPI schema and in a tool's argument schema; an object literal is refused. |
 | `@version("1.2.3")` | file | `(string)` | OpenAPI document version (overrides `openapi.version` in the manifest); the first file in path order that carries one wins. |
@@ -96,7 +96,7 @@ Field level (a few also apply at error-field level for response writing).
 | `@default(v)` | `(literal \| enum value \| array)` | Value a field takes when the request leaves it out, or a JSON body sends it as `null`. On a field without `?` it still fills, with a `decorator/default-needs-optional` warning (`craftgo fmt` adds the `?`). Refused beside `@path` and `@nullable`. |
 | `@nullable` | - | The field accepts an explicit JSON `null` (flag form). |
 | `@json("key")` | `(string)` | The JSON key of a body field when it is not the field name - a contract another system owns, or a key such as `OrderItem` that the parser would read as a mixin. Used by the Go tag, the documents and validation messages. Not combinable with an off-body binding. |
-| `@sensitive` | - | Server-only field - tagged `json:"-"`, skipped from OpenAPI. Cannot combine with any validator, binding, `@json`, `@default`, or `@nullable`. |
+| `@sensitive` | - | Server-only field - tagged `json:"-"`, skipped from OpenAPI. Cannot combine with any validator, binding, `@json`, `@default`, or `@nullable`. Refused in a form a tool asks the user with (`tool/form`). |
 | `@path` / `@path("name")` | `(string?)` | Bind from a URL path parameter. |
 | `@query` / `@query("name")` | `(string?)` | Bind from the URL query string. |
 | `@header` / `@header("Name")` | `(string?)` | Bind from a request header (request fields) or write a response header (response and error fields). |
