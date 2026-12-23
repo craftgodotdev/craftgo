@@ -14,7 +14,8 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/prims"
 )
 
-// checkDeclNameCase checks the name of every declaration, method and tool of files.
+// checkDeclNameCase checks the name of every declaration, and of every member
+// of a service or an mcp block, of files.
 func (a *analyzer) checkDeclNameCase(files []*ast.File) {
 	for _, f := range files {
 		for _, d := range f.Decls {
@@ -121,9 +122,8 @@ func (a *analyzer) warnServiceNameCase(d *ast.ServiceDecl) {
 	if d.Name == "" || token.IsExported(d.Name) {
 		return
 	}
-	_, member := blockLevels(d)
 	a.diag(d.Pos, d.Pos, lexer.SeverityWarning, CodeDeclNameCase,
-		"%s name %q should start with an uppercase letter, as the names of its %ss must", d.Keyword(), d.Name, member.Name())
+		"%s name %q should start with an uppercase letter, as the names of its %ss must", d.Keyword(), d.Name, blockMemberNoun(d))
 }
 
 // exportedSpelling returns name without its leading underscores and with an

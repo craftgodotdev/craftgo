@@ -251,8 +251,8 @@ func (c *projectChecks) checkBasePathFormat() {
 }
 
 // registeredRoute returns the route m, a method of the service, registers:
-// the basePath, the service's @prefix, then m's path; or, m being a tool, the
-// one route of its mcp block.
+// the basePath, the service's @prefix, then m's path; or, of a member of an mcp
+// block, the one route of the block.
 func (si *ServiceInfo) registeredRoute(m *ast.Method) string {
 	if si.MCP() {
 		return route.ResolveMCP(si.basePath, si.Primary)
@@ -261,7 +261,7 @@ func (si *ServiceInfo) registeredRoute(m *ast.Method) string {
 }
 
 // servedRoute is the route of one method, or the one an mcp block has for all
-// its tools.
+// its members.
 type servedRoute struct {
 	verb string
 	path string // from [ServiceInfo.registeredRoute]
@@ -281,7 +281,7 @@ func (r servedRoute) subject() string {
 	return "method " + r.name
 }
 
-// routes returns the routes si registers; none for an mcp block without tools.
+// routes returns the routes si registers; none for an mcp block without members.
 func (si *ServiceInfo) routes() []servedRoute {
 	if si.MCP() && len(si.Methods) > 0 {
 		path := si.registeredRoute(si.Methods[0])
@@ -443,11 +443,11 @@ func (a *analyzer) checkDuplicatePathVars(si *ServiceInfo, svcName string, m *as
 
 // methodRoutePathVars returns the path variables of m's registered route,
 // the basePath's and @prefix's included; services is the package's service
-// table. A tool has none: only its block's middlewares read the block's
-// variables, and an argument of such a name stays one.
+// table. A tool and a prompt have none: only their block's middlewares read the
+// block's variables, and an argument of such a name stays one.
 func methodRoutePathVars(m *ast.Method, services map[string]*ServiceInfo) map[string]bool {
 	vars := map[string]bool{}
-	if m == nil || m.Verb == ast.VerbTool {
+	if m == nil || m.Verb == ast.VerbTool || m.Verb == ast.VerbPrompt {
 		return vars
 	}
 	owner := &ServiceInfo{}

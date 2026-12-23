@@ -122,7 +122,8 @@ func (p *Package) ServiceNames() []string {
 }
 
 // httpServices returns p's services by name, in name order, without its mcp
-// blocks: a tool is no HTTP operation, and none of its fields binds.
+// blocks: a member of one is no HTTP operation, and rules of its own say how the
+// fields of its request bind.
 func (p *Package) httpServices() iter.Seq2[string, *ServiceInfo] { return p.blocks(false) }
 
 // blocks returns p's mcp blocks, or its services, by name, in name order.

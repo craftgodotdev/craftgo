@@ -125,20 +125,43 @@ func blockNoun(claims []segClaim) string {
 	return "service"
 }
 
-// memberNoun returns what a diagnostic calls any one of owners' members: a
-// method, a tool, or a member when both are among them.
+// memberNoun returns what a diagnostic calls any one of owners' members; see
+// [commonNoun].
 func memberNoun(owners []segOwner) string {
-	noun := owners[0].member.Noun()
-	if slices.ContainsFunc(owners, func(o segOwner) bool { return o.member.Noun() != noun }) {
+	members := make([]*ast.Method, len(owners))
+	for i, o := range owners {
+		members[i] = o.member
+	}
+	return commonNoun(members...)
+}
+
+// blockMemberNoun returns what a diagnostic calls any one of sd's members; see
+// [commonNoun]. Those an empty block would hold are methods or tools.
+func blockMemberNoun(sd *ast.ServiceDecl) string {
+	members := sd.Methods()
+	switch {
+	case len(members) > 0:
+		return commonNoun(members...)
+	case sd.MCP:
+		return "tool"
+	}
+	return "method"
+}
+
+// commonNoun returns what a diagnostic calls any one of members: what each is
+// called, or a member when they are of several kinds.
+func commonNoun(members ...*ast.Method) string {
+	noun := members[0].Noun()
+	if slices.ContainsFunc(members, func(m *ast.Method) bool { return m.Noun() != noun }) {
 		return "member"
 	}
 	return noun
 }
 
 // checkProjectGroupChecks rejects an output directory shared by services or
-// mcp blocks of different DSL packages, or by two declaring one method or tool
-// name. An `extend` with no primary in its package claims none: it is reported
-// as an orphan.
+// mcp blocks of different DSL packages, or by two declaring one member name. An
+// `extend` with no primary in its package claims none: it is reported as an
+// orphan.
 func (c *projectChecks) checkProjectGroupChecks() {
 	claims := map[string][]segClaim{}
 	for pkgName, pkg := range c.proj.Packages {
@@ -200,8 +223,8 @@ func (c *projectChecks) reportGroupPackageStraddle(seg string, occs []segClaim) 
 	c.reportEverySite(CodeGroupPackageStraddle, reports)
 }
 
-// reportGroupMemberCollisions reports each method or tool whose name is
-// declared by more than one service or mcp block sharing seg.
+// reportGroupMemberCollisions reports each member whose name is declared by
+// more than one service or mcp block sharing seg.
 func (c *projectChecks) reportGroupMemberCollisions(seg string, occs []segClaim) {
 	byName := map[string][]segOwner{}
 	for _, o := range occs {
@@ -228,12 +251,12 @@ func (c *projectChecks) reportGroupMemberCollisions(seg string, occs []segClaim)
 	}
 }
 
-// reportMethodNameClashes reports, among the methods and tools scaffolded into
-// seg, one Go package, one named like the log.Logger each logic type embeds or
-// writing a file the go command treats apart and, at every site, those of
-// distinct names that write one file, and each pair whose logic constructor and
-// logic type share a name. A name declared twice is left to the duplicate-name
-// and group rules.
+// reportMethodNameClashes reports, among the members scaffolded into seg, one Go
+// package, one named like the log.Logger each logic type embeds or writing a
+// file the go command treats apart and, at every site, those of distinct names
+// that write one file, and each pair whose logic constructor and logic type
+// share a name. A name declared twice is left to the duplicate-name and group
+// rules.
 func (c *projectChecks) reportMethodNameClashes(seg string, occs []segClaim) {
 	byName := map[string]segOwner{}
 	byFile := map[string][]segOwner{}

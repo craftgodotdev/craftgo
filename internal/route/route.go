@@ -24,7 +24,7 @@ func Resolve(basePath string, svc *ast.ServiceDecl, m *ast.Method) string {
 }
 
 // ResolveMCP joins basePath and an mcp block's @prefix into the one route all
-// its tools are called through. A block without a @prefix uses its kebab-cased
+// its members are served at. A block without a @prefix uses its kebab-cased
 // name: "ShopDesk" → "/shop-desk". The route "/" is spelled "/{$}", as
 // [ServePath] spells a method's.
 func ResolveMCP(basePath string, block *ast.ServiceDecl) string {

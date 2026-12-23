@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"cmp"
+	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -265,11 +266,12 @@ func TestMCPPrefixVariableBindsNoArgument(t *testing.T) {
 	}
 }
 
-// Every registered decorator is accepted on an mcp block, a tool and an
-// `extend mcp` block exactly where it says something there, and refused once,
-// with where it belongs, anywhere else.
+// Every registered decorator is accepted on an mcp block, a member of each kind
+// and an `extend mcp` block exactly where it says something there, and refused
+// once, with where it belongs, anywhere else.
 func TestMCPDecoratorPlacement(t *testing.T) {
-	onTools := []string{"middlewares", "closedWorld", "deprecated", "hidden", "errors", "timeout", "readOnly", "additive", "idempotent"}
+	onEvery := []string{"middlewares", "deprecated", "hidden", "timeout"}
+	onTools := slices.Clip(append(onEvery, "closedWorld", "errors", "readOnly", "additive", "idempotent"))
 	for _, site := range []struct {
 		design, label string
 		takes         []string
@@ -278,6 +280,23 @@ func TestMCPDecoratorPlacement(t *testing.T) {
 		{"@D\nmcp A { @doc(\"x\") tool One {} }", "mcp A", []string{"doc", "middlewares", "closedWorld", "prefix", "group"}, nil},
 		{"mcp A {\n@D\ntool One {} }", "tool A.One", append(onTools, "doc", "summary"), nil},
 		{"mcp A {}\n@D\nextend mcp A { @doc(\"x\") tool One {} }", "extend mcp A", append(onTools, "group"), map[string]string{
+			"doc":     `@doc on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
+			"summary": `@summary on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
+			"prefix":  `decorator @prefix on extend mcp "A" is not valid on a tool; move it to the primary mcp`,
+		}},
+		{"mcp A {\n@D\nprompt One {} }", "prompt A.One", append(onEvery, "doc", "summary"), nil},
+		{"mcp A {}\n@D\nextend mcp A { @doc(\"x\") prompt One {} }", "extend mcp A", append(onEvery, "group"), map[string]string{
+			"doc":         `@doc on extend mcp "A" would give every prompt of the block the same one; put it on each prompt`,
+			"summary":     `@summary on extend mcp "A" would give every prompt of the block the same one; put it on each prompt`,
+			"prefix":      `decorator @prefix on extend mcp "A" is not valid on a prompt; move it to the primary mcp`,
+			"closedWorld": `decorator @closedWorld on extend mcp "A" is not valid on a prompt; move it to the primary mcp`,
+		}},
+		{"mcp A {}\n@D\nextend mcp A { @doc(\"x\") prompt One {} @doc(\"x\") tool Two {} }", "extend mcp A", append(onTools, "group"), map[string]string{
+			"doc":     `@doc on extend mcp "A" would give every member of the block the same one; put it on each member`,
+			"summary": `@summary on extend mcp "A" would give every member of the block the same one; put it on each member`,
+			"prefix":  `decorator @prefix on extend mcp "A" is not valid on a member; move it to the primary mcp`,
+		}},
+		{"mcp A {}\n@D\nextend mcp A {}", "extend mcp A", append(onTools, "group"), map[string]string{
 			"doc":     `@doc on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
 			"summary": `@summary on extend mcp "A" would give every tool of the block the same one; put it on each tool`,
 			"prefix":  `decorator @prefix on extend mcp "A" is not valid on a tool; move it to the primary mcp`,
@@ -301,6 +320,127 @@ func TestMCPDecoratorPlacement(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A member of an `extend mcp` block that holds several kinds inherits what its
+// own kind takes, and repeats nothing with one it does not inherit.
+func TestMemberInheritsWhatItsKindTakes(t *testing.T) {
+	const block = `scalar Text string
+middleware Audit
+@doc("x") error NotFound Gone
+mcp A {}
+@group("g") @errors(Gone) @readOnly @closedWorld @hidden @middlewares(Audit) @timeout(5s)
+extend mcp A {
+	@doc("x") tool One {}
+	@doc("x") MORE prompt Two { response Text }
+}`
+	svc := mustClean(t, strings.Replace(block, "MORE", "", 1)).Services["A"]
+	for i, want := range [][]string{
+		{"errors", "readOnly", "closedWorld", "hidden", "middlewares", "timeout", "doc"},
+		{"hidden", "middlewares", "timeout", "doc"},
+	} {
+		m := svc.Methods[i]
+		var got []string
+		for _, d := range svc.Decorators(m) {
+			got = append(got, d.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s has %q, want %q", m.Name, got, want)
+		}
+		if _, member, _ := svc.InheritedDecorators(m, "middlewares"); len(member) != 1 {
+			t.Errorf("%s inherits %d @middlewares, want 1", m.Name, len(member))
+		}
+	}
+	for own, want := range map[string]string{
+		"@timeout(9s)":  CodeDecoratorDuplicate + " duplicate decorator @timeout on prompt A.Two",
+		"@errors(Gone)": CodeDecoratorPlacement + " @errors is not allowed on prompt A.Two; valid sites: method, tool",
+		"@additive":     CodeDecoratorPlacement + " @additive is not allowed on prompt A.Two; valid sites: tool",
+	} {
+		_, diags := Analyze(parseFiles(t, strings.Replace(block, "MORE", own, 1)))
+		if len(diags) != 1 || diags[0].Code+" "+diags[0].Msg != want {
+			t.Errorf("%s: diagnostics = %v, want one %s", own, diags, want)
+		}
+	}
+}
+
+// An error without a @doc is warned of on an `extend mcp` block whose tools
+// inherit it, beside a prompt that does not.
+func TestExtendErrorsWarnedForItsTools(t *testing.T) {
+	const members = "extend mcp A { @doc(\"x\") prompt One { response Text } @doc(\"x\") tool Two {} }"
+	d := expectWarning(t, "scalar Text string error NotFound Gone mcp A {}\n@errors(Gone) "+members, CodeToolErrorDocMissing)
+	if d.Pos.Line != 2 {
+		t.Errorf("got %+v, want the warning at the block's @errors", d)
+	}
+}
+
+// The members of an mcp block share one set of names, whatever their kinds: two
+// of one DSL name are duplicates, two an AI client knows by one name a clash,
+// and two that write one file are left to the file rule.
+func TestMemberNamesAcrossKinds(t *testing.T) {
+	const oneFile = CodeMethodNameClash + ` members "GetURL", "GetUrl" all write get_url.go in output directory "a" - rename all but one`
+	for name, c := range map[string]struct {
+		members string
+		want    []string
+	}{
+		"duplicate prompts": {"prompt One { response Text }\n@doc(\"x\") prompt One { response Text }",
+			[]string{"2 " + CodeServiceDuplicateMethod + ` duplicate prompt "One"`}},
+		"duplicate of two kinds": {"tool One {}\n@doc(\"x\") prompt One { response Text }",
+			[]string{"2 " + CodeServiceDuplicateMethod + ` duplicate member "One"`}},
+		"clash of prompts": {"prompt ListSKUs { response Text }\n@doc(\"x\") prompt ListSkus { response Text }",
+			[]string{"2 " + CodeToolNameClash + ` prompts "ListSKUs" and "ListSkus" of mcp A are both list_skus to an AI client - rename one`}},
+		"clash of two kinds": {"tool ListSKUs {}\n@doc(\"x\") prompt ListSkus { response Text }",
+			[]string{"2 " + CodeToolNameClash + ` members "ListSKUs" and "ListSkus" of mcp A are both list_skus to an AI client - rename one`}},
+		"one file": {"tool GetURL {}\n@doc(\"x\") prompt GetUrl { response Text }", []string{"1 " + oneFile, "2 " + oneFile}},
+	} {
+		_, diags := Analyze(parseFiles(t, "scalar Text string mcp A { @doc(\"x\") "+c.members+" }"))
+		var got []string
+		for _, d := range diags {
+			if !d.IsError() || len(d.Related) != 1 {
+				t.Errorf("%s: got %+v, want an error related to the other member", name, d)
+			}
+			got = append(got, fmt.Sprintf("%d %s %s", d.Pos.Line, d.Code, d.Msg))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: diagnostics = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// The name of a prompt is as long as that of a tool may be.
+func TestPromptNameLength(t *testing.T) {
+	name := "X" + strings.Repeat("x", 127)
+	mustClean(t, `scalar Text string mcp A { @doc("x") prompt `+name+` { response Text } }`)
+	d := expectError(t, `scalar Text string mcp A { @doc("x") prompt `+name+`x { response Text } }`, CodeToolNameLength)
+	expectMessage(t, d, `prompt "Xx`, ` of mcp A has a name of 129 characters for an AI client, which takes at most 128 - shorten it`)
+}
+
+// A member needs a @doc of its own with text in it, a hidden one too, and the
+// refusal says who reads it.
+func TestMemberWithoutDocRejected(t *testing.T) {
+	const members = "scalar Text string mcp A {\n%s prompt One { response Text }\n%[1]s tool Two {} }"
+	want := []string{
+		"2 prompt A.One has no @doc - a user picks a prompt by its description, so say what it is for",
+		"3 tool A.Two has no @doc - an AI picks a tool by its description, so say what it does and when to use it",
+	}
+	for _, decs := range []string{"", `@doc(" ")`, "@hidden"} {
+		_, diags := Analyze(parseFiles(t, fmt.Sprintf(members, decs)))
+		var got []string
+		for _, d := range diags {
+			if !d.IsError() || d.Code != CodeToolDocMissing {
+				t.Errorf("%q: unexpected %+v", decs, d)
+			}
+			got = append(got, fmt.Sprintf("%d %s", d.Pos.Line, d.Msg))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: errors = %q, want %q", decs, got, want)
+		}
+	}
+}
+
+// A block of prompts alone registers its route as one with tools does.
+func TestPromptsServeTheBlockRoute(t *testing.T) {
+	d := expectError(t, `@prefix("/mcp") mcp A { @doc("x") prompt One { response Text } } scalar Text string service S { post Hook /mcp {} }`, CodePathCollision)
+	expectMessage(t, d, "mcp A resolves to POST /mcp, which already binds S.Hook")
 }
 
 // The refusal of a @group with a `..` segment names the kind of block whose own

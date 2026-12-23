@@ -30,8 +30,9 @@ type Package struct {
 }
 
 // ServiceInfo is a primary `service` or `mcp` declaration and its `extend`
-// blocks. Methods lists the primary's methods or tools, then each block's, as
-// declared; [ServiceInfo.Decorators] adds what a block gives its methods.
+// blocks. Methods lists the primary's methods, or an mcp block's members, then
+// each block's, as declared; [ServiceInfo.Decorators] adds what a block gives
+// its methods.
 type ServiceInfo struct {
 	Primary *ast.ServiceDecl
 	Extends []*ast.ServiceDecl
@@ -40,8 +41,8 @@ type ServiceInfo struct {
 	basePath string
 }
 
-// MCP reports whether svc is an `mcp` block, whose methods are tools; it is
-// false on nil and without a primary declaration.
+// MCP reports whether svc is an `mcp` block, whose methods are its members; it
+// is false on nil and without a primary declaration.
 func (svc *ServiceInfo) MCP() bool {
 	return svc != nil && svc.Primary != nil && svc.Primary.MCP
 }
@@ -128,7 +129,7 @@ func (a *analyzer) runDecoratorPhase(files []*ast.File) {
 }
 
 // runShapePhase checks the structural rules: field, enum, method, mixin,
-// route, event and tool shapes.
+// route, event and mcp member shapes.
 func (a *analyzer) runShapePhase(files []*ast.File) {
 	a.checkFieldUniqueness()
 	a.checkEnums()
@@ -143,7 +144,7 @@ func (a *analyzer) runShapePhase(files []*ast.File) {
 	a.checkFilePosition()
 	a.checkCookiePosition()
 	a.checkEvents()
-	a.checkTools()
+	a.checkMCPBlocks()
 }
 
 // runRefPhase checks every type reference.
@@ -201,7 +202,7 @@ func (a *analyzer) checkCombinationRules(files []*ast.File) {
 }
 
 // checkDeclCombinations runs the field rules on a type or error body and the
-// method rules on each method of a service; of those a tool of an mcp block
+// method rules on each method of a service; of those a member of an mcp block
 // has only the ones on its request and response types.
 func (a *analyzer) checkDeclCombinations(d ast.Decl) {
 	switch dd := d.(type) {

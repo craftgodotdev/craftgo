@@ -118,9 +118,10 @@ func FileName(name, style string) string {
 	return FileNameWords(style, SplitFieldName(name))
 }
 
-// ToolName returns the name AI clients know a tool by, in snake_case whatever
-// `output.fileCase` says: `TrackParcel` → `track_parcel`. It keeps the plural
-// acronym a file name tears: `ListSKUs` → `list_skus`, in `list_sk_us.go`.
+// ToolName returns the name AI clients know a member of an mcp block by, in
+// snake_case whatever `output.fileCase` says: `TrackParcel` → `track_parcel`. It
+// keeps the plural acronym a file name tears: `ListSKUs` → `list_skus`, in
+// `list_sk_us.go`.
 func ToolName(name string) string {
 	return FileNameWords(FileCaseSnake, splitWords(name, true))
 }

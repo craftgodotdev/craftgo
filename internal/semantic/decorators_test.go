@@ -17,6 +17,7 @@ func TestLevelName(t *testing.T) {
 		{LvlField, "field"},
 		{LvlMethod, "method"},
 		{LvlEnumValue, "enum value"},
+		{LvlPrompt, "prompt"},
 		{0, "unknown"},
 		{LvlField | LvlScalar, "unknown"}, // multi-bit -> unknown
 	}
@@ -740,7 +741,9 @@ extend service S {
 // ExtendAllows accepts @group and every decorator a member of the block takes
 // but those that tell it from the others.
 func TestExtendAllows(t *testing.T) {
-	for member, own := range map[Level][]string{LvlMethod: {"operationId"}, LvlTool: {"doc", "summary"}} {
+	for member, own := range map[Level][]string{
+		LvlMethod: {"operationId"}, LvlTool: {"doc", "summary"}, LvlPrompt: {"doc", "summary"}, LvlMCPMember: {"doc", "summary"},
+	} {
 		for name, spec := range registry {
 			want := !slices.Contains(own, name) && (name == "group" || spec.Levels&member != 0)
 			if got := ExtendAllows(name, member); got != want {

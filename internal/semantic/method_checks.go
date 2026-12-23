@@ -10,20 +10,20 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/wire"
 )
 
-// checkServiceMethods rejects a name two methods of a service, or two tools of
-// an mcp block, share, and a route two methods share; a block's tools have its
-// one route.
+// checkServiceMethods rejects a name two methods of a service, or two members
+// of an mcp block, share, and a route two methods share; a block's members have
+// its one route.
 func (a *analyzer) checkServiceMethods() {
 	for _, si := range a.pkg.Services {
-		seenName := map[string]lexer.Position{}
+		seenName := map[string]*ast.Method{}
 		seenRoute := map[string]lexer.Position{}
 		for _, m := range si.Methods {
 			if prev, ok := seenName[m.Name]; ok {
 				d := a.diag(m.Pos, m.Pos, lexer.SeverityError, CodeServiceDuplicateMethod,
-					"duplicate %s %q", m.Noun(), m.Name)
-				d.Related = related(prev, "first declared here")
+					"duplicate %s %q", commonNoun(prev, m), m.Name)
+				d.Related = related(prev.Pos, "first declared here")
 			} else {
-				seenName[m.Name] = m.Pos
+				seenName[m.Name] = m
 			}
 			if si.MCP() {
 				continue
@@ -55,19 +55,20 @@ func (a *analyzer) checkRequestBodyType(m *ast.Method) {
 		return
 	}
 	use := "bind or decode as a request body"
-	if m.Verb == ast.VerbTool {
-		use = "take a tool's arguments"
+	switch m.Verb {
+	case ast.VerbTool, ast.VerbPrompt:
+		use = "take a " + m.Noun() + "'s arguments"
 	}
-	name := m.Request.Name.String()
 	a.diag(m.Request.Pos, m.Request.Pos, lexer.SeverityError, CodeBindingType,
 		"request type %q is a %s, which has no fields to %s - wrap it in a type (`type Req { value %s }`)",
-		name, kind, use, wrappedAs(m, name))
+		m.Request.Name, kind, use, a.wrappedAs(m, m.Request))
 }
 
 // checkResponseBodyType rejects a builtin primitive as a response type, raw
-// or not: no Go type or schema is generated for it.
+// or not: no Go type or schema is generated for it. [analyzer.checkPrompt] has
+// its own words for a prompt's.
 func (a *analyzer) checkResponseBodyType(m *ast.Method) {
-	if m == nil || m.Response == nil || m.Response.Type == nil {
+	if m == nil || m.Response == nil || m.Response.Type == nil || m.Verb == ast.VerbPrompt {
 		return
 	}
 	name := builtinClauseName(m.Response.Type)
@@ -76,19 +77,20 @@ func (a *analyzer) checkResponseBodyType(m *ast.Method) {
 	}
 	a.diag(m.Response.Pos, m.Response.Pos, lexer.SeverityError, CodeBindingType,
 		"response type %q is a built-in primitive, which names no generated type to encode as a response body - wrap it in a type (`type Resp { value %s }`)",
-		name, wrappedAs(m, name))
+		name, a.wrappedAs(m, m.Response.Type))
 }
 
-// wrappedAs returns the type to give a field in place of name, which m names as
-// its request or response type: a tool's JSON holds no `file` and no `cookie`.
-func wrappedAs(m *ast.Method, name string) string {
-	if m.Verb == ast.VerbTool {
-		switch name {
-		case "file":
-			return "bytes"
-		case "cookie":
-			return "string"
-		}
+// wrappedAs returns the type to give a field in place of ref, which m names as
+// its request or response type: a tool's JSON holds no `file` and no `cookie`,
+// and a prompt's argument is a value of a query.
+func (a *analyzer) wrappedAs(m *ast.Method, ref *ast.NamedTypeRef) string {
+	name := ref.Name.String()
+	switch {
+	case m.Verb == ast.VerbTool && name == "file":
+		return "bytes"
+	case m.Verb == ast.VerbTool && name == "cookie",
+		m.Verb == ast.VerbPrompt && !a.proj.wireBindable(a.pkg.Name, &ast.TypeRef{Named: ref}):
+		return "string"
 	}
 	return name
 }

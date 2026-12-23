@@ -23,7 +23,7 @@ func (a *analyzer) checkDecoratorRefs(s decoratorSite) {
 		}
 		switch d.Name {
 		case "errors":
-			a.checkErrorsRef(d, s.level == LvlTool || s.member == LvlTool)
+			a.checkErrorsRef(d, (s.level|s.member)&LvlTool != 0)
 		case "middlewares":
 			a.checkMiddlewareRef(d)
 		case "security":

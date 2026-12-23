@@ -658,6 +658,19 @@ mcp B { @doc("x") tool SoldItems {} @doc("x") tool MoveMyStock {} @doc("x") tool
 	}
 }
 
+// The header an error answers with is nothing an AI reads, so a text with its name
+// names a tool.
+func TestToolTextNamesAHeader(t *testing.T) {
+	_, diags := Analyze(parseFiles(t, `@doc("x") error TooManyRequests Busy { wait int @header("retry_after") }
+@doc("When it is busy, call retry_after.")
+mcp A { @doc("x") @errors(Busy) tool One {} }
+mcp B { @doc("x") tool RetryAfter {} }`))
+	want := []string{"2 @doc names retry_after, but mcp A lists no tool of that name - an AI that reads it would try to call it"}
+	if got := warned(diags, CodeToolUnknownName); !slices.Equal(got, want) || len(diags) != 1 {
+		t.Errorf("diagnostics = %v, want %q", diags, want)
+	}
+}
+
 // Names are looked up as each package spells them, and a text of a type two
 // blocks share is warned of for each that does not list the tool.
 func TestToolTextsAcrossPackages(t *testing.T) {

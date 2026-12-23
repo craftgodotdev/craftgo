@@ -66,8 +66,8 @@ const (
 	CodeDuplicateDecl = "decl/duplicate"
 	// CodeDeclBuiltinName fires when a type, enum, scalar or error is named after a built-in type.
 	CodeDeclBuiltinName = "decl/builtin-name"
-	// CodeDeclNameCase fires when a declaration, method or tool name would make a generated Go
-	// identifier unexported; a lower-case service or mcp name warns.
+	// CodeDeclNameCase fires when the name of a declaration, a method or a member of an mcp block would
+	// make a generated Go identifier unexported; a lower-case service or mcp name warns.
 	CodeDeclNameCase = "decl/name-case"
 	// CodeFieldNameCollision fires when two fields of one body share a Go name (warning) or a JSON key.
 	CodeFieldNameCollision = "field/name-collision"
@@ -98,17 +98,16 @@ const (
 	CodeServiceExtendOrphan = "service/extend-orphan"
 	// CodeExtendDecoratorNotMethod fires when an `extend` block carries a decorator its members do not
 	// take (`@prefix`), or one that tells a member from the others: `@operationId`, or `@doc` and
-	// `@summary` over tools.
+	// `@summary` in an mcp block.
 	CodeExtendDecoratorNotMethod = "service/extend-decorator-not-method"
 	// CodeServiceDuplicateMethod fires when one service declares two methods, or one mcp block two
-	// tools, of the same name.
+	// members, of the same name.
 	CodeServiceDuplicateMethod = "service/duplicate-method"
-	// CodeMethodNameClash fires when methods or tools scaffolded into one output directory write one
-	// file (`GetURL` beside `GetUrl`) or declare one Go name (`X` beside `NewX`), or one is named
-	// `Logger`.
+	// CodeMethodNameClash fires when members scaffolded into one output directory write one file
+	// (`GetURL` beside `GetUrl`) or declare one Go name (`X` beside `NewX`), or one is named `Logger`.
 	CodeMethodNameClash = "service/method-name-clash"
-	// CodeMethodFileName fires when a method's or tool's file is one the go command ignores or builds
-	// only for tests or one system: `RunTest` writes `run_test.go`, `ListWindows` `list_windows.go`.
+	// CodeMethodFileName fires when a member's file is one the go command ignores or builds only for
+	// tests or one system: `RunTest` writes `run_test.go`, `ListWindows` `list_windows.go`.
 	CodeMethodFileName = "service/method-file-name"
 	// CodeServiceDuplicateRoute fires when one service declares two methods of one verb and route shape.
 	CodeServiceDuplicateRoute = "service/duplicate-route"
@@ -135,7 +134,7 @@ const (
 	// output directory.
 	CodeGroupPackageStraddle = "group/package-straddle"
 	// CodeGroupMethodCollision fires when services or mcp blocks sharing an output directory declare
-	// one method or tool name.
+	// one member name.
 	CodeGroupMethodCollision = "group/method-collision"
 	// CodeMiddlewareCollision fires when two packages declare a middleware of the same name, or
 	// two middlewares write one scaffold file (`APIKey` beside `ApiKey`).
@@ -203,7 +202,7 @@ const (
 	CodeEventContractFormat = "event/contract-format"
 	// CodeEventDuplicate fires when one package declares two events of the same name.
 	CodeEventDuplicate = "event/duplicate-name"
-	// CodeToolDocMissing fires when a tool has no `@doc`, or one without text.
+	// CodeToolDocMissing fires when a member of an mcp block has no `@doc`, or one without text.
 	CodeToolDocMissing = "tool/doc-missing"
 	// CodeToolBinding fires when a tool's request or response reaches a field bound to `@path`, `@query`,
 	// `@header`, `@cookie` or `@form`.
@@ -215,9 +214,9 @@ const (
 	// CodeToolForm fires when the type a tool asks with is no `type`, or has a field a user cannot
 	// fill in.
 	CodeToolForm = "tool/form"
-	// CodeToolNameClash fires when two tools of one mcp block have one name for an AI client.
+	// CodeToolNameClash fires when two members of one mcp block have one name for an AI client.
 	CodeToolNameClash = "tool/name-clash"
-	// CodeToolNameLength fires when the name an AI client knows a tool by is longer than it takes.
+	// CodeToolNameLength fires when the name an AI client knows a member by is longer than it takes.
 	CodeToolNameLength = "tool/name-length"
 	// CodeToolArgumentDocMissing warns when neither an argument of a tool nor its type has a `@doc`.
 	CodeToolArgumentDocMissing = "tool/argument-doc-missing"
@@ -226,6 +225,12 @@ const (
 	// CodeToolUnknownName warns when a text an AI client reads names a tool the client does not know by
 	// that name.
 	CodeToolUnknownName = "tool/unknown-name"
+	// CodePromptArgument fires when a field of a prompt's request binds anything but the query, is
+	// `@nullable` or no single value, or has the name of another one for a client.
+	CodePromptArgument = "prompt/argument"
+	// CodePromptResponse fires when a prompt answers with nothing, or with anything but a scalar over
+	// string.
+	CodePromptResponse = "prompt/response"
 )
 
 // related returns a one-entry [lexer.Related] list.
