@@ -21,6 +21,8 @@ type Tool struct {
 	// InputSchema is the JSON Schema of the arguments, an object. The model reads all of it; a call is
 	// held only to its names, by properties, additionalProperties and items. Handler checks the values.
 	InputSchema string
+	// FormSchema is the JSON Schema of the form [Ask] puts to the user: the type the tool's `ask` names.
+	FormSchema string
 	// What a client may count on: the tool changes nothing, only adds, does no more when repeated,
 	// reaches nothing outside the app. Of one left unset it is told the opposite.
 	ReadOnly, Additive, Idempotent, ClosedWorld bool
@@ -49,6 +51,13 @@ func (t Tool) serve(s *sdk.Server, m member) {
 	if err := json.Unmarshal([]byte(t.InputSchema), &args); err != nil {
 		panic("mcp: input schema of tool " + t.Name + ": " + err.Error())
 	}
+	var form *formSchema
+	if t.FormSchema != "" {
+		form = &formSchema{text: t.FormSchema}
+		if err := json.Unmarshal([]byte(t.FormSchema), form); err != nil {
+			panic("mcp: form schema of tool " + t.Name + ": " + err.Error())
+		}
+	}
 	m.handler = t.Middlewares.Then(args.checked(t.Handler))
 	s.AddTool(t.declaration(), func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		body := []byte(req.Params.Arguments)
@@ -56,10 +65,16 @@ func (t Tool) serve(s *sdk.Server, m member) {
 			body = []byte("{}")
 		}
 		in := exchangeOf(ctx)
+		call := &toolCall{tool: t.Name, form: form, req: req, message: in.body}
 		r := in.request()
+		r = r.WithContext(context.WithValue(r.Context(), toolCallKey{}, call))
 		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		r.Header.Set("Content-Type", "application/json")
 		status, text := m.run(in, r, func(w *response) string { return cmp.Or(w.text(), "OK") })
+		// Another status is the answer a middleware gave in the question's place.
+		if ask := call.asked.Load(); ask != nil && status == ask.HTTPStatus() {
+			return &sdk.CallToolResult{InputRequests: ask.questions}, nil
+		}
 		return &sdk.CallToolResult{
 			IsError: status >= 300,
 			Content: []sdk.Content{&sdk.TextContent{Text: text}},

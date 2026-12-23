@@ -111,10 +111,11 @@ func unlist(members map[string]member) sdk.Middleware {
 	}
 }
 
-// exchange is the HTTP request a message came in, and the transport's answer to it.
+// exchange is the HTTP request a message came in, with its body, and the transport's answer to it.
 type exchange struct {
-	w *response
-	r *http.Request
+	w    *response
+	r    *http.Request
+	body []byte
 }
 
 type exchangeKey struct{}
@@ -158,7 +159,7 @@ func messages(transport http.Handler) http.Handler {
 		// the member itself runs under the request's context.
 		ctx, done := context.WithCancel(context.WithoutCancel(r.Context()))
 		defer done()
-		in := r.WithContext(context.WithValue(ctx, exchangeKey{}, exchange{w: out, r: r}))
+		in := r.WithContext(context.WithValue(ctx, exchangeKey{}, exchange{w: out, r: r, body: body}))
 		in.Body = io.NopCloser(bytes.NewReader(body))
 		transport.ServeHTTP(out, in)
 		if code := errorCode(out.body.Bytes()); code != 0 {
@@ -183,7 +184,8 @@ func errorCode(answer []byte) int {
 	return message.Error.Code
 }
 
-// refusal is the error of a request the transport does not get.
+// refusal is an error of this package's own that the client is told: of a request the transport does
+// not get, or of [Ask].
 type refusal struct {
 	status  int
 	message string
