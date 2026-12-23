@@ -50,7 +50,7 @@ func generateProjectMain(proj *semantic.Project, protos *protodesign.Set, cfg *c
 	return writeGoOnce(filepath.Join(projectRoot, cfg.Output.Main), tmpl("main.tmpl"), data)
 }
 
-// projectHasRoutes reports whether any service declares an HTTP method or any mcp block a tool.
+// projectHasRoutes reports whether any service declares an HTTP method or any mcp block a member.
 func projectHasRoutes(proj *semantic.Project) bool {
 	for _, pkg := range proj.Packages {
 		if pkg == nil {

@@ -75,7 +75,7 @@ type merger struct {
 }
 
 // mergeProjectForOpenAPI returns proj's packages as one package, each
-// declaration under its merged name, and apart from it the tools of the mcp
+// declaration under its merged name, and apart from it the members of the mcp
 // blocks, which are no operations.
 func mergeProjectForOpenAPI(proj *semantic.Project) (*semantic.Package, []operation) {
 	m := &merger{proj: proj, names: mergedNames(proj), taken: map[string]bool{}}
@@ -99,7 +99,7 @@ func mergeProjectForOpenAPI(proj *semantic.Project) (*semantic.Package, []operat
 		})
 		out.Name = pkgNames[max(first, 0)]
 	}
-	var tools []operation
+	var members []operation
 	for _, pkgName := range pkgNames {
 		p := proj.Packages[pkgName]
 		for _, d := range p.Decls(mergedKinds) {
@@ -136,12 +136,12 @@ func mergeProjectForOpenAPI(proj *semantic.Project) (*semantic.Package, []operat
 				out.Services[serviceKey(pkgName, name)] = svc
 				continue
 			}
-			for _, tool := range svc.Methods {
-				tools = append(tools, operation{svc: svc, m: tool})
+			for _, member := range svc.Methods {
+				members = append(members, operation{svc: svc, m: member})
 			}
 		}
 	}
-	return out, tools
+	return out, members
 }
 
 // serviceKey is the merged package's key of package pkg's service name: its

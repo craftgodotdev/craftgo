@@ -25,14 +25,26 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Description: "Give money back.",
 		InputSchema: `{"title":"RefundOrder"}`,
 		FormSchema:  `{"title":"RefundOrder form"}`,
+		ClosedWorld: true,
 		Timeout:     30 * time.Second,
 		Handler:     transport.RefundOrder(svcCtx),
+	}, mcp.Prompt{
+		Name:        "gift_ideas",
+		Title:       "Gift ideas",
+		Description: "Ideas for a gift.",
+		Arguments: []mcp.Argument{
+			{Name: "occasion", Description: "For \"what\".\n\nDefault: tea", Required: true},
+			{Name: "budget"},
+		},
+		Middlewares: server.NewChain(svcCtx.Audit),
+		Handler:     transport.GiftIdeas(svcCtx),
 	}, mcp.Tool{
 		Name:        "find_order",
 		Title:       "Find order",
 		Description: "Look an order up.",
 		InputSchema: `{"title":"FindOrder"}`,
 		ReadOnly:    true,
+		ClosedWorld: true,
 		Handler:     transport.FindOrder(svcCtx),
 	}, mcp.Tool{
 		Name:        "cancel_order",
@@ -40,8 +52,18 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Description: "Cancel an order.",
 		InputSchema: `{"title":"CancelOrder"}`,
 		FormSchema:  `{"title":"CancelOrder form"}`,
+		Idempotent:  true,
+		ClosedWorld: true,
 		Hidden:      true,
 		Middlewares: server.NewChain(svcCtx.Audit),
 		Handler:     transportOrders.CancelOrder(svcCtx),
+	}, mcp.Prompt{
+		Name:        "thank_you",
+		Title:       "Thank you",
+		Description: "A thank-you note.",
+		Hidden:      true,
+		Timeout:     5 * time.Second,
+		Middlewares: server.NewChain(svcCtx.Audit),
+		Handler:     transportOrders.ThankYou(svcCtx),
 	}), svcCtx.SignedIn)
 }

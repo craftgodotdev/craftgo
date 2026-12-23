@@ -151,7 +151,8 @@ func emit(in Inputs, cfg *config.Config, projectRoot string, sel map[string]bool
 	return generateEventTargets(in.Design, cfg, projectRoot, sel)
 }
 
-// clientDocsOf returns the [golang.ClientDoc] of each tool of proj's mcp blocks.
+// clientDocsOf returns the [golang.ClientDoc] of each tool of proj's mcp blocks and of each prompt
+// that takes arguments.
 func clientDocsOf(proj *semantic.Project) (map[*ast.Method]golang.ClientDoc, error) {
 	inputs, err := docs.ToolSchemas(proj)
 	if err != nil {
@@ -161,9 +162,20 @@ func clientDocsOf(proj *semantic.Project) (map[*ast.Method]golang.ClientDoc, err
 	if err != nil {
 		return nil, fmt.Errorf("form schemas: %w", err)
 	}
+	prompts, err := docs.PromptArguments(proj)
+	if err != nil {
+		return nil, fmt.Errorf("prompt arguments: %w", err)
+	}
 	out := map[*ast.Method]golang.ClientDoc{}
 	for tool, input := range inputs {
 		out[tool] = golang.ClientDoc{InputSchema: input, FormSchema: forms[tool]}
+	}
+	for prompt, arguments := range prompts {
+		var doc golang.ClientDoc
+		for _, a := range arguments {
+			doc.Arguments = append(doc.Arguments, golang.Argument(a))
+		}
+		out[prompt] = doc
 	}
 	return out, nil
 }

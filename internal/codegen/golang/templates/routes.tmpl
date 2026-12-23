@@ -14,13 +14,22 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 		Instructions: {{printf "%q" .Instructions}},
 {{- end}}
 	}
-{{- range .Tools}}, mcp.Tool{
+{{- range .Members}}, mcp.{{.Kind}}{
 		Name:        {{printf "%q" .Name}},
 		Title:       {{printf "%q" .Title}},
 		Description: {{printf "%q" .Description}},
+{{- if .InputSchema}}
 		InputSchema: {{.InputSchema}},
+{{- end}}
 {{- if .FormSchema}}
 		FormSchema: {{.FormSchema}},
+{{- end}}
+{{- if .Arguments}}
+		Arguments: []mcp.Argument{
+{{- range .Arguments}}
+			{Name: {{printf "%q" .Name}}{{if .Description}}, Description: {{printf "%q" .Description}}{{end}}{{if .Required}}, Required: true{{end}}},
+{{- end}}
+		},
 {{- end}}
 {{- if .ReadOnly}}
 		ReadOnly: true,

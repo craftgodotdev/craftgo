@@ -344,6 +344,38 @@ type Reply { text Text  base shop.Note }`,
 	}
 }
 
+// A prompt is no operation: a type, an enum, a scalar, a mixin or a generic instance only a prompt
+// uses leaves the document, and what a method uses as well stays as it is.
+func TestPromptsLeaveTheDocument(t *testing.T) {
+	const app = `package shop
+scalar Note string @maxLength(80)
+enum Why { Broken  Late }
+type Base { note Note? }
+service Orders {
+	get Find /find { request Base }
+	get Track /track/{why} { request Track  response Base }
+}
+type Track { why Why }`
+	want := documentOf(t, map[string]string{"shop/shop.craftgo": app})
+	mustContainAll(t, want, "Base:", "Note:", "Why:")
+	got := documentOf(t, map[string]string{
+		"shop/shop.craftgo": app,
+		"shop/assistant.craftgo": `package shop
+enum Pay { Card  Cash }
+type Ask<T> { Base  why Why  more T }
+@doc("Shopping.")
+mcp Assistant { @doc("Greet.") prompt Greet { request Ask<Pay>  response support.Text } }
+extend mcp Assistant {
+	@doc("Bye.") prompt Bye { request Base  response Note }
+	@doc("Find.") prompt Find { response support.Text }
+}`,
+		"support/s.craftgo": "package support\nscalar Text string",
+	})
+	if got != want {
+		t.Errorf("the prompts change the document:\n%s", firstDiff(want, got))
+	}
+}
+
 // A form is dropped under the name the document gives it where two packages share one.
 func TestAFormOfASharedNameLeavesTheDocument(t *testing.T) {
 	doc := genDoc(t, map[string]string{

@@ -139,8 +139,8 @@ func serverVariable(name string, rf semantic.ResolvedField, r *semantic.Resolver
 }
 
 // operation is a method of a service of the merged package, with its
-// operationId and the stem of its body component names, or a tool, which has
-// neither.
+// operationId and the stem of its body component names, or a member of an mcp
+// block, which has neither.
 type operation struct {
 	svc      *semantic.ServiceInfo
 	m        *ast.Method

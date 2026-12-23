@@ -20,8 +20,9 @@ type transportData struct {
 	// ServiceName is the logic type the handler calls.
 	ServiceName string
 	Verb        string
-	// ToolName is the name clients call a tool by, "" for a method.
-	ToolName string
+	// Member is the kind of a member of an mcp block and the name clients know it by, "" for a
+	// method.
+	Member string
 	// RequestType is the Go type the handler binds the request into.
 	RequestType string
 	// Doc heads the handler's doc comment ([docHead]).
@@ -167,8 +168,9 @@ func buildTransportData(m *ast.Method, decs []*ast.Decorator, imps importPaths, 
 		BindRequest:   mode.BindRequest(),
 		WriteResponse: mode.WriteResponse(),
 	}
-	if m.Verb == ast.VerbTool {
-		d.ToolName = idents.ToolName(m.Name)
+	switch m.Verb {
+	case ast.VerbTool, ast.VerbPrompt:
+		d.Member = m.Noun() + " " + idents.ToolName(m.Name)
 	}
 	if d.BindRequest {
 		d.RequestType = imports.named(m.Request)

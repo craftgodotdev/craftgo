@@ -21,6 +21,9 @@ func genBlocks(t *testing.T, cfg *config.Config, sources ...string) string {
 	for s := range projectSegments(proj, cfg.Output.FileCase) {
 		for m := range s.methods() {
 			schemas[m] = ClientDoc{InputSchema: `{"title":"` + m.Name + `"}`, FormSchema: `{"title":"` + m.Name + ` form"}`}
+			if m.Verb == ast.VerbPrompt && m.Request != nil {
+				schemas[m] = ClientDoc{Arguments: []Argument{{Name: "occasion", Description: "For \"what\".\n\nDefault: tea", Required: true}, {Name: "budget"}}}
+			}
 		}
 	}
 	for _, name := range proj.PackageNames() {
@@ -93,8 +96,8 @@ error Conflict Busy`)
 	expectGolden(t, "routes-assistant.go", src)
 }
 
-// The routes file of a block whose tools ask their user matches its golden: one that asks with a form
-// has the schema of the form, wherever the design declares the tool, and any other has none.
+// The routes file of a block with every kind of member matches its golden: the members keep the order
+// of the design, a tool that asks with a form has the schema of the form, and a prompt its arguments.
 func TestGenerateMCPMembers(t *testing.T) {
 	root := genBlocks(t, sampleConfig(), `package shop
 
@@ -102,9 +105,11 @@ middleware SignedIn
 middleware Audit
 
 type OrderReq { id string }
+type GiftReq { occasion string  budget int? }
 
 @doc("Help with orders.")
 @middlewares(SignedIn)
+@closedWorld
 mcp Concierge {
 	@doc("Give money back.")
 	@timeout(30s)
@@ -114,6 +119,11 @@ mcp Concierge {
 		request  OrderReq
 	}
 
+	@doc("Ideas for a gift.")
+	@summary("Gift ideas")
+	@middlewares(Audit)
+	prompt GiftIdeas { request GiftReq  response shared.Text }
+
 	@doc("Look an order up.")
 	@readOnly
 	tool FindOrder { request OrderReq  response shared.Order }
@@ -121,16 +131,58 @@ mcp Concierge {
 
 @group("orders")
 @middlewares(Audit)
+@idempotent
 extend mcp Concierge {
 	@doc("Cancel an order.")
 	@hidden
 	tool CancelOrder { ask shared.Form }
+
+	@doc("A thank-you note.")
+	@hidden
+	@timeout(5s)
+	prompt ThankYou { response shared.Text }
 }`, `package shared
+scalar Text string
 type Form { reason string }
 type Order { id string }`)
 	src := readGen(t, root, "internal/routes/concierge/routes.go")
 	mustParseGo(t, src)
 	expectGolden(t, "routes-concierge.go", src)
+}
+
+// A prompt's handler, whose comment names the prompt as clients do, reads the arguments as a GET's
+// reads its query, and its logic stub is a method's.
+func TestGenerateMCPHandlers(t *testing.T) {
+	proj, root := analyzeProject(t, `package shop
+scalar Text string
+type GiftReq { occasion string  budget int? }
+@doc("Shopping.")
+mcp Desk {
+	@doc("Ideas for a gift.")
+	prompt GiftIdeas { request GiftReq  response Text }
+	@doc("Give money back.")
+	tool RefundOrder { ask GiftReq }
+}`), t.TempDir()
+	if err := Generate(proj, nil, sampleConfig(), root, nil); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string][]string{
+		"internal/transport/desk/gift-ideas.go": {
+			"// Ideas for a gift.\n//\n// GiftIdeas returns the handler of prompt gift_ideas.\nfunc GiftIdeas(",
+			`_q := r.URL.Query()`,
+			`req.Occasion = _q.Get("occasion")`,
+			`server.WriteResponse(w, r, http.StatusOK, resp)`,
+		},
+		"internal/service/desk/gift-ideas.go": {
+			"// GiftIdeas implements Desk.GiftIdeas.\nfunc (l *GiftIdeasService) GiftIdeas(req *types.GiftReq) (*types.Text, error) {",
+		},
+		"internal/transport/desk/refund-order.go": {"// RefundOrder returns the handler of tool refund_order.\n"},
+		"internal/service/desk/refund-order.go":   {"func (l *RefundOrderService) RefundOrder() error {"},
+	} {
+		src := readGen(t, root, file)
+		mustParseGo(t, src)
+		mustContainAll(t, src, want...)
+	}
 }
 
 // A block has one routes file, in the directory of its first tool, for the tools of every @group:

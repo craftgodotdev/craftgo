@@ -24,6 +24,9 @@ func ToolSchemas(proj *semantic.Project) (map[*ast.Method]string, error) {
 		registry.resolver = semantic.NewResolver(proj, pkgName)
 		registry.inPlace = func(n *ast.NamedTypeRef) *openapi3.Schema { return argumentSchema(n, pkg, registry) }
 		for _, tool := range block.Methods {
+			if tool.Verb != ast.VerbTool {
+				continue
+			}
 			schema, err := schemaJSON(argumentObject(tool.Request, pkg, registry))
 			if err != nil {
 				return nil, fmt.Errorf("arguments of tool %s.%s: %w", block.Primary.Name, tool.Name, err)
@@ -100,22 +103,26 @@ func describe(s *openapi3.Schema, ds []*ast.Decorator) {
 // int enum by name, `1 = Low: The lowest.`, and a described one of a string
 // enum, `low: The lowest.`.
 func enumMeanings(ed *ast.EnumDecl) string {
-	named := semantic.EnumKind(ed) == ast.EnumInt
 	var lines []string
 	for _, v := range ed.EnumValues() {
-		line := semantic.EnumMemberWireString(v)
-		if named {
-			line += " = " + v.Name
-		}
-		desc := enumValueMeaning(v)
-		if desc != "" {
-			line += ": " + desc
-		}
-		if named || desc != "" {
+		if line := enumValueText(v); line != semantic.EnumMemberWireString(v) {
 			lines = append(lines, line)
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// enumValueText returns the wire value of v, with its name when that is a number,
+// and what it means.
+func enumValueText(v *ast.EnumValue) string {
+	text := semantic.EnumMemberWireString(v)
+	if v.Kind == ast.EnumInt {
+		text += " = " + v.Name
+	}
+	if meaning := enumValueMeaning(v); meaning != "" {
+		text += ": " + meaning
+	}
+	return text
 }
 
 // enumValueMeaning returns the `@doc` of v, and that it is deprecated, on one line.

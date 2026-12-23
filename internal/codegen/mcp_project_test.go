@@ -19,6 +19,7 @@ var deskSrc = []string{`package shop
 
 @doc("Orders of the signed-in customer.")
 @prefix("/mcp/desk")
+@closedWorld
 mcp Desk {
 	@doc("Give money back.")
 	tool RefundOrder {
@@ -38,6 +39,17 @@ mcp Desk {
 		ask      shared.Survey<shared.Size>
 		response shared.Survey<shared.Size>
 	}
+
+	@doc("Ideas for a gift.")
+	prompt GiftIdeas { request GiftReq  response shared.Text }
+}
+
+type GiftReq {
+	occasion string       @minLength(2)
+	size     shared.Size? @default(Large)
+	budget   uint8?       @doc("In euros.")
+	rate     float64?     @default(0.5)
+	wrap     bool?
 }
 
 type RefundOrderReq { orderId string }
@@ -98,6 +110,12 @@ var deskLogic = map[string]struct{ uses, body string }{
 		return nil, err
 	}
 	return &form, nil`},
+	"gift_ideas": {"encoding/json", `given, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	text := shared.Text("Gifts for " + string(given))
+	return &text, nil`},
 }
 
 const askImport = "github.com/craftgodotdev/craftgo/pkg/mcp"
@@ -239,6 +257,7 @@ func connect(t *testing.T, url string, answer func(*mcp.ElicitParams) *mcp.Elici
 func TestAGeneratedBlock(t *testing.T) {
 	url := serveDesk(t)
 	t.Run("tool", func(t *testing.T) { assertToolAsksItsUser(t, url) })
+	t.Run("prompt", func(t *testing.T) { assertPromptAnswersItsUser(t, url) })
 }
 
 // The answer reaches the logic in the type the design names, a user who declines ends the call, and
@@ -326,6 +345,50 @@ func assertToolAsksItsUser(t *testing.T, url string) {
 			}
 			if got, want := strings.Join(messages, " | "), strings.Join(c.messages, " | "); got != want {
 				t.Errorf("asked %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// A prompt answers with the text its logic returns; an argument that breaks its type or a rule of the
+// design is refused by its name.
+func assertPromptAnswersItsUser(t *testing.T, url string) {
+	session := connect(t, url, nil)
+	for name, c := range map[string]struct {
+		args       map[string]string
+		text, fail string
+	}{
+		"every argument": {
+			args: map[string]string{"occasion": "tea & <cake>", "size": "S", "budget": "40", "rate": "1.25", "wrap": "false"},
+			text: `Gifts for {"occasion":"tea \u0026 \u003ccake\u003e","size":"S","budget":40,"rate":1.25,"wrap":false}`,
+		},
+		"the defaults": {
+			args: map[string]string{"occasion": "tea"},
+			text: `Gifts for {"occasion":"tea","size":"L","rate":0.5}`,
+		},
+		"empty ones": {
+			args: map[string]string{"occasion": "tea", "size": "", "budget": ""},
+			text: `Gifts for {"occasion":"tea","size":"L","rate":0.5}`,
+		},
+		"a broken rule": {args: map[string]string{"occasion": "x"}, fail: "occasion: length less than 2"},
+		"no enum value": {args: map[string]string{"occasion": "tea", "size": "M"}, fail: "size: must be one of [S L]"},
+		"no number":     {args: map[string]string{"occasion": "tea", "budget": "300"}, fail: "budget: 300 is out of range for uint8"},
+		"none it takes": {args: map[string]string{"occasion": "tea", "colour": "red"}, fail: "colour: unknown argument"},
+		"a missing one": {fail: `missing required argument "occasion"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "gift_ideas", Arguments: c.args})
+			if c.fail != "" {
+				if err == nil || !strings.Contains(err.Error(), c.fail) {
+					t.Errorf("answered %v, want an error with %q", err, c.fail)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text := res.Messages[0].Content.(*mcp.TextContent).Text; len(res.Messages) != 1 || res.Messages[0].Role != "user" || text != c.text {
+				t.Errorf("answered %d messages, first %s of %s\nwant one %s of user", len(res.Messages), text, res.Messages[0].Role, c.text)
 			}
 		})
 	}

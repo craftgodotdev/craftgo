@@ -1,7 +1,9 @@
 // Package docs emits the OpenAPI 3.1 document of a design's HTTP surface and
-// the schemas of what its tools take ([ToolSchemas]) and ask the user for
-// ([FormSchemas]). The document merges the project's packages into one component
-// namespace; all come from the analysed project and the manifest alone.
+// what the clients of its mcp blocks are told of the types of the members: the
+// schemas of what a tool takes ([ToolSchemas]) and asks the user for
+// ([FormSchemas]), and the arguments of a prompt ([PromptArguments]). The
+// document merges the project's packages into one component namespace; all come
+// from the analysed project and the manifest alone.
 package docs
 
 import (
@@ -69,8 +71,8 @@ func buildProjectDocument(proj *semantic.Project, cfg *config.Config) (*openapi3
 	if dups := projectMergeCollisions(proj); len(dups) > 0 {
 		return nil, mergeCollisionError(dups)
 	}
-	pkg, tools := mergeProjectForOpenAPI(proj)
-	return buildOpenAPIDoc(pkg, tools, cfg)
+	pkg, members := mergeProjectForOpenAPI(proj)
+	return buildOpenAPIDoc(pkg, members, cfg)
 }
 
 // mergeCollisionError is the error for the names [projectMergeCollisions]
@@ -79,9 +81,10 @@ func mergeCollisionError(dups []string) error {
 	return fmt.Errorf("cross-package OpenAPI name collision: %s - a type/enum/error/scalar in one package disambiguates to a component name another package already declares, which would silently drop one schema and advertise the wrong shape. Rename one of the clashing declarations", strings.Join(dups, ", "))
 }
 
-// buildOpenAPIDoc builds pkg's document, without what only tools use; its
-// title, unless the manifest sets one, is the package name, else "design".
-func buildOpenAPIDoc(pkg *semantic.Package, tools []operation, cfg *config.Config) (*openapi3.T, error) {
+// buildOpenAPIDoc builds pkg's document, without what only members, those of mcp
+// blocks, use; its title, unless the manifest sets one, is the package name, else
+// "design".
+func buildOpenAPIDoc(pkg *semantic.Package, members []operation, cfg *config.Config) (*openapi3.T, error) {
 	if errs := validateSecuritySchemes(cfg, usedSecuritySchemes(pkg)); len(errs) > 0 {
 		return nil, fmt.Errorf("security scheme errors:\n  %s", strings.Join(errs, "\n  "))
 	}
@@ -102,7 +105,7 @@ func buildOpenAPIDoc(pkg *semantic.Package, tools []operation, cfg *config.Confi
 	names := &schemaNames{}
 	addSchemas(doc, pkg, registry, names)
 	ops, uses, shared := addPaths(doc, pkg, registry, names)
-	uses.hidden = append(uses.hidden, tools...)
+	uses.hidden = append(uses.hidden, members...)
 	if base := serverPath(cfg.OpenAPI.BasePath); base != "" {
 		doc.Servers = openapi3.Servers{basePathServer(base, ops, registry.resolver)}
 	}

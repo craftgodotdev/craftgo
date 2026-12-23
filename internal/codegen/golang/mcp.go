@@ -16,30 +16,39 @@ import (
 type mcpEntry struct {
 	Pattern                     string
 	Name, Version, Instructions string
-	Tools                       []toolEntry
+	Members                     []memberEntry
 	Middlewares                 string
 }
 
 // ClientDoc is what the types of a member of an mcp block tell its clients: of a tool the JSON
-// Schema of its arguments and that of the form it asks the user with, "" for none.
+// Schema of its arguments and that of the form it asks the user with, "" for none, and of a prompt
+// its arguments.
 type ClientDoc struct {
 	InputSchema, FormSchema string
+	Arguments               []Argument
 }
 
-// toolEntry is one mcp.Tool of an [mcpEntry]; the schemas, Timeout and Handler are Go expressions,
-// FormSchema and Timeout "" for none, and Middlewares is as in [routeEntry].
-type toolEntry struct {
-	Name, Title, Description                            string
+// Argument is one mcp.Argument of a prompt.
+type Argument struct {
+	Name, Description string
+	Required          bool
+}
+
+// memberEntry is one member of an [mcpEntry], Kind its type in pkg/mcp; the schemas, Timeout and
+// Handler are Go expressions, "" for none, and Middlewares is as in [routeEntry].
+type memberEntry struct {
+	Kind, Name, Title, Description                      string
 	InputSchema, FormSchema                             string
+	Arguments                                           []Argument
 	ReadOnly, Additive, Idempotent, ClosedWorld, Hidden bool
 	Timeout                                             string
 	Errors                                              map[string]string
 	Middlewares, Handler                                string
 }
 
-// buildMCPEntry renders the mcp block of s: every tool it has, whatever segment the tool's handler
-// is in. The block's @middlewares run on the route and a tool's own around the tool, without those
-// the route ran.
+// buildMCPEntry renders the mcp block of s: every member it has, whatever segment the member's
+// handler is in. The block's @middlewares run on the route and a member's own around the member,
+// without those the route ran.
 func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *importSet, docs map[*ast.Method]ClientDoc) mcpEntry {
 	imports.use(mcpImport)
 	block := s.svc.Primary
@@ -57,28 +66,33 @@ func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *i
 		dir := outputsOf(cfg).transport.sub(route.OutputSegment(s.name, group, cfg.Output.FileCase))
 		own := slices.DeleteFunc(middlewareNames(s.svc, m), func(name string) bool { return slices.Contains(onRoute, name) })
 		summary, _ := ast.StringArg(decs, "summary")
-		t := toolEntry{
+		entry := memberEntry{
+			Kind:        idents.PascalCase(m.Noun()),
 			Name:        idents.ToolName(m.Name),
 			Title:       cmp.Or(strings.TrimSpace(summary), idents.ToolTitle(m.Name)),
 			Description: strings.TrimSpace(semantic.DescriptionOrDeprecated(decs, nil)),
-			InputSchema: rawString(docs[m].InputSchema),
+			Arguments:   docs[m].Arguments,
 			ReadOnly:    ast.HasDecorator(decs, "readOnly"),
 			Additive:    ast.HasDecorator(decs, "additive"),
 			Idempotent:  ast.HasDecorator(decs, "idempotent"),
-			ClosedWorld: s.svc.ClosedWorld(m),
 			Hidden:      s.svc.Hidden(m),
 			Errors:      errorTexts(decs, s.pkg.Name, r.Project()),
 			Middlewares: buildMiddlewareArgs(own),
 			Handler:     imports.add(transportAlias(group), dir.pkg) + "." + m.Name + "(svcCtx)",
 		}
+		if m.Verb == ast.VerbTool {
+			// The block's @closedWorld is about its tools alone.
+			entry.ClosedWorld = s.svc.ClosedWorld(m)
+			entry.InputSchema = rawString(docs[m].InputSchema)
+		}
 		if m.Ask != nil {
-			t.FormSchema = rawString(docs[m].FormSchema)
+			entry.FormSchema = rawString(docs[m].FormSchema)
 		}
 		if d, ok := semantic.DurationArg(firstArg(decs, "timeout")); ok {
 			imports.use("time")
-			t.Timeout = formatDurationGo(d)
+			entry.Timeout = formatDurationGo(d)
 		}
-		e.Tools = append(e.Tools, t)
+		e.Members = append(e.Members, entry)
 	}
 	return e
 }
