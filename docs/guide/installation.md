@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Go 1.26.11 or later
+- Go 1.26.12 or later
 - macOS, Linux or Windows
 
 ## CLI

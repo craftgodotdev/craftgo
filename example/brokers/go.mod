@@ -1,6 +1,6 @@
 module github.com/craftgodotdev/craftgo/example/brokers
 
-go 1.26.11
+go 1.26.12
 
 replace github.com/craftgodotdev/craftgo/pkg/events => ../../pkg/events
 
@@ -31,5 +31,5 @@ require (
 	go.uber.org/multierr v1.10.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	golang.org/x/crypto v0.55.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 )
