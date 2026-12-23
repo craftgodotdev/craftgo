@@ -46,9 +46,9 @@ func (p Prompt) member() member {
 	return member{kind: "prompt", name: p.Name, hidden: p.Hidden, timeout: p.Timeout, handler: p.Handler}
 }
 
-func (p Prompt) serve(s *sdk.Server, m member) {
+func (p Prompt) serve(b *block, m member) {
 	m.handler = p.Middlewares.Then(p.Handler)
-	s.AddPrompt(p.declaration(), func(ctx context.Context, _ *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
+	b.AddPrompt(p.declaration(), func(ctx context.Context, _ *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
 		in := exchangeOf(ctx)
 		given, query := in.arguments(), url.Values{}
 		for _, name := range slices.Sorted(maps.Keys(given)) {

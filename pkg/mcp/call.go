@@ -142,14 +142,17 @@ func (w *response) AddAccessFields(fields ...log.Field) { w.access = append(w.ac
 var unescape = strings.NewReplacer(`\\`, `\\`, `\u003c`, "<", `\u003e`, ">", `\u0026`, "&")
 
 // text returns the body as the model reads it: a JSON string as its own text, unless that is empty,
-// and anything else without the escapes of HTML.
+// and anything else as json does.
 func (w *response) text() string {
 	var s string
 	if json.Unmarshal(w.body.Bytes(), &s) == nil && s != "" {
 		return s
 	}
-	return unescape.Replace(strings.TrimSpace(w.body.String()))
+	return w.json()
 }
+
+// json returns the body without the escapes of HTML.
+func (w *response) json() string { return unescape.Replace(strings.TrimSpace(w.body.String())) }
 
 // plain returns the body as text does, but an empty JSON string as the empty text it is.
 func (w *response) plain() string {

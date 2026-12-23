@@ -1,6 +1,7 @@
 // Package mcp serves the members of an `mcp` block over the Model Context Protocol. A member is the
 // HTTP handler generated for it: a message reaches the handler as the block's own request with the
-// arguments for a JSON body or a query, and what the handler writes is the text of the result.
+// arguments for a JSON body, a query or path values, and what the handler writes is the text of the
+// result.
 package mcp
 
 import (
@@ -31,12 +32,12 @@ type Info struct {
 	Instructions string
 }
 
-// Member is what a block serves: a [Tool] or a [Prompt].
+// Member is what a block serves: a [Tool], a [Prompt] or a [Resource].
 type Member interface {
 	// member returns what the member has whatever its kind.
 	member() member
-	// serve adds the member to s. m is what member returns, with the deadline that holds for it.
-	serve(s *sdk.Server, m member)
+	// serve adds the member to b. m is what member returns, with the deadline that holds for it.
+	serve(b *block, m member)
 }
 
 // member is what the kinds of a block's members share.
@@ -48,22 +49,31 @@ type member struct {
 	handler    http.Handler
 }
 
+// block is what Handler adds the members to.
+type block struct {
+	*sdk.Server
+	resources http.ServeMux // a reader for each, by the scheme and the path of its URI
+}
+
 // memberName matches the names the protocol allows a tool, which every kind keeps to.
 var memberName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
+// cacheScope has no cache hand a result to anyone but the user it answers.
+const cacheScope = "private"
+
 // Handler serves members on a POST route of srv over the Streamable HTTP transport, one JSON answer
 // to one message and no session. A default handler timeout srv has at the call holds the route too,
-// stretched to the longest Timeout of members. It panics on a member no client can call, and on two
-// of one name.
+// stretched to the longest Timeout of members. It panics on a member no client can ask for, on two of
+// one name, and on two resources that would answer one URI.
 //
 // A browser page of another origin is refused, 403, unless [server.Server.SetCORS] allows it, with
 // Mcp-Protocol-Version, Mcp-Method and Mcp-Name among its AllowedHeaders, which no preset has.
 func Handler(srv *server.Server, info Info, members ...Member) http.Handler {
-	s := sdk.NewServer(&sdk.Implementation{Name: info.Name, Version: info.Version}, &sdk.ServerOptions{
+	b := &block{Server: sdk.NewServer(&sdk.Implementation{Name: info.Name, Version: info.Version}, &sdk.ServerOptions{
 		Instructions: info.Instructions,
 		Capabilities: capabilities(members),
-		SetCacheable: func(_ context.Context, _ sdk.Request, c *sdk.Cacheable) { c.CacheScope = "private" },
-	})
+		SetCacheable: func(_ context.Context, _ sdk.Request, c *sdk.Cacheable) { c.CacheScope = cacheScope },
+	})}
 	timeout := srv.DefaultHandlerTimeout()
 	limit := timeout
 	named := map[string]member{}
@@ -84,10 +94,10 @@ func Handler(srv *server.Server, info Info, members ...Member) http.Handler {
 			limit = max(limit, m.timeout)
 		}
 		m.timeout = cmp.Or(m.timeout, timeout)
-		one.serve(s, m)
+		one.serve(b, m)
 	}
-	s.AddReceivingMiddleware(unlist(named))
-	transport := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, &sdk.StreamableHTTPOptions{
+	b.AddReceivingMiddleware(unlist(named), b.read)
+	transport := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return b.Server }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
 		// The route's body cap and originAllowed stand in for these two guards of the SDK's.
@@ -111,6 +121,8 @@ func capabilities(members []Member) *sdk.ServerCapabilities {
 			c.Tools = &sdk.ToolCapabilities{}
 		case "prompt":
 			c.Prompts = &sdk.PromptCapabilities{}
+		case "resource":
+			c.Resources = &sdk.ResourceCapabilities{}
 		}
 	}
 	if len(members) == 0 {
@@ -132,6 +144,10 @@ func unlist(members map[string]member) sdk.Middleware {
 				l.Tools = slices.DeleteFunc(l.Tools, func(t *sdk.Tool) bool { return members[t.Name].hidden })
 			case *sdk.ListPromptsResult:
 				l.Prompts = slices.DeleteFunc(l.Prompts, func(p *sdk.Prompt) bool { return members[p.Name].hidden })
+			case *sdk.ListResourcesResult:
+				l.Resources = slices.DeleteFunc(l.Resources, func(r *sdk.Resource) bool { return members[r.Name].hidden })
+			case *sdk.ListResourceTemplatesResult:
+				l.ResourceTemplates = slices.DeleteFunc(l.ResourceTemplates, func(r *sdk.ResourceTemplate) bool { return members[r.Name].hidden })
 			}
 			return res, nil
 		}

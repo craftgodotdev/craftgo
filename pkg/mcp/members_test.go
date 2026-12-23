@@ -48,6 +48,14 @@ var kinds = map[string]struct {
 			return message(ctx, url, version, "prompts/get", "1", map[string]any{"name": "one"})
 		},
 	},
+	"resource": {
+		func(h http.HandlerFunc, timeout time.Duration, chain server.Chain) Member {
+			return Resource{Name: "one", URI: "shop://one/{id}", MIMEType: "text/plain", Timeout: timeout, Middlewares: chain, Handler: h}
+		},
+		func(ctx context.Context, url, version string) *http.Request {
+			return readOf(ctx, url, version, "shop://one/7")
+		},
+	},
 }
 
 // errorIn returns the code and the text of the protocol error that body is.
@@ -67,7 +75,9 @@ func errorIn(t *testing.T, body string) (code int, text string) {
 
 // A block announces the kinds it has and no list that changes: tools too when it has no member.
 func TestCapabilities(t *testing.T) {
-	find, greet := tool("find", echo), Prompt{Name: "greet", Handler: http.HandlerFunc(echo)}
+	h := http.HandlerFunc(echo)
+	find, greet := tool("find", echo), Prompt{Name: "greet", Handler: h}
+	catalog, product := Resource{Name: "catalog", URI: "shop://catalog", Handler: h}, Resource{Name: "product", URI: "shop://products/{id}", Handler: h}
 	for name, tc := range map[string]struct {
 		members []Member
 		want    string
@@ -75,8 +85,10 @@ func TestCapabilities(t *testing.T) {
 		"none":             {nil, `{"tools":{}}`},
 		"tools":            {[]Member{find, tool("echo", echo)}, `{"tools":{}}`},
 		"prompts":          {[]Member{greet}, `{"prompts":{}}`},
-		"all":              {[]Member{greet, find}, `{"prompts":{},"tools":{}}`},
-		"pointers to them": {[]Member{&greet, &find}, `{"prompts":{},"tools":{}}`},
+		"a resource":       {[]Member{catalog}, `{"resources":{}}`},
+		"a template":       {[]Member{product}, `{"resources":{}}`},
+		"all":              {[]Member{product, greet, find, catalog}, `{"prompts":{},"resources":{},"tools":{}}`},
+		"pointers to them": {[]Member{&product, &greet, &find}, `{"prompts":{},"resources":{},"tools":{}}`},
 	} {
 		url, _ := serveMembers(t, server.New(nil), tc.members...)
 		for _, version := range versions {
@@ -98,6 +110,7 @@ func TestCapabilities(t *testing.T) {
 // A member of any kind that cannot be served stops the boot.
 func TestHandlerPanicsOnAnUnusableMember(t *testing.T) {
 	ok := Prompt{Name: "ok", Handler: http.HandlerFunc(echo)}
+	at := func(name, uri string) Resource { return Resource{Name: name, URI: uri, Handler: ok.Handler} }
 	formed := func(schema string) Tool {
 		return Tool{Name: "formed", InputSchema: `{"type":"object"}`, FormSchema: schema, Handler: tool("", echo).Handler}
 	}
@@ -105,12 +118,29 @@ func TestHandlerPanicsOnAnUnusableMember(t *testing.T) {
 		members []Member
 		want    string
 	}{
-		"half a form schema":                {[]Member{formed(`{"type":"object"`)}, "mcp: form schema of tool formed: unexpected end of JSON input"},
-		"one of text":                       {[]Member{formed(`"text"`)}, "mcp: form schema of tool formed: "},
-		"two prompts of one name":           {[]Member{ok, ok}, "mcp: two prompts are named ok"},
-		"a tool and a prompt of one name":   {[]Member{tool("ok", echo), ok}, "mcp: a tool and a prompt are named ok"},
-		"a prompt with a space in its name": {[]Member{Prompt{Name: "say hi", Handler: ok.Handler}}, "mcp: a prompt cannot be named say hi"},
-		"a prompt without a handler":        {[]Member{Prompt{Name: "bare"}}, "mcp: prompt bare has no handler"},
+		"half a form schema":                   {[]Member{formed(`{"type":"object"`)}, "mcp: form schema of tool formed: unexpected end of JSON input"},
+		"one of text":                          {[]Member{formed(`"text"`)}, "mcp: form schema of tool formed: "},
+		"two prompts of one name":              {[]Member{ok, ok}, "mcp: two prompts are named ok"},
+		"a tool and a prompt of one name":      {[]Member{tool("ok", echo), ok}, "mcp: a tool and a prompt are named ok"},
+		"two resources of one URI":             {[]Member{at("a", "shop://a"), at("b", "shop://a")}, `mcp: resource b: pattern "shop/a" `},
+		"two that differ in a variable's name": {[]Member{at("a", "shop://a/{x}"), at("b", "shop://a/{y}")}, `mcp: resource b: pattern "shop/a/{y}" `},
+		"two that share a URI":                 {[]Member{at("a", "shop://a/{x}"), at("b", "shop://{y}/b")}, `mcp: resource b: pattern "shop/{y}/b" `},
+		"a URI without a scheme":               {[]Member{at("a", "products/{id}")}, `mcp: resource a: "products/{id}" is no URI of the form scheme://path/{variable}`},
+		"one of a scheme that is none":         {[]Member{at("a", "1shop://a/{x}")}, `mcp: resource a: "1shop://a/{x}" is no URI`},
+		"one without a path":                   {[]Member{at("a", "shop://")}, `mcp: resource a: "shop://" is no URI`},
+		"one with a slash at its end":          {[]Member{at("a", "shop://a/")}, `mcp: resource a: "shop://a/" is no URI`},
+		"one of a path to clean":               {[]Member{at("a", "shop://a/../b")}, `mcp: resource a: "shop://a/../b" is no URI`},
+		"one with a query":                     {[]Member{at("a", "shop://a?b={c}")}, `mcp: resource a: "shop://a?b={c}" is no URI`},
+		"one of a bad escape":                  {[]Member{at("a", "shop://a/%zz")}, `mcp: resource a: parse "shop://a/%zz": invalid URL escape`},
+		"a variable without a name":            {[]Member{at("a", "shop://a/{}")}, `mcp: resource a: parsing "shop/a/{}"`},
+		"a variable twice":                     {[]Member{at("a", "shop://{x}/{x}")}, `mcp: resource a: parsing "shop/{x}/{x}"`},
+		"a variable in a segment":              {[]Member{at("a", "shop://a-{x}")}, `mcp: resource a: parsing "shop/a-{x}"`},
+		"a variable for the rest":              {[]Member{at("a", "shop://a/{x...}")}, `mcp: resource a: URI template "shop://a/{x...}" is invalid`},
+		"a prompt with a space in its name":    {[]Member{Prompt{Name: "say hi", Handler: ok.Handler}}, "mcp: a prompt cannot be named say hi"},
+		"a resource and a prompt of one name":  {[]Member{at("ok", "shop://ok"), ok}, "mcp: a resource and a prompt are named ok"},
+		"a resource without a name":            {[]Member{at("", "shop://ok")}, "mcp: a resource cannot be named "},
+		"a resource without a handler":         {[]Member{Resource{Name: "bare", URI: "shop://bare"}}, "mcp: resource bare has no handler"},
+		"a prompt without a handler":           {[]Member{Prompt{Name: "bare"}}, "mcp: prompt bare has no handler"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
@@ -134,12 +164,17 @@ func TestLists(t *testing.T) {
 			{Name: "order", Description: "Order that is late.", Required: true}, {Name: "tone"},
 		}},
 		Prompt{Name: "draft", Hidden: true, Handler: h},
+		Resource{Name: "catalog", Title: "All <products>", Description: "What is for sale.", URI: "shop://catalog", MIMEType: "application/json", Handler: h},
+		Resource{Name: "about", URI: "shop://about", Handler: h},
+		Resource{Name: "stock", URI: "shop://stock", Hidden: true, Handler: h},
+		Resource{Name: "product", Title: "Product", Description: "One product.", URI: "shop://products/{id}", MIMEType: "text/plain", Handler: h},
+		Resource{Name: "price", URI: "shop://products/{id}/price", Hidden: true, Handler: h},
 	)
 	for method, want := range map[string]string{
 		"tools/list":               `"tools":[]`,
 		"prompts/list":             `"prompts":[{"arguments":[{"name":"order","description":"Order that is late.","required":true},{"name":"tone"}],"description":"A letter for a late order.","name":"apology","title":"Say <sorry>"},{"name":"greet"}]`,
-		"resources/list":           `"resources":[]`,
-		"resources/templates/list": `"resourceTemplates":[]`,
+		"resources/list":           `"resources":[{"name":"about","uri":"shop://about"},{"description":"What is for sale.","mimeType":"application/json","name":"catalog","title":"All <products>","uri":"shop://catalog"}]`,
+		"resources/templates/list": `"resourceTemplates":[{"description":"One product.","mimeType":"text/plain","name":"product","title":"Product","uriTemplate":"shop://products/{id}"}]`,
 	} {
 		for _, version := range versions {
 			if _, body := send(t, message(t.Context(), url, version, method, "1", nil)); !strings.Contains(body, want) {
@@ -184,8 +219,12 @@ func TestFailureOfAMember(t *testing.T) {
 					srv.Handle("POST /mcp/shop", Handler(srv, Info{Name: "shop", Version: "1"}, k.member(tc.h, 0, nil)))
 					rec := httptest.NewRecorder()
 					srv.Handler().ServeHTTP(rec, k.ask(t.Context(), "http://x/mcp/shop", version))
-					if code, text := errorIn(t, rec.Body.String()); code != tc.code || text != tc.text {
-						t.Errorf("error %d %q, want %d %q", code, text, tc.code, tc.text)
+					want := tc.text
+					if kind == "resource" && tc.status == http.StatusNotFound {
+						want = "Resource not found"
+					}
+					if code, text := errorIn(t, rec.Body.String()); code != tc.code || text != want {
+						t.Errorf("error %d %q, want %d %q", code, text, tc.code, want)
 					}
 					var others []string
 					lines := logs.All()

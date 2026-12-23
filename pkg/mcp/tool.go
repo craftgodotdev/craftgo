@@ -46,7 +46,7 @@ func (t Tool) member() member {
 	return member{kind: "tool", name: t.Name, hidden: t.Hidden, timeout: t.Timeout, errors: t.Errors, handler: t.Handler}
 }
 
-func (t Tool) serve(s *sdk.Server, m member) {
+func (t Tool) serve(b *block, m member) {
 	var args schema
 	if err := json.Unmarshal([]byte(t.InputSchema), &args); err != nil {
 		panic("mcp: input schema of tool " + t.Name + ": " + err.Error())
@@ -59,7 +59,7 @@ func (t Tool) serve(s *sdk.Server, m member) {
 		}
 	}
 	m.handler = t.Middlewares.Then(args.checked(t.Handler))
-	s.AddTool(t.declaration(), func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+	b.AddTool(t.declaration(), func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		body := []byte(req.Params.Arguments)
 		if len(body) == 0 || string(body) == "null" {
 			body = []byte("{}")
