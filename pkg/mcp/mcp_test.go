@@ -104,7 +104,7 @@ func TestHandlerPanicsOnAnUnusableTool(t *testing.T) {
 					t.Errorf("panic %q, want %q", got, tc.want)
 				}
 			}()
-			Handler(server.New(nil), Info{Name: "desk", Version: "1"}, tc.tools...)
+			Handler(server.New(nil), Info{Name: "desk", Version: "1"}, members(tc.tools)...)
 		})
 	}
 	Handler(server.New(nil), Info{Name: "desk", Version: "1"}, ok, named(strings.Repeat("a", 128)), named("A.b-c_9"))

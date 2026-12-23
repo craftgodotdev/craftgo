@@ -58,7 +58,7 @@ func echo(w http.ResponseWriter, r *http.Request) {
 // test calls too, returns once every request has been answered.
 func serve(t *testing.T, srv *server.Server, tools ...Tool) (url string, stop func()) {
 	t.Helper()
-	srv.Handle("POST /mcp/desk", Handler(srv, Info{Name: "desk", Version: "1.2.0", Instructions: "Orders of the signed-in customer."}, tools...))
+	srv.Handle("POST /mcp/desk", Handler(srv, Info{Name: "desk", Version: "1.2.0", Instructions: "Orders of the signed-in customer."}, members(tools)...))
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(func() {
 		// A call that hangs has failed the test, and would hang Close too.

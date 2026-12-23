@@ -30,43 +30,34 @@ type Info struct {
 	Instructions string
 }
 
-// Tool is one tool of a block.
-type Tool struct {
-	// Name is 1 to 128 ASCII letters, digits, '_', '-' or '.'.
-	Name, Title, Description string
-	// InputSchema is the JSON Schema of the arguments, an object. The model reads all of it; a call is
-	// held only to its names, by properties, additionalProperties and items. Handler checks the values.
-	InputSchema string
-	// What a client may count on: the tool changes nothing, only adds, does no more when repeated,
-	// reaches nothing outside the app. Of one left unset it is told the opposite.
-	ReadOnly, Additive, Idempotent, ClosedWorld bool
-	// Hidden leaves the tool out of the list; a call to it is answered.
-	Hidden bool
-	// Timeout is the deadline of a call; 0 leaves it the server's default handler timeout. A client
-	// that closes the request of a call ends it before that; notifications/cancelled does not, as
-	// without a session that message finds no call.
-	Timeout time.Duration
-	// Errors is the @doc of the errors the tool names, by code. A failed call gives it for the
-	// error's message.
-	Errors map[string]string
-	// Middlewares run around each call, outermost first, one whose arguments are refused included.
-	Middlewares server.Chain
-	// Handler answers a call, a POST with the arguments for a JSON body. The model gets the text of
-	// its body, and none of its headers.
-	Handler http.Handler
+// Member is what a block serves: a [Tool].
+type Member interface {
+	// member returns what the member has whatever its kind.
+	member() member
+	// serve adds the member to s. m is what member returns, with the deadline that holds for it.
+	serve(s *sdk.Server, m member)
 }
 
-// toolName matches the names the protocol allows a tool.
-var toolName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+// member is what the kinds of a block's members share.
+type member struct {
+	kind, name string
+	hidden     bool
+	timeout    time.Duration     // the deadline of a run of handler, 0 for none
+	errors     map[string]string // what the client is told in place of an error's message, by its code
+	handler    http.Handler
+}
 
-// Handler serves tools on a POST route of srv over the Streamable HTTP transport, one JSON answer
+// memberName matches the names the protocol allows a tool, which every kind keeps to.
+var memberName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+
+// Handler serves members on a POST route of srv over the Streamable HTTP transport, one JSON answer
 // to one message and no session. A default handler timeout srv has at the call holds the route too,
-// stretched to the longest Timeout of tools. It panics on a tool no client can call, and on two of
-// one name.
+// stretched to the longest Timeout of members. It panics on a member no client can call, and on two
+// of one name.
 //
 // A browser page of another origin is refused, 403, unless [server.Server.SetCORS] allows it, with
 // Mcp-Protocol-Version, Mcp-Method and Mcp-Name among its AllowedHeaders, which no preset has.
-func Handler(srv *server.Server, info Info, tools ...Tool) http.Handler {
+func Handler(srv *server.Server, info Info, members ...Member) http.Handler {
 	s := sdk.NewServer(&sdk.Implementation{Name: info.Name, Version: info.Version}, &sdk.ServerOptions{
 		Instructions: info.Instructions,
 		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
@@ -74,23 +65,25 @@ func Handler(srv *server.Server, info Info, tools ...Tool) http.Handler {
 	})
 	timeout := srv.DefaultHandlerTimeout()
 	limit := timeout
-	hidden := map[string]bool{}
-	for _, t := range tools {
-		switch _, taken := hidden[t.Name]; {
+	named := map[string]member{}
+	for _, one := range members {
+		m := one.member()
+		switch _, taken := named[m.name]; {
 		case taken:
-			panic("mcp: two tools are named " + t.Name)
-		case !toolName.MatchString(t.Name):
-			panic("mcp: a tool cannot be named " + t.Name)
-		case t.Handler == nil:
-			panic("mcp: tool " + t.Name + " has no handler")
+			panic("mcp: two " + m.kind + "s are named " + m.name)
+		case !memberName.MatchString(m.name):
+			panic("mcp: a " + m.kind + " cannot be named " + m.name)
+		case m.handler == nil:
+			panic("mcp: " + m.kind + " " + m.name + " has no handler")
 		}
-		hidden[t.Name] = t.Hidden
-		s.AddTool(t.declaration(), t.call(cmp.Or(t.Timeout, timeout)))
+		named[m.name] = m
 		if timeout > 0 {
-			limit = max(limit, t.Timeout)
+			limit = max(limit, m.timeout)
 		}
+		m.timeout = cmp.Or(m.timeout, timeout)
+		one.serve(s, m)
 	}
-	s.AddReceivingMiddleware(unlist(hidden))
+	s.AddReceivingMiddleware(unlist(named))
 	transport := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, &sdk.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -105,31 +98,13 @@ func Handler(srv *server.Server, info Info, tools ...Tool) http.Handler {
 	return server.WithLimits(messages(transport), server.Limits{Timeout: limit})
 }
 
-// declaration returns what the list tells of t.
-func (t Tool) declaration() *sdk.Tool {
-	destructive, open := !t.ReadOnly && !t.Additive, !t.ClosedWorld
-	return &sdk.Tool{
-		Name:        t.Name,
-		Title:       t.Title,
-		Description: t.Description,
-		InputSchema: json.RawMessage(t.InputSchema),
-		Annotations: &sdk.ToolAnnotations{
-			Title:           t.Title,
-			ReadOnlyHint:    t.ReadOnly,
-			DestructiveHint: &destructive,
-			IdempotentHint:  t.Idempotent,
-			OpenWorldHint:   &open,
-		},
-	}
-}
-
-// unlist leaves the hidden tools out of the list.
-func unlist(hidden map[string]bool) sdk.Middleware {
+// unlist leaves the hidden members, all by their names, out of the lists.
+func unlist(members map[string]member) sdk.Middleware {
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 			res, err := next(ctx, method, req)
 			if l, ok := res.(*sdk.ListToolsResult); ok && err == nil {
-				l.Tools = slices.DeleteFunc(l.Tools, func(t *sdk.Tool) bool { return hidden[t.Name] })
+				l.Tools = slices.DeleteFunc(l.Tools, func(t *sdk.Tool) bool { return members[t.Name].hidden })
 			}
 			return res, err
 		}
@@ -147,6 +122,16 @@ type exchangeKey struct{}
 // exchangeOf returns the exchange of the message the SDK handles under ctx.
 func exchangeOf(ctx context.Context) exchange { return ctx.Value(exchangeKey{}).(exchange) }
 
+// request returns a copy of the request for a member's handler, without what the headers say of the
+// message's own body and answer. Its context ends once the client leaves, which the SDK's does not.
+func (x exchange) request() *http.Request {
+	r := x.r.Clone(x.r.Context())
+	for _, name := range []string{"Content-Length", "Content-Encoding", "Accept-Encoding"} {
+		r.Header.Del(name)
+	}
+	return r
+}
+
 // messages hands transport each request that is one message and may come from where it does, and
 // answers any other itself.
 func messages(transport http.Handler) http.Handler {
@@ -160,7 +145,7 @@ func messages(transport http.Handler) http.Handler {
 			server.WriteValidationError(w, r, err)
 			return
 		}
-		// One POST would run any number of tools past the route's middlewares.
+		// One POST would run any number of members past the route's middlewares.
 		if bytes.HasPrefix(bytes.TrimSpace(body), []byte("[")) {
 			server.WriteError(w, r, refusal{http.StatusBadRequest, "batch requests are not supported"})
 			return
@@ -168,9 +153,9 @@ func messages(transport http.Handler) http.Handler {
 		// The transport writes from a goroutine of its own, where a panic of a writer the route's
 		// middlewares put around w would end the process.
 		out := &response{header: w.Header()}
-		// Once its context ends, the transport drops the tool's answer for an empty 200. This one ends
-		// when that answer is there, and with it what the transport still runs for the request; the
-		// tool itself runs under the request's context.
+		// Once its context ends, the transport drops the member's answer for an empty 200. This one
+		// ends when that answer is there, and with it what the transport still runs for the request;
+		// the member itself runs under the request's context.
 		ctx, done := context.WithCancel(context.WithoutCancel(r.Context()))
 		defer done()
 		in := r.WithContext(context.WithValue(ctx, exchangeKey{}, exchange{w: out, r: r}))

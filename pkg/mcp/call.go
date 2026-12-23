@@ -6,56 +6,31 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"runtime/debug"
 	"strconv"
 	"strings"
-	"time"
-
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/craftgodotdev/craftgo/pkg/log"
 	"github.com/craftgodotdev/craftgo/pkg/server"
 )
 
-// call returns what answers a call to t: its handler within its middlewares, under a deadline of
-// timeout unless that is 0.
-func (t Tool) call(timeout time.Duration) sdk.ToolHandler {
-	var args schema
-	if err := json.Unmarshal([]byte(t.InputSchema), &args); err != nil {
-		panic("mcp: input schema of tool " + t.Name + ": " + err.Error())
+// run has the handler of m answer r, a request of in's, and returns the status of the answer and its
+// text, that of a success as read makes it. The access line of in's request gets m and the status.
+func (m member) run(in exchange, r *http.Request, read func(*response) string) (status int, text string) {
+	ctx := r.Context()
+	if m.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, m.timeout)
+		defer cancel()
+		r = r.WithContext(ctx)
 	}
-	t.Handler = t.Middlewares.Then(args.checked(t.Handler))
-	return func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		in := exchangeOf(ctx)
-		// The request's context ends once the client leaves, which the SDK's does not.
-		ctx = in.r.Context()
-		if timeout > 0 {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, timeout)
-			defer cancel()
-		}
-		body := []byte(req.Params.Arguments)
-		if len(body) == 0 || string(body) == "null" {
-			body = []byte("{}")
-		}
-		r := in.r.Clone(ctx)
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-		r.Header.Set("Content-Type", "application/json")
-		for _, name := range []string{"Content-Length", "Content-Encoding", "Accept-Encoding"} {
-			r.Header.Del(name)
-		}
-		w := &response{header: http.Header{}}
-		// The answer to a call that does not return.
-		status, text := http.StatusInternalServerError, statusText(http.StatusInternalServerError)
-		isolate(ctx, func() { status, text = t.answer(w, r) })
-		in.w.AddAccessFields(append(w.access, log.String("tool", t.Name), log.Int("tool_status", status))...)
-		return &sdk.CallToolResult{
-			IsError: status >= 300,
-			Content: []sdk.Content{&sdk.TextContent{Text: text}},
-		}, nil
-	}
+	w := &response{header: http.Header{}}
+	// The answer of a handler that does not return.
+	status, text = http.StatusInternalServerError, statusText(http.StatusInternalServerError)
+	isolate(ctx, func() { status, text = m.answer(w, r, read) })
+	in.w.AddAccessFields(append(w.access, log.String(m.kind, m.name), log.Int(m.kind+"_status", status))...)
+	return status, text
 }
 
 // isolate runs f on a goroutine of its own and returns once that has ended: f returned, it panicked,
@@ -83,13 +58,13 @@ func logPanic(ctx context.Context) {
 	}
 }
 
-// statusClientClosed is the status of a call whose client left before the tool answered, as
+// statusClientClosed is the status of a run whose client left before the handler answered, as
 // [server.AccessLog] gives a request.
 const statusClientClosed = 499
 
-// answer returns the status and the text of what t answers r on w.
-func (t Tool) answer(w *response, r *http.Request) (status int, text string) {
-	t.Handler.ServeHTTP(w, r)
+// answer returns the status and the text of what m answers r on w.
+func (m member) answer(w *response, r *http.Request, read func(*response) string) (status int, text string) {
+	m.handler.ServeHTTP(w, r)
 	// A handler may have written nothing: past the deadline WriteError answers 504 for it, for a
 	// client that left it writes nothing, and otherwise the status is net/http's 200.
 	if err := r.Context().Err(); err != nil {
@@ -98,9 +73,9 @@ func (t Tool) answer(w *response, r *http.Request) (status int, text string) {
 	}
 	w.WriteHeader(http.StatusOK)
 	if w.status >= 300 {
-		return w.status, w.failure(t.Errors)
+		return w.status, w.failure(m.errors)
 	}
-	return w.status, cmp.Or(w.text(), "OK")
+	return w.status, read(w)
 }
 
 // statusText returns what a failure without a body says: its status text, in lower case as in
@@ -109,7 +84,7 @@ func statusText(status int) string {
 	return cmp.Or(strings.ToLower(http.StatusText(status)), strconv.Itoa(status))
 }
 
-// response is the writer of an answer that is read when it is whole: a tool's, for the text of the
+// response is the writer of an answer that is read when it is whole: a member's, for the text of the
 // result, and the transport's, for the request's own writer.
 type response struct {
 	header http.Header
@@ -162,7 +137,7 @@ func (w *response) text() string {
 	return unescape.Replace(strings.TrimSpace(w.body.String()))
 }
 
-// failure returns what the model reads of a failed call: `CODE: ` and what docs says of the error's
+// failure returns what a client is told of a failed run: `CODE: ` and what docs says of the error's
 // code, else its message, with the JSON body on a line of its own when that holds more; without a
 // code, the message when the body holds nothing else, or the body.
 func (w *response) failure(docs map[string]string) string {
