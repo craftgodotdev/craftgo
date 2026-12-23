@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"unicode"
 
 	"go.lsp.dev/jsonrpc2"
@@ -64,8 +65,8 @@ func (s *server) onRename(_ context.Context, params protocol.RenameParams) (any,
 
 // renameFault says why d cannot take the name name, or returns "": a
 // built-in's name, a lower-case one for a declaration whose name the analyser
-// wants upper-case, or one another declaration holds where d's would clash
-// with it.
+// wants upper-case, one with a [projectView.schemeFault], or one another
+// declaration holds where d's would clash with it.
 func (v projectView) renameFault(d ast.Decl, name string) string {
 	if name == d.DeclName() {
 		return ""
@@ -77,6 +78,9 @@ func (v projectView) renameFault(d ast.Decl, name string) string {
 	if !service && !unicode.IsUpper([]rune(name)[0]) {
 		return "a declaration's name starts with an upper-case letter"
 	}
+	if why := v.schemeFault(d, name); why != "" {
+		return why
+	}
 	for pkgName, pkg := range v.proj.Packages {
 		other := pkg.Decl(name, semantic.AnyDecl)
 		if other == nil {
@@ -85,6 +89,22 @@ func (v projectView) renameFault(d ast.Decl, name string) string {
 		_, global := d.(*ast.MiddlewareDecl)
 		if pkgName == v.packageOf(d) || global || service {
 			return fmt.Sprintf("%s already declares it", infoOf(other).summary)
+		}
+	}
+	return ""
+}
+
+// schemeFault returns what the analyser says of name when d is an mcp block with
+// a resource, whose URI it would give a scheme that is refused, or "".
+func (v projectView) schemeFault(d ast.Decl, name string) string {
+	for _, si := range v.proj.MCPBlocks() {
+		if si.Primary != d || !slices.ContainsFunc(si.Methods, func(m *ast.Method) bool { return m.Verb == ast.VerbResource }) {
+			continue
+		}
+		renamed := &ast.ServiceDecl{Name: name, MCP: true, Members: []ast.ServiceMember{&ast.Method{Verb: ast.VerbResource, Name: "Any"}}}
+		_, diags := semantic.Analyze([]*ast.File{{Package: &ast.PackageDecl{Name: "any"}, Decls: []ast.Decl{renamed}}})
+		if i := slices.IndexFunc(diags, func(d lexer.Diagnostic) bool { return d.Code == semantic.CodeResourceScheme }); i >= 0 {
+			return diags[i].Msg
 		}
 	}
 	return ""

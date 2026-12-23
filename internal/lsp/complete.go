@@ -135,13 +135,14 @@ const (
 	blockService
 	// blockMCP is an `mcp` or `extend mcp` body.
 	blockMCP
-	// blockMethod is the body of a method, or of a member of an mcp block that
-	// takes a method's clauses.
+	// blockMethod is the body of a method.
 	blockMethod
 	// blockTool is the body of a tool.
 	blockTool
 	// blockPrompt is the body of a prompt.
 	blockPrompt
+	// blockResource is the body of a resource.
+	blockResource
 	blockEvent
 )
 
@@ -173,8 +174,9 @@ var declSites = map[lexer.Kind]declSite{
 // memberBlocks holds the completion block of the body of each member of an mcp
 // block, by [ast.Method.Verb].
 var memberBlocks = map[string]completionBlock{
-	ast.VerbTool:   blockTool,
-	ast.VerbPrompt: blockPrompt,
+	ast.VerbTool:     blockTool,
+	ast.VerbPrompt:   blockPrompt,
+	ast.VerbResource: blockResource,
 }
 
 // isDeclKeyword reports whether k starts a declaration.
@@ -228,7 +230,7 @@ func mcpBlockAt(view snapshotView, kw int) *ast.ServiceDecl {
 var (
 	fileKeywords    = []string{"package", "type", "enum", "error", "scalar", "service", "mcp", "extend", "middleware", "event"}
 	serviceKeywords = []string{"get", "post", "put", "patch", "delete", "head", "options"}
-	mcpKeywords     = []string{"tool", "prompt"}
+	mcpKeywords     = []string{"tool", "prompt", "resource"}
 	methodKeywords  = []string{"request", "response"}
 	toolKeywords    = []string{"request", "ask", "response"}
 	eventKeywords   = []string{"payload"}
@@ -246,7 +248,7 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 		return keywordCompletions(serviceKeywords...)
 	case blockMCP:
 		return keywordCompletions(mcpKeywords...)
-	case blockMethod, blockPrompt:
+	case blockMethod, blockPrompt, blockResource:
 		return keywordCompletions(methodKeywords...)
 	case blockTool:
 		return keywordCompletions(toolKeywords...)
@@ -261,7 +263,7 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 // a short closed set.
 func blockOffersKeysWhenOpened(b completionBlock) bool {
 	switch b {
-	case blockService, blockMCP, blockMethod, blockTool, blockPrompt, blockEvent:
+	case blockService, blockMCP, blockMethod, blockTool, blockPrompt, blockResource, blockEvent:
 		return true
 	}
 	return false
@@ -287,8 +289,8 @@ func pathParamContext(view snapshotView, c cursor) (int, bool) {
 	return 0, false
 }
 
-// routeAtCursor reports whether the cursor is in a method's route: on one of
-// its words, or right after one of its `/`.
+// routeAtCursor reports whether the cursor is in the route of a method or the
+// path of a resource: on one of its words, or right after one of its `/`.
 func routeAtCursor(view snapshotView, c cursor) bool {
 	i := c.at
 	if i < 0 {
@@ -301,8 +303,8 @@ func routeAtCursor(view snapshotView, c cursor) bool {
 		switch k := view.kind(i); {
 		case k == lexer.Slash || k == lexer.PathWord || k == lexer.LBrace || k == lexer.RBrace:
 		case k == lexer.Ident || k.IsKeyword():
-			// A method's name, after its verb, or a route parameter's.
-			if view.kind(i - 1).IsVerb() {
+			// A member's name, after its word, or a route parameter's.
+			if word := view.kind(i - 1); word.IsVerb() || word == lexer.KwResource {
 				return true
 			}
 		default:
@@ -313,8 +315,8 @@ func routeAtCursor(view snapshotView, c cursor) bool {
 }
 
 // inMemberHeader reports whether the cursor is behind the word of a member of an
-// mcp block, on its line, and before the body, where only the member's name
-// stands.
+// mcp block, on its line, and before the body, where only the member's name and
+// path stand.
 func inMemberHeader(view snapshotView, c cursor) bool {
 	if kw, _ := enclosingDecl(view, c.lead()); view.kind(kw) != lexer.KwMCP {
 		return false
@@ -323,7 +325,7 @@ func inMemberHeader(view snapshotView, c cursor) bool {
 		switch k := view.kind(i); {
 		case k.IsMCPMember():
 			return true
-		case k == lexer.LBrace:
+		case k == lexer.LBrace && !isRouteParam(view, i):
 			return false
 		}
 	}

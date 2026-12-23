@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 
 	"github.com/craftgodotdev/craftgo/internal/semantic"
@@ -21,6 +23,7 @@ var blockForms = []*strings.Replacer{
 	strings.NewReplacer("BLOCK", "service", "MEMBER", "post", "WORD", "post", "UPPER", "POST", "OTHER", "tool"),
 	strings.NewReplacer("BLOCK", "mcp", "MEMBER", `@doc("d") tool`, "WORD", "tool", "UPPER", "TOOL", "OTHER", "post"),
 	strings.NewReplacer("BLOCK", "mcp", "MEMBER", `@doc("d") prompt`, "WORD", "prompt", "UPPER", "PROMPT", "OTHER", "post"),
+	strings.NewReplacer("BLOCK", "mcp", "MEMBER", `@doc("d") resource`, "WORD", "resource", "UPPER", "RESOURCE", "OTHER", "post"),
 }
 
 // renameAt answers `textDocument/rename` at the cursor mark of marked, as
@@ -145,7 +148,7 @@ func TestHoverOnTheWordsOfAPrompt(t *testing.T) {
 		"Req |response Req":  "the AI gets its JSON as text",
 		"M { |prompt Q":      "a text the user of an AI client picks",
 		"Q { |response Text": "the text the prompt puts into the conversation",
-		"|mcp M {\n":         "tools and prompts for AI clients",
+		"|mcp M {\n":         "tools, prompts and resources for AI clients",
 	} {
 		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); !strings.Contains(got, want) {
 			t.Errorf("hover at %q = %q, want it to mention %q", at, got, want)
@@ -161,6 +164,43 @@ func TestHoverOnAPrompt(t *testing.T) {
 		"prompt Gift|Ideas": "**`gift_ideas`** - Find a gift.",
 		"prompt T|ext":      "**`text`** - Deprecated.",
 		"response T|ext":    "```craftgo\nscalar Text string\n```",
+	} {
+		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); got != want {
+			t.Errorf("hover at %q = %q, want %q", at, got, want)
+		}
+	}
+}
+
+// The words of a resource say what they mean there, those of its path nothing.
+func TestHoverOnTheWordsOfAResource(t *testing.T) {
+	const src = "package x\n\ntype Req { id string }\n\nmcp M {\n\tresource R /resource/{id} {\n\t\trequest Req\n\t\tresponse Req\n\t}\n\n" +
+		"\tprompt P { request Req }\n}\n\nextend mcp M { resource Q { response Req } }\n"
+	for at, want := range map[string]string{
+		"|resource R":       "the path, which is `/` and the resource's kebab-cased name when it has none",
+		"|request Req\n":    "the variables of the resource's path",
+		"|response Req\n":   "of a scalar or an enum over `string` the text itself",
+		"P { |request":      "the arguments the user gives the prompt",
+		"M { |resource Q":   "data an AI client reads by its URI",
+		"Q { |response Req": "what the resource holds",
+		"/|resource/":       "",
+		"{|id}":             "",
+	} {
+		got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1))
+		if !strings.Contains(got, want) || want == "" && got != "" {
+			t.Errorf("hover at %q = %q, want it to mention %q", at, got, want)
+		}
+	}
+}
+
+// The name of a resource shows its URI too, whatever routes the block.
+func TestHoverOnAResource(t *testing.T) {
+	const src = "package x\n\nscalar Text string\n\n@prefix(\"/ai\")\nmcp ShopDesk {\n\t// Not told.\n\t@doc(\"One product.\")\n\tresource ProductPage /products/{id}/ {}\n}\n\n" +
+		"@deprecated\nextend mcp ShopDesk {\n\tresource ReturnPolicy { response Text }\n\n\tresource Text /{lang}/text {}\n}\n"
+	for at, want := range map[string]string{
+		"resource Product|Page": "**`product_page`** at `shop-desk://products/{id}` - One product.",
+		"resource |Return":      "**`return_policy`** at `shop-desk://return-policy` - Deprecated.",
+		"resource T|ext":        "**`text`** at `shop-desk://{lang}/text` - Deprecated.",
+		"response T|ext":        "```craftgo\nscalar Text string\n```",
 	} {
 		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); got != want {
 			t.Errorf("hover at %q = %q, want %q", at, got, want)
@@ -256,6 +296,57 @@ func TestPromptsInTheOutlineAndRename(t *testing.T) {
 	for _, at := range []string{"tool |Text", "|prompt GiftIdeas", "prompt |GiftIdeas", "|prompt prompt", "prompt |prompt"} {
 		if got, err := renameAt(t, filepath.Join(t.TempDir(), "t.craftgo"), strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1), "Other"); got != nil || err != nil {
 			t.Errorf("rename at %q = %q, %v, want none", at, got, err)
+		}
+	}
+}
+
+// The outline spells a resource with its own word, and rename takes no member
+// and no word of a path, and leaves them alone when it renames the type they are
+// spelt like.
+func TestResourcesInTheOutlineAndRename(t *testing.T) {
+	const src = "package x\n\ntype page { id string }\n\nmcp Desk {\n\tresource page /page/{page} { request page response page }\n\tresource resource {}\n}\n"
+	var got []string
+	for _, m := range documentSymbols(parseSnapshot("t.craftgo", src))[1].Children {
+		got = append(got, m.Detail)
+	}
+	if want := []string{"resource page (page → page)", "resource resource"}; !slices.Equal(got, want) {
+		t.Errorf("outline = %q, want %q", got, want)
+	}
+	path := filepath.Join(t.TempDir(), "t.craftgo")
+	for _, at := range []string{"|resource page", "resource |page", "/|page/", "{|page}", "|resource resource", "resource |resource"} {
+		if got, err := renameAt(t, path, strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1), "Other"); got != nil || err != nil {
+			t.Errorf("rename at %q = %q, %v, want none", at, got, err)
+		}
+	}
+	mustWrite(t, path, src)
+	want := strings.NewReplacer("type page", "type Other", "request page", "request Other", "response page", "response Other").Replace(src)
+	if got, err := renameAt(t, path, strings.Replace(src, "request page", "request |page", 1), "Other"); err != nil || got["t.craftgo"] != want {
+		t.Errorf("renamed to %q, %v, want %q", got, err, want)
+	}
+}
+
+// A block with a resource, in an `extend mcp` too, takes no name the analyser
+// refuses as the scheme of its URIs; one without takes it, beside such a block too.
+func TestRenameOfABlockWithResources(t *testing.T) {
+	const src = "package x\n\nscalar Text string\n\nmcp |Desk {\n\ttool Track {}\n}\n\nextend mcp Desk { MEMBER Policy { response Text } }\n\n" +
+		"mcp Other { resource Page { response Text } }\n"
+	for member, taken := range map[string][]string{
+		"resource": {"Files", "Http2"},
+		"prompt":   {"File", "HTTP", "Https", "Files", "Http2"},
+	} {
+		var got []string
+		for _, name := range []string{"File", "HTTP", "Https", "Files", "Http2"} {
+			_, err := renameAt(t, filepath.Join(t.TempDir(), "t.craftgo"), strings.Replace(src, "MEMBER", member, 1), name)
+			var refusal *jsonrpc2.Error
+			switch {
+			case err == nil:
+				got = append(got, name)
+			case !errors.As(err, &refusal) || refusal.Code != jsonrpc2.InvalidParams || !strings.Contains(err.Error(), "URIs the scheme"):
+				t.Errorf("rename of a block with a %s to %s: %v, want an InvalidParams error that names the scheme", member, name, err)
+			}
+		}
+		if !slices.Equal(got, taken) {
+			t.Errorf("a block with a %s takes %q, want %q", member, got, taken)
 		}
 	}
 }
@@ -376,7 +467,7 @@ func TestMemberWordsStayNames(t *testing.T) {
 	kinds := []semantic.DeclKind{
 		0, semantic.TypeRefDecls, semantic.TypeRefDecls, semantic.ServiceDecls, 0, 0, semantic.ServiceDecls, 0, 0, semantic.TypeRefDecls, 0,
 	}
-	for _, word := range []string{"ask", "prompt"} {
+	for _, word := range []string{"ask", "prompt", "resource"} {
 		src := strings.ReplaceAll(design, "WORD", word)
 		view := parseSnapshot("t.craftgo", src)
 		for i, want := range kinds {
@@ -409,9 +500,14 @@ mcp Desk {
 
 	@timeout(5s)
 	prompt GiftIdeas { request prompt.Req response Text }
+
+	resource Product /products/{id}/resource {
+		request  resource.Key
+		response catalog.Product
+	}
 }
 
-extend mcp Desk { @doc("d") tool ask { ask ask.Form } prompt prompt { response prompt } }
+extend mcp Desk { @doc("d") tool ask { ask ask.Form } prompt prompt { response prompt } resource resource { response tool } }
 `
 
 // No request panics or fails at any byte of a design that ends there, nor at any

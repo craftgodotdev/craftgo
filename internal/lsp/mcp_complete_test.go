@@ -62,7 +62,7 @@ func inShared(names []string) []string {
 // Where a member starts an mcp block offers the words of its members, and no
 // other place offers one.
 func TestCompletionOfTheMembersOfABlock(t *testing.T) {
-	words := []string{"tool", "prompt"}
+	words := []string{"tool", "prompt", "resource"}
 	for _, body := range []string{
 		"mcp M {|}\n",
 		"mcp M {\n\t|\n",
@@ -89,6 +89,10 @@ func TestCompletionOfTheMembersOfABlock(t *testing.T) {
 		"event E {\n\t|\n}\n",
 		"mcp M {\n\ttool A {\n\t\t|\n\t}\n}\n",
 		"mcp M {\n\tprompt A {\n\t\trequest |\n\t}\n}\n",
+		"mcp M {\n\tresource A /|a {}\n}\n",
+		"mcp M {\n\tresource A /a/| {}\n}\n",
+		"mcp M {\n\tresource A /a/{id}/r|\n}\n",
+		"mcp M {\n\tresource A /a/{|} {}\n}\n",
 	} {
 		for _, word := range words {
 			if slices.Contains(labelsAt(t, "", typeSlotFixtures+body), word) {
@@ -109,10 +113,14 @@ func TestNoCompletionInTheHeaderOfAMember(t *testing.T) {
 		"mcp M {\n\tprompt A | {}\n}\n":                                nil,
 		"mcp M {\n\tprompt A |{}\n}\n":                                 nil,
 		"mcp M {\n\ttool A {\n\t\trequest Address\n\tprompt Pro|\n}\n": nil,
+		"mcp M {\n\tresource |\n}\n":                                   nil,
+		"mcp M {\n\tresource T | {}\n}\n":                              nil,
+		"mcp M {\n\tresource T /a/{id} |\n}\n":                         nil,
 		"extend mcp M { tool A {} @hidden prompt |":                    nil,
 		"mcp M {\n\ttool\n\t|\n}\n":                                    mcpKeywords,
 		"mcp M {\n\ttool\n\tpro|\n}\n":                                 mcpKeywords,
 		"mcp M { tool A {} | }\n":                                      mcpKeywords,
+		"mcp M { resource A /a/{id} {} | }\n":                          mcpKeywords,
 		"mcp M { tool A { request Address } pro| }\n":                  mcpKeywords,
 		"service S {\n\ttool T | {}\n}\n":                              serviceKeywords,
 		"mcp M {}\n\ntool |\n":                                         fileKeywords,
@@ -140,7 +148,9 @@ func TestCompletionOfTheClausesOfAMember(t *testing.T) {
 		"service S {\n\tget A /a { | }\n}\n\nmcp M { tool T {} }\n":                        method,
 		"mcp M {\n\ttool T {}\n\tprompt P {|}\n}\n":                                        method,
 		"mcp M {\n\ttool T {}\n\tprompt P {\n\t\trequest Address\n\t\t|\n\ttool U {}\n}\n": method,
+		"mcp M {\n\ttool T {}\n\tresource R { | }\n}\n":                                    method,
 		"mcp M {\n\ttool T {}\n\tresource R /r/{id} { | }\n}\n":                            method,
+		"mcp M {\n\ttool T {}\n\tresource R /r/{id} { |":                                   method,
 		"mcp M {\n\ttool T {}\n}\n\nmcp N {\n\tnone T { | }\n}\n":                          method,
 	} {
 		if got := labelsAt(t, "", typeSlotFixtures+body); !slices.Equal(got, want) {
@@ -249,10 +259,50 @@ func TestCompletionAfterTheResponseOfAPrompt(t *testing.T) {
 	}
 }
 
+// `response |` in a resource offers the types, enums and scalars.
+func TestCompletionAfterTheResponseOfAResource(t *testing.T) {
+	design := designProject(t, map[string]string{
+		"shared/s.craftgo": "package shared\n\nscalar Markdown string\nenum Tone { Warm }\ntype Page { text string }\nerror NotFound Gone\n",
+	})
+	path := filepath.Join(design, "shop", "a.craftgo")
+	const head = "package shop\n\nscalar Text string\nenum Kind { A }\ntype Req { id string }\nevent Moved { payload Req }\n\nmcp M {\n\tresource R /r/{id} {\n\t\t"
+	for clause, want := range map[string][]string{
+		"response |":                             {"shared.Markdown", "shared.Page", "shared.Tone", "Kind", "Req", "Text", "shared"},
+		"response shared.|\n\t}\n}\n":            {"Markdown", "Page", "Tone"},
+		"request |\n\t\tresponse Text\n\t}\n}\n": {"shared.Page", "Req", "shared"},
+	} {
+		got := labelsAt(t, path, head+clause)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q offers %q, want %q", clause, got, want)
+		}
+	}
+}
+
+// `/{|}` in the path of a resource offers the fields of its request that can be
+// a variable of it and are not one yet, and none of the member's below.
+func TestCompletionOfTheVariablesOfAResource(t *testing.T) {
+	for body, want := range map[string][]string{
+		"mcp M {\n\tresource R /r/{|} { request Req }\n}\n":                         {"id", "sku"},
+		"mcp M {\n\tresource R /r/{s|} {\n\t\trequest Req\n\t}\n}\n":                {"id", "sku"},
+		"mcp M {\n\tresource R /r/{id/|\n}\n":                                       nil,
+		"mcp M {\n\tresource R /r/{id}/{|} { request Req }\n}\n":                    {"sku"},
+		"extend mcp M {\n\tprompt P {}\n\tresource R /r/{|}/x {\n\t\trequest Req\n": {"id", "sku"},
+		"mcp M {\n\tresource R /r/{|}\n\ttool T { request Req }\n}\n":               nil,
+		"mcp M {\n\tresource R /r/{|} {}\n\tprompt P { request Req }\n}\n":          nil,
+		"mcp M {\n\tresource R /r/{|} {}\n\tresource Q /q { request Req }\n}\n":     nil,
+	} {
+		if got := labelsAt(t, "", pathParamFixture+body); !slices.Equal(got, want) {
+			t.Errorf("%q offers %q, want %q", body, got, want)
+		}
+	}
+}
+
 // `@` on a member of an mcp block, in an extend block too, offers exactly the
 // decorators analysis accepts on it, by its kind.
 func TestDecoratorsOfAMemberFollowItsKind(t *testing.T) {
-	for _, member := range []string{"tool X {}", "prompt X { response Text }"} {
+	for _, member := range []string{"tool X {}", "prompt X { response Text }", "resource X { response Text }", "resource X /x/{id} {}"} {
 		for _, form := range []string{
 			"mcp M {\n\t@D\n\tMEMBER\n\ttool Next {}\n}\n",
 			"mcp M {\n\t@doc(\"b\")\n\tprompt Before {}\n\n\t@D @timeout(5s)\n\t@doc(\"d\")\n\tMEMBER\n}\n",
@@ -285,6 +335,7 @@ func TestDecoratorsAboveAMemberNotTypedYet(t *testing.T) {
 		"mcp M {\n\t@|\n}\n",
 		"mcp M {\n\tprompt P {}\n\n\t@|",
 		"mcp M {\n\tprompt P {}\n\n\t@doc(\"d\")\n\t@|\n\tto\n}\n",
+		"mcp M {\n\tresource R /r {}\n\n\t@|\n\tres\n}\n",
 		"extend mcp M {\n\tprompt P {}\n\t@|\n\n\ntype T {}\n",
 	} {
 		if got := labelsAt(t, "", "package x\n\n"+body); !slices.Equal(got, want) {
@@ -296,7 +347,10 @@ func TestDecoratorsAboveAMemberNotTypedYet(t *testing.T) {
 // `@` above an `extend mcp` block offers what analysis accepts there, by the
 // kinds of the members it holds.
 func TestDecoratorsOfAnExtendBlockFollowItsMembers(t *testing.T) {
-	for _, members := range []string{"", "tool A {}", "prompt B {}", "prompt B {\n\t\tresponse Text\n\t}\n\n\t@readOnly\n\ttool A {}"} {
+	for _, members := range []string{
+		"", "tool A {}", "prompt B {}", "resource C /c {}", "resource C {}\n\tprompt B {}", "tool A {}\n\tresource C /c {}",
+		"prompt B {\n\t\tresponse Text\n\t}\n\n\t@readOnly\n\ttool A {}",
+	} {
 		src := "scalar Text string\nmcp M { tool Of {} prompt Its {} }\n\n@D\nextend mcp M {\n\t" + members + "\n}\n"
 		offered := labelSet(mustCompletionsAtCursor(t, "package x\n"+strings.Replace(src, "@D", "@|", 1)))
 		for _, name := range semantic.Names() {
@@ -316,6 +370,7 @@ var placeholders = regexp.MustCompile(`\$\{\d+:([^{}]*)\}`)
 func TestSnippetsOfAnMCPBlockParse(t *testing.T) {
 	block := func(member string) string { return "package x\n\nmcp M {\n" + member + "\n}\n" }
 	tool := func(clause string) string { return block("\ttool T {\n" + clause + "\n\t}") }
+	resource := func(clause string) string { return block("\tresource R /r {\n" + clause + "\n\t}") }
 	prompt := func(clause string) string { return block("\tprompt P {\n" + clause + "\n\t}") }
 	for _, c := range []struct {
 		words []string
@@ -324,6 +379,7 @@ func TestSnippetsOfAnMCPBlockParse(t *testing.T) {
 		{mcpKeywords, block},
 		{toolKeywords, tool},
 		{methodKeywords, prompt},
+		{methodKeywords, resource},
 	} {
 		items := keywordCompletions(c.words...)
 		if len(items) != len(c.words) {

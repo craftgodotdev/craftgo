@@ -99,7 +99,7 @@ func (r *request) pathParamCompletions(brace int) []protocol.CompletionItem {
 }
 
 // requestTypeAfter returns the type of the `request` clause after token i, or
-// "" when the method has none; the scan stops at the next verb or declaration.
+// "" when the member has none; the scan stops at the next member or declaration.
 func requestTypeAfter(view snapshotView, i int) string {
 	for j := i + 1; j < len(view.tokens); j++ {
 		t := view.tokens[j]
@@ -109,7 +109,7 @@ func requestTypeAfter(view snapshotView, i int) string {
 				return ""
 			}
 			return qualifiedNameAt(view, j+1)
-		case t.Kind.IsVerb() || isDeclKeyword(t.Kind):
+		case t.Kind.IsVerb() || t.Kind.IsMCPMember() || isDeclKeyword(t.Kind):
 			return ""
 		}
 	}
@@ -287,11 +287,16 @@ func (r *request) clauseTypeCompletions(kw int) []protocol.CompletionItem {
 // it can name, d of package pkg; nil when it has none of its own.
 func (r *request) clauseTakes(kw int) func(pkg string, d ast.Decl) bool {
 	view := r.view()
-	switch {
-	case isAsk(view, kw):
+	if isAsk(view, kw) {
 		return r.project().proj.IsForm
-	case view.kind(kw) == lexer.KwResponse && blockAt(view, view.cursorOn(kw)) == blockPrompt:
-		return func(_ string, d ast.Decl) bool { return semantic.IsText(d) }
+	}
+	if view.kind(kw) == lexer.KwResponse {
+		switch blockAt(view, view.cursorOn(kw)) {
+		case blockPrompt:
+			return func(_ string, d ast.Decl) bool { return semantic.IsText(d) }
+		case blockResource:
+			return func(string, ast.Decl) bool { return true } // a scalar or an enum too
+		}
 	}
 	return nil
 }
