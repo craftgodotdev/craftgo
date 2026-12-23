@@ -203,6 +203,145 @@ func TestToolRequestRecursionAcrossPackages(t *testing.T) {
 	}
 }
 
+// Each field a user cannot fill in is refused at the ask, whether the form, a
+// mixin of it or a type argument spells it.
+func TestToolFormFieldRejected(t *testing.T) {
+	const (
+		value  = ", but a field of a form is one value: a string, a bool, a number, a datetime, an enum of strings or a scalar over one of these"
+		number = ", an enum of numbers, but a form offers strings to pick from - give the enum string values"
+		secret = " is @sensitive, but a form must not ask for a secret, as the answer passes through the user's AI client - leave the field out"
+		bound  = ", but an answer is one JSON message with no path, query, header, cookie or form part - drop the binding, or ask with a type without it"
+	)
+	for name, c := range map[string]struct {
+		types, ref string
+		want       []string
+	}{
+		"array":             {"type F { v string[] }", "F", []string{"F.v is `string[]`" + value}},
+		"optional array":    {"type F { v int[]? }", "F", []string{"F.v is `int[]?`" + value}},
+		"map":               {"type F { v map<string, int> }", "F", []string{"F.v is `map<string, int>`" + value}},
+		"struct":            {"type N { v int } type F { n N }", "F", []string{"F.n is `N`" + value}},
+		"generic struct":    {"type Box<T> { v T } type F { b Box<int>? }", "F", []string{"F.b is `Box<int>?`" + value}},
+		"any":               {"type F { v any }", "F", []string{"F.v is `any`" + value}},
+		"bytes":             {"type F { v bytes }", "F", []string{"F.v is `bytes`" + value}},
+		"raw bytes":         {"type F { v bytes @format(raw) }", "F", []string{"F.v is `bytes`" + value}},
+		"scalar over bytes": {"scalar B bytes type F { v B }", "F", []string{"F.v is `B`" + value}},
+		"file":              {"type F { v file }", "F", []string{"F.v is `file`" + value}},
+		"enum of numbers":   {"enum E { One = 1 } type F { v E? }", "F", []string{"F.v is `E?`" + number}},
+		"enum array":        {"enum E { One = 1 } type F { v E[] }", "F", []string{"F.v is `E[]`" + value}},
+		"empty enum value":  {`enum E { One = "one"  None = "" } type F { v E? }`, "F", []string{"F.v is `E?`, whose value None is empty, but a form has no empty value to pick - give None a text, or ask with an enum without it"}},
+		"sensitive":         {"type F { pin string @sensitive }", "F", []string{"F.pin" + secret}},
+		"path":              {"type F { v string @path }", "F", []string{"F.v binds @path" + bound}},
+		"query":             {"type F { v string @query }", "F", []string{"F.v binds @query" + bound}},
+		"header":            {`type F { v string @header("X-V") }`, "F", []string{"F.v binds @header" + bound}},
+		"cookie":            {`type F { v cookie @cookie("v") }`, "F", []string{"F.v binds @cookie" + bound}},
+		"form":              {"type F { v file @form }", "F", []string{"F.v binds @form" + bound}},
+		"mixin":             {"type In { pin string @sensitive } type F { In  id string }", "F", []string{"F.pin" + secret}},
+		"argument":          {"type Box<T> { v T  w T }", "Box<int[]>", []string{"Box<int[]>.v is `int[]`" + value, "Box<int[]>.w is `int[]`" + value}},
+		"cookie argument":   {"type Box<T> { v T }", "Box<cookie>", []string{"Box<cookie>.v is `cookie`" + value}},
+		"mixin argument":    {"type N {} type Box<T> { v T } type F { Box<N> }", "F", []string{"F.v is `N`" + value}},
+		"two fields":        {"type F { pin string @sensitive  id string  tags string[] }", "F", []string{"F.pin" + secret, "F.tags is `string[]`" + value}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, diags := Analyze(parseFiles(t, c.types+"\nmcp A { @doc(\"x\") tool One {\nask "+c.ref+" } }"))
+			var got []string
+			for _, d := range errorsOf(diags) {
+				if d.Code != CodeToolForm || d.Pos.Line != 3 || d.Pos.Column != 5 {
+					t.Errorf("unexpected %+v", d)
+				}
+				got = append(got, strings.TrimPrefix(d.Msg, "ask "+c.ref+" of tool A.One: "))
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("errors = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// Only a `type` has fields to ask for; the type that would hold the value of
+// another is told, or a string for one that no form takes.
+func TestToolFormMustBeAType(t *testing.T) {
+	const decls = "scalar Note string scalar Blob bytes enum Why { Broken } enum Level { One = 1 } enum Blank { No = \"\" }\n"
+	for ref, c := range map[string]struct{ kind, value string }{
+		"string": {"built-in primitive", "string"}, "datetime": {"built-in primitive", "datetime"}, "file": {"built-in primitive", "string"},
+		"Note": {"scalar", "Note"}, "Blob": {"scalar", "string"}, "Why": {"enum", "Why"}, "Level": {"enum", "string"}, "Blank": {"enum", "string"},
+	} {
+		_, diags := Analyze(parseFiles(t, decls+"mcp A { @doc(\"x\") tool One { ask "+ref+" } }"))
+		want := "the ask of tool A.One names the " + c.kind + " " + ref + ", which has no fields to fill in - wrap it in a type (`type Form { value " + c.value + " }`)"
+		if len(diags) != 1 || diags[0].Code != CodeToolForm || diags[0].Msg != want || diags[0].Pos.Line != 2 {
+			t.Errorf("ask %s: diagnostics = %v, want one %s: %s", ref, diags, CodeToolForm, want)
+		}
+	}
+}
+
+// A form takes every single value, optional or not, and none at all, and its
+// fields need no @doc. A tool may ask with the type another one reads.
+func TestToolFormAccepted(t *testing.T) {
+	mustClean(t, `scalar Note string @maxLength(80)
+scalar Cents int64
+enum Why { Broken  Late }
+enum Size { small = "S"  large = "L" }
+type Base { sure bool  at datetime? }
+type Refund<T> {
+	Base
+	note Note?
+	cents Cents? @default(100)
+	ratio float32 @gte(0)
+	count uint8 @nullable
+	size Size
+	extra T
+}
+type None {}
+type Given { @doc("The note.") note Note }
+mcp A {
+	@doc("x") tool One { ask Refund<Why> }
+	@doc("x") tool Two { ask None }
+	@doc("x") tool Three { request Given  ask Given  response Given }
+}`)
+}
+
+// The fields of a form are resolved where they are declared, and what is wrong
+// with them is told where the tool asks.
+func TestToolFormAcrossPackages(t *testing.T) {
+	got := projectReport(t, map[string]string{
+		"shared/s.craftgo": `package shared
+scalar Note string
+enum Why { Broken }
+enum Level { One = 1 }
+type Base<T> { note Note  why Why  extra T }
+type Bad { Base<Level>  pin Note @sensitive }`,
+		"a.craftgo": `package a
+type Form { shared.Base<shared.Note> }
+enum Level { One }
+mcp A {
+	@doc("x") tool One { ask Form }
+	@doc("x") tool Two { ask shared.Base<Level> }
+	@doc("x") tool Three { ask shared.Bad }
+	@doc("x") tool Four { ask shared.Note }
+}`,
+	})
+	want := []string{
+		"a.craftgo:7 tool/form ask shared.Bad of tool A.Three: shared.Bad.extra is `Level`",
+		"a.craftgo:7 tool/form ask shared.Bad of tool A.Three: shared.Bad.pin is @sensitive",
+		"a.craftgo:8 tool/form the ask of tool A.Four names the scalar shared.Note",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("diagnostics = %q, want %q", got, want)
+	}
+}
+
+// A form, or a field of one, of a type nothing declares is reported as that.
+func TestToolFormOfAnUnknownType(t *testing.T) {
+	for _, src := range []string{
+		`mcp A { @doc("x") tool One { ask Nope } }`,
+		`mcp A { @doc("x") tool One { ask F } } type F { v Nope }`,
+		`mcp A { @doc("x") tool One { ask Box<Nope> } } type Box<T> { v T }`,
+	} {
+		if _, diags := Analyze(parseFiles(t, src)); len(diags) != 1 || diags[0].Code != CodeRefUnknownSymbol {
+			t.Errorf("%s: diagnostics = %v, want one %s", src, diags, CodeRefUnknownSymbol)
+		}
+	}
+}
+
 // Two tools of one mcp block with one name for an AI client are refused once:
 // of one file by the file rule, of two at the later tool, and of one DSL name as
 // a duplicate.
@@ -423,6 +562,7 @@ func TestToolTextsRead(t *testing.T) {
 		"sensitive":        {"type N {\n@doc(TEXT)\nid string } type R { @sensitive n N }" + tool, false},
 		"sensitive itself": {"type R {\n@doc(TEXT)\nid string @sensitive }" + tool, false},
 		"response":         {"type R {\n@doc(TEXT)\nid string } mcp A { @doc(\"x\") tool One { response R } }", false},
+		"ask":              {"type R {\n@doc(TEXT)\nid string } mcp A { @doc(\"x\") tool One { ask R } }", false},
 		"map key":          {"\n@doc(TEXT)\nscalar K string type R { @doc(\"x\") m map<K, int> }" + tool, true},
 		"error's field":    {"@doc(\"x\") error NotFound Gone {\n@doc(TEXT)\nid string } mcp A { @doc(\"x\") @errors(Gone) tool One {} }", false},
 		"method":           {"service S {\n@doc(TEXT)\nget One /one {} }", false},

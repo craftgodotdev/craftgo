@@ -212,6 +212,9 @@ const (
 	CodeToolArgumentName = "tool/argument-name"
 	// CodeToolRecursiveRequest fires when a tool's request reaches a type that contains itself.
 	CodeToolRecursiveRequest = "tool/recursive-request"
+	// CodeToolForm fires when the type a tool asks with is no `type`, or has a field a user cannot
+	// fill in.
+	CodeToolForm = "tool/form"
 	// CodeToolNameClash fires when two tools of one mcp block have one name for an AI client.
 	CodeToolNameClash = "tool/name-clash"
 	// CodeToolNameLength fires when the name an AI client knows a tool by is longer than it takes.

@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -200,4 +201,18 @@ func projectFixture(t *testing.T, src map[string]string) (string, []*ast.File) {
 		files = append(files, f)
 	}
 	return root, files
+}
+
+// projectReport analyses the project [projectFixture] makes of src and returns
+// each diagnostic as its file, line and code and its message up to a comma.
+func projectReport(t *testing.T, src map[string]string) []string {
+	t.Helper()
+	root, files := projectFixture(t, src)
+	_, diags := AnalyzeProject(files, Options{DesignRoot: root})
+	var out []string
+	for _, d := range diags {
+		msg, _, _ := strings.Cut(d.Msg, ", ")
+		out = append(out, fmt.Sprintf("%s:%d %s %s", filepath.Base(d.Pos.Filename), d.Pos.Line, d.Code, msg))
+	}
+	return out
 }

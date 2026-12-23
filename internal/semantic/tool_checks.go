@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/idents"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
+	"github.com/craftgodotdev/craftgo/internal/prims"
 	"github.com/craftgodotdev/craftgo/internal/route"
 	"github.com/craftgodotdev/craftgo/internal/wire"
 )
@@ -62,8 +64,8 @@ func (a *analyzer) checkToolNames(block string, si *ServiceInfo) {
 	}
 }
 
-// checkTool rejects tool m, called name in a diagnostic, without a @doc or with
-// a request or response that is no JSON message.
+// checkTool rejects tool m, called name in a diagnostic, without a @doc, with a
+// request or response that is no JSON message or with an ask that is no form.
 func (a *analyzer) checkTool(name string, m *ast.Method) {
 	if !documented(m.Decorators) {
 		a.diag(m.Pos, m.Pos, lexer.SeverityError, CodeToolDocMissing,
@@ -73,6 +75,9 @@ func (a *analyzer) checkTool(name string, m *ast.Method) {
 	a.checkToolMessage(name, "response", responseRef(m))
 	if m.Request != nil {
 		a.checkToolRequest(name, m.Request)
+	}
+	if m.Ask != nil {
+		a.checkToolForm(name, m.Ask)
 	}
 }
 
@@ -98,6 +103,88 @@ func (a *analyzer) checkToolRequest(name string, ref *ast.NamedTypeRef) {
 			"request %s of tool %s: %s holds %s again, but the schema an AI reads writes every type out in place, so it would never end - give the tool a type that does not contain itself",
 			ref, name, at, again)
 	}
+}
+
+// checkToolForm rejects ref, the type tool name asks the user with, when it has
+// no fields as it is no `type`, and each field of it that has a [Project.formFault].
+func (a *analyzer) checkToolForm(name string, ref *ast.NamedTypeRef) {
+	pkg, sym := a.proj.resolve(a.pkg.Name, ref.Name)
+	if kind := bareRequestKind(pkg, ref, sym); kind != "" {
+		value := "string"
+		if a.proj.formValue(a.pkg.Name, &ast.TypeRef{Named: ref}) {
+			value = ref.String()
+		}
+		a.diag(ref.Pos, ref.Pos, lexer.SeverityError, CodeToolForm,
+			"the ask of tool %s names the %s %s, which has no fields to fill in - wrap it in a type (`type Form { value %s }`)", name, kind, ref, value)
+		return
+	}
+	view, fields, _ := a.instanceFields(ref)
+	for _, ff := range fields {
+		if fault := a.proj.formFault(view, ff.Field); fault != "" {
+			a.diag(ref.Pos, ref.Pos, lexer.SeverityError, CodeToolForm, "ask %s of tool %s: %s.%s %s", ref, name, ref, ff.Field.Name, fault)
+		}
+	}
+}
+
+// IsForm reports whether a tool can ask the user with d, a declaration of package
+// home: a type without a [Project.formFault] in a field of its own or of a mixin.
+func (p *Project) IsForm(home string, d ast.Decl) bool {
+	td, ok := d.(*ast.TypeDecl)
+	if !ok {
+		return false
+	}
+	fields, _ := p.flattenFields(home, home, td.Body, td.TypeParams, nil, nil)
+	return !slices.ContainsFunc(fields, func(ff FlatField) bool { return p.formFault(home, ff.Field) != "" })
+}
+
+// formFault says why the user cannot be asked for f, whose type package home
+// spells, or returns "".
+func (p *Project) formFault(home string, f *ast.Field) string {
+	kind, _ := wire.BindingKind(f.Decorators)
+	switch {
+	case wire.HasSensitive(f.Decorators):
+		return "is @sensitive, but a form must not ask for a secret, as the answer passes through the user's AI client - leave the field out"
+	case kind.IsParam():
+		return fmt.Sprintf("binds @%s, but an answer is one JSON message with no path, query, header, cookie or form part - drop the binding, or ask with a type without it", kind)
+	case p.formValue(home, f.Type), p.namesNoType(home, f.Type):
+		return ""
+	case !f.Type.Array && p.elemFacts(home, f.Type).Category == CatEnum:
+		if value := p.emptyValue(home, f.Type); value != "" {
+			return fmt.Sprintf("is `%s`, whose value %s is empty, but a form has no empty value to pick - give %[2]s a text, or ask with an enum without it", f.Type, value)
+		}
+		return fmt.Sprintf("is `%s`, an enum of numbers, but a form offers strings to pick from - give the enum string values", f.Type)
+	}
+	return fmt.Sprintf("is `%s`, but a field of a form is one value: a string, a bool, a number, a datetime, an enum of strings or a scalar over one of these", f.Type)
+}
+
+// formValue reports whether t, as package home spells it, is one value a user
+// fills in: a string, a bool, a number, a datetime, an enum of strings, none
+// empty, or a scalar over one of these.
+func (p *Project) formValue(home string, t *ast.TypeRef) bool {
+	if t.Array {
+		return false
+	}
+	switch rt := p.elemFacts(home, t); rt.Category {
+	case CatPrimitive:
+		return true
+	case CatScalar:
+		return prims.IsWireParseable(rt.ResolvedPrim)
+	case CatEnum:
+		return rt.ResolvedPrim == "string" && p.emptyValue(home, t) == ""
+	}
+	return false
+}
+
+// emptyValue returns the name of the first value whose text is empty of the enum
+// t, as package home spells it, names, or "".
+func (p *Project) emptyValue(home string, t *ast.TypeRef) string {
+	ed, _ := p.Lookup(home, t.Named.Name.String(), EnumDecls).(*ast.EnumDecl)
+	for _, v := range ed.EnumValues() {
+		if EnumMemberWireString(v) == "" {
+			return v.Name
+		}
+	}
+	return ""
 }
 
 // isArgument reports whether an AI client gives f, a field of a tool's request:
