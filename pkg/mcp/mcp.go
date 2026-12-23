@@ -1,6 +1,6 @@
-// Package mcp serves the tools of an `mcp` block over the Model Context Protocol. A tool is the
-// HTTP handler generated for it: a call reaches the handler as the block's own request with the
-// arguments for a JSON body, and what the handler writes is the text of the result.
+// Package mcp serves the members of an `mcp` block over the Model Context Protocol. A member is the
+// HTTP handler generated for it: a message reaches the handler as the block's own request with the
+// arguments for a JSON body or a query, and what the handler writes is the text of the result.
 package mcp
 
 import (
@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,7 +31,7 @@ type Info struct {
 	Instructions string
 }
 
-// Member is what a block serves: a [Tool].
+// Member is what a block serves: a [Tool] or a [Prompt].
 type Member interface {
 	// member returns what the member has whatever its kind.
 	member() member
@@ -60,7 +61,7 @@ var memberName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 func Handler(srv *server.Server, info Info, members ...Member) http.Handler {
 	s := sdk.NewServer(&sdk.Implementation{Name: info.Name, Version: info.Version}, &sdk.ServerOptions{
 		Instructions: info.Instructions,
-		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
+		Capabilities: capabilities(members),
 		SetCacheable: func(_ context.Context, _ sdk.Request, c *sdk.Cacheable) { c.CacheScope = "private" },
 	})
 	timeout := srv.DefaultHandlerTimeout()
@@ -68,7 +69,9 @@ func Handler(srv *server.Server, info Info, members ...Member) http.Handler {
 	named := map[string]member{}
 	for _, one := range members {
 		m := one.member()
-		switch _, taken := named[m.name]; {
+		switch other, taken := named[m.name]; {
+		case taken && other.kind != m.kind:
+			panic("mcp: a " + other.kind + " and a " + m.kind + " are named " + m.name)
 		case taken:
 			panic("mcp: two " + m.kind + "s are named " + m.name)
 		case !memberName.MatchString(m.name):
@@ -98,15 +101,39 @@ func Handler(srv *server.Server, info Info, members ...Member) http.Handler {
 	return server.WithLimits(messages(transport), server.Limits{Timeout: limit})
 }
 
+// capabilities returns what a block of members says it serves: each kind it has, or tools when it has
+// no member. Of a kind that is not named here the SDK says that its list may change.
+func capabilities(members []Member) *sdk.ServerCapabilities {
+	c := &sdk.ServerCapabilities{}
+	for _, one := range members {
+		switch one.member().kind {
+		case "tool":
+			c.Tools = &sdk.ToolCapabilities{}
+		case "prompt":
+			c.Prompts = &sdk.PromptCapabilities{}
+		}
+	}
+	if len(members) == 0 {
+		c.Tools = &sdk.ToolCapabilities{}
+	}
+	return c
+}
+
 // unlist leaves the hidden members, all by their names, out of the lists.
 func unlist(members map[string]member) sdk.Middleware {
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 			res, err := next(ctx, method, req)
-			if l, ok := res.(*sdk.ListToolsResult); ok && err == nil {
-				l.Tools = slices.DeleteFunc(l.Tools, func(t *sdk.Tool) bool { return members[t.Name].hidden })
+			if err != nil {
+				return res, err
 			}
-			return res, err
+			switch l := res.(type) {
+			case *sdk.ListToolsResult:
+				l.Tools = slices.DeleteFunc(l.Tools, func(t *sdk.Tool) bool { return members[t.Name].hidden })
+			case *sdk.ListPromptsResult:
+				l.Prompts = slices.DeleteFunc(l.Prompts, func(p *sdk.Prompt) bool { return members[p.Name].hidden })
+			}
+			return res, nil
 		}
 	}
 }
@@ -130,6 +157,17 @@ func (x exchange) request() *http.Request {
 	for _, name := range []string{"Content-Length", "Content-Encoding", "Accept-Encoding"} {
 		r.Header.Del(name)
 	}
+	return r
+}
+
+// get returns what request does, as a GET with query for the block's own, whose form nobody has
+// parsed yet.
+func (x exchange) get(query url.Values) *http.Request {
+	r := x.request()
+	r.Method, r.Body, r.ContentLength, r.Form = http.MethodGet, http.NoBody, 0, nil
+	r.URL.RawQuery = query.Encode()
+	r.RequestURI = r.URL.RequestURI()
+	r.Header.Del("Content-Type")
 	return r
 }
 

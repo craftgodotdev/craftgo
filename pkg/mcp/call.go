@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+
 	"github.com/craftgodotdev/craftgo/pkg/log"
 	"github.com/craftgodotdev/craftgo/pkg/server"
 )
@@ -78,6 +80,18 @@ func (m member) answer(w *response, r *http.Request, read func(*response) string
 	return w.status, read(w)
 }
 
+// protocolError returns the error that answers a message whose member failed with status and text, or
+// nil when it did not fail: only a tool's failure is a result.
+func protocolError(status int, text string) error {
+	switch {
+	case status < 300:
+		return nil
+	case status < 500:
+		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: text}
+	}
+	return &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: text}
+}
+
 // statusText returns what a failure without a body says: its status text, in lower case as in
 // craftgo's own answers, or the number of a status that has none.
 func statusText(status int) string {
@@ -135,6 +149,15 @@ func (w *response) text() string {
 		return s
 	}
 	return unescape.Replace(strings.TrimSpace(w.body.String()))
+}
+
+// plain returns the body as text does, but an empty JSON string as the empty text it is.
+func (w *response) plain() string {
+	var s string
+	if json.Unmarshal(w.body.Bytes(), &s) == nil {
+		return s
+	}
+	return w.text()
 }
 
 // failure returns what a client is told of a failed run: `CODE: ` and what docs says of the error's
