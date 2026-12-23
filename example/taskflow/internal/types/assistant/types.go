@@ -7,6 +7,9 @@ import (
 	"github.com/craftgodotdev/craftgo/example/taskflow/internal/types/tasks"
 )
 
+// Text reaches a client as it is, not as JSON.
+type Text string
+
 type AddTaskReq struct {
 	// Id of the project the task goes in, as find_projects returns it.
 	ProjectID shared.ID `json:"projectId"`
@@ -60,4 +63,11 @@ type MoveTaskReq struct {
 type PageLimit struct {
 	// How many to return at most, the oldest first. The total in the answer counts all that match.
 	Limit *int `json:"limit,omitempty"`
+}
+
+type StandupReq struct {
+	// Name of the project, or a part of it.
+	Project string `json:"project"`
+	// How many days back to look for done tasks.
+	Days *int `json:"days,omitempty"`
 }

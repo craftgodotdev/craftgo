@@ -1,6 +1,6 @@
-// Tools for AI clients over the projects and their tasks. The block is one more
-// route on the server the services use, and its tools run the logic of their
-// methods.
+// Tools and a prompt for AI clients, over the projects and their tasks. The block
+// is one more route on the server the services use, and its tools run the logic
+// of their methods.
 package assistant
 
 // PageLimit stands in for shared.PageParams, which binds to the query string: a
@@ -58,8 +58,19 @@ type ArchiveProjectResp {
 	tasksDone int @gte(0)
 }
 
+// Text reaches a client as it is, not as JSON.
+scalar Text string
+
+type StandupReq {
+	@doc("Name of the project, or a part of it.")
+	project string @length(1, 100)
+	@doc("How many days back to look for done tasks.")
+	days    int?   @default(1) @range(1, 30)
+}
+
 // The middlewares are those of the services whose logic the tools run. AccessLog
-// is left out: server.AccessLog in main.go logs each call already, with its tool.
+// is left out: server.AccessLog in main.go logs each call already, with the name
+// of its tool or prompt.
 @doc("The team's projects and their tasks. Every task is in a project, so start with find_projects.")
 @prefix("/mcp/assistant")
 @middlewares(shared.RequestID, shared.RateLimit, shared.AuthRequired)
@@ -103,5 +114,11 @@ mcp Assistant {
 		request  ArchiveProjectReq
 		ask      ArchiveProjectForm
 		response ArchiveProjectResp
+	}
+
+	@doc("Write the standup of a project: what got done, what is going on, what is stuck and what comes next.")
+	prompt Standup {
+		request  StandupReq
+		response Text
 	}
 }

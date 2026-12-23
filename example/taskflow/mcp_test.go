@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -67,6 +70,16 @@ func callTool[T any](t *testing.T, session *mcp.ClientSession, name string, args
 		t.Fatalf("%s answered %s: %v", name, text, err)
 	}
 	return answer
+}
+
+// standup returns the text the prompt puts to the model.
+func standup(t *testing.T, session *mcp.ClientSession, args map[string]string) string {
+	t.Helper()
+	res, err := session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "standup", Arguments: args})
+	if err != nil {
+		t.Fatalf("standup: %v", err)
+	}
+	return res.Messages[0].Content.(*mcp.TextContent).Text
 }
 
 // get returns what the API answers a GET with.
@@ -215,5 +228,50 @@ func TestArchivingAgainAsksNobody(t *testing.T) {
 	}
 	if res := callTool[shared.OkResp](t, session, "archive_project", map[string]any{"projectId": id}); !res.Ok {
 		t.Errorf("archive_project = %+v, want ok", res)
+	}
+}
+
+// craftgo checks the names of tools in a design's texts, but not those in the
+// text a prompt's logic writes.
+func TestStandupNamesToolsTheAIHas(t *testing.T) {
+	svc, _ := bootEvents(t)
+	session := connect(t, bootServer(t, svc), nil)
+	text := standup(t, session, map[string]string{"project": "apol"})
+	if !strings.Contains(text, `"apol"`) {
+		t.Errorf("the text does not name the project:\n%s", text)
+	}
+	list, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	known := map[string]bool{string(tasks.TaskStatusInProgress): true}
+	for _, tool := range list.Tools {
+		known[tool.Name] = true
+	}
+	for _, name := range regexp.MustCompile("[a-z]+(_[a-z]+)+").FindAllString(text, -1) {
+		if !known[name] {
+			t.Errorf("the text names %s, which is no tool of the block", name)
+		}
+	}
+}
+
+// The text names the first day to look at, a day back unless the user says more.
+func TestStandupLooksBackTheDaysAskedFor(t *testing.T) {
+	svc, _ := bootEvents(t)
+	session := connect(t, bootServer(t, svc), nil)
+	for _, tt := range []struct {
+		args map[string]string
+		back int
+	}{
+		{map[string]string{"project": "apol"}, 1},
+		{map[string]string{"project": "apol", "days": "7"}, 7},
+	} {
+		day := func() string { return time.Now().UTC().AddDate(0, 0, -tt.back).Format(time.DateOnly) }
+		before := day()
+		text := standup(t, session, tt.args)
+		// Midnight may pass while the prompt runs.
+		if !strings.Contains(text, before) && !strings.Contains(text, day()) {
+			t.Errorf("the text for %v does not name %s:\n%s", tt.args, before, text)
+		}
 	}
 }

@@ -69,5 +69,14 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 			"RESOURCE_NOT_FOUND": "There is no such resource. List what exists and use an id from there.",
 		},
 		Handler: transport.ArchiveProject(svcCtx),
+	}, mcp.Prompt{
+		Name:        "standup",
+		Title:       "Standup",
+		Description: "Write the standup of a project: what got done, what is going on, what is stuck and what comes next.",
+		Arguments: []mcp.Argument{
+			{Name: "project", Description: "Name of the project, or a part of it.", Required: true},
+			{Name: "days", Description: "How many days back to look for done tasks.\n\nDefault: 1"},
+		},
+		Handler: transport.Standup(svcCtx),
 	}), svcCtx.RequestID, svcCtx.RateLimit, svcCtx.AuthRequired)
 }

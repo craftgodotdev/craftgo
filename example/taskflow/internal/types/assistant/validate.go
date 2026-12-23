@@ -98,3 +98,14 @@ func (v *PageLimit) Validate() error {
 	}
 	return nil
 }
+
+// Validate returns the first constraint v violates, or nil.
+func (v *StandupReq) Validate() error {
+	if l := utf8.RuneCountInString(v.Project); l < 1 || l > 100 {
+		return fmt.Errorf("project: length out of range [1, 100]")
+	}
+	if v.Days != nil && (*v.Days < 1 || *v.Days > 30) {
+		return fmt.Errorf("days: out of range [1, 30]")
+	}
+	return nil
+}

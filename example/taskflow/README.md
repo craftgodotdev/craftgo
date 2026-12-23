@@ -79,6 +79,10 @@ non-root, distroless binary that self-healthchecks via `taskflow -healthcheck`.
   should not do it on its own. The tool names a form with `ask`, and its logic
   reads what it needs, puts the question with `mcp.Ask` and writes only once the
   user has agreed. Claude Code asks through a form in the terminal.
+- **A prompt**: `Standup` is a text the user picks, in Claude Code as
+  `/mcp__taskflow__standup "ACME Website"`, with the quotes around a name that has
+  a space. It looks nothing up itself: it tells the model what to do with the tools
+  of the block, and what shape the standup has.
 
 **DSL surface** — scalars (`ID`, `Slug`, `Email`, `HexColor`, `Points`), string
 and int enums, mixins (`Timestamps`, `PageParams`), typed errors with bodies,
@@ -102,7 +106,7 @@ design/                 the DSL (source of truth)
   shared/               scalars, mixins, generics, errors, middlewares
   project/              ONE package: v1 primary service + v2 `extend` block
   tasks/  attachments/  admin/
-  assistant/            the mcp block: tools over project/ and tasks/
+  assistant/            the mcp block: tools and a prompt over project/ and tasks/
 internal/
   types/                generated (project/, tasks/, ... — one dir per package)
   transport/ routes/ service/   generated; project/ is nested project/{v1,v2}
