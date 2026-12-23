@@ -1,10 +1,12 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 
 	"go.lsp.dev/protocol"
 
+	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
@@ -72,7 +74,7 @@ func (r *request) qualifiedNameCompletions(view snapshotView, c cursor) ([]proto
 			continue
 		}
 		if pkg, ok := identBefore(view, dot); ok {
-			return r.packageDeclCompletions(pkg), true
+			return r.packageDeclCompletions(pkg, r.clauseTakes(dot-2)), true
 		}
 	}
 	return nil, false
@@ -105,9 +107,9 @@ func (r *request) completionsAt(c cursor) []protocol.CompletionItem {
 	if isTypeParamDeclPosition(view, c) {
 		return nil
 	}
-	// `request |`, `response |` and `payload |` name a message type.
-	if prev != nil && (prev.Kind == lexer.KwRequest || prev.Kind == lexer.KwResponse || prev.Kind == lexer.KwPayload) {
-		return r.clauseTypeCompletions()
+	// `request |`, `ask |`, `response |` and `payload |` name a message type.
+	if isClauseKeyword(view, c.prev) {
+		return r.clauseTypeCompletions(c.prev)
 	}
 	if isTypeArgPosition(prev, mid) {
 		return r.typeCompletionsProjectWide(c)
@@ -133,8 +135,11 @@ const (
 	blockService
 	// blockMCP is an `mcp` or `extend mcp` body.
 	blockMCP
-	// blockMethod is the body of a method or a tool.
+	// blockMethod is the body of a method, or of a member of an mcp block that
+	// takes a method's clauses.
 	blockMethod
+	// blockTool is the body of a tool.
+	blockTool
 	blockEvent
 )
 
@@ -163,6 +168,12 @@ var declSites = map[lexer.Kind]declSite{
 	lexer.KwEvent:      {names: semantic.EventDecls, self: semantic.LvlEvent, block: blockEvent},
 }
 
+// memberBlocks holds the completion block of the body of each member of an mcp
+// block, by [ast.Method.Verb].
+var memberBlocks = map[string]completionBlock{
+	ast.VerbTool: blockTool,
+}
+
 // isDeclKeyword reports whether k starts a declaration.
 func isDeclKeyword(k lexer.Kind) bool {
 	_, ok := declSites[k]
@@ -171,17 +182,43 @@ func isDeclKeyword(k lexer.Kind) bool {
 
 // blockAt classifies the cursor's block by the enclosing declaration keyword
 // and the brace depth; depth 2 inside a service or an mcp block is the body of
-// a method or a tool.
+// a method or a member.
 func blockAt(view snapshotView, c cursor) completionBlock {
 	kw, depth := enclosingDecl(view, c.lead())
 	block := declSites[view.kind(kw)].block
 	switch {
 	case depth == 0:
 		return blockFile
-	case depth > 1 && (block == blockService || block == blockMCP):
+	case depth > 1 && block == blockMCP:
+		return cmp.Or(memberBlockAt(view, kw, c.off), blockMethod)
+	case depth > 1 && block == blockService:
 		return blockMethod
 	}
 	return block
+}
+
+// memberBlockAt returns the completion block of the last member of the mcp block
+// at keyword kw that starts before byte offset off, or 0 without one.
+func memberBlockAt(view snapshotView, kw, off int) (block completionBlock) {
+	for _, m := range mcpBlockAt(view, kw).Methods() {
+		if m.Pos.Offset < off {
+			block = memberBlocks[m.Verb]
+		}
+	}
+	return block
+}
+
+// mcpBlockAt returns the mcp block declared or extended at keyword kw, or nil.
+func mcpBlockAt(view snapshotView, kw int) *ast.ServiceDecl {
+	if view.file == nil || view.kind(kw) != lexer.KwMCP {
+		return nil
+	}
+	for _, d := range view.file.Decls {
+		if sd, ok := d.(*ast.ServiceDecl); ok && sd.Pos == view.tokens[kw].Pos {
+			return sd
+		}
+	}
+	return nil
 }
 
 // The keywords each block accepts as the first word of a member.
@@ -190,6 +227,7 @@ var (
 	serviceKeywords = []string{"get", "post", "put", "patch", "delete", "head", "options"}
 	mcpKeywords     = []string{"tool"}
 	methodKeywords  = []string{"request", "response"}
+	toolKeywords    = []string{"request", "ask", "response"}
 	eventKeywords   = []string{"payload"}
 )
 
@@ -198,7 +236,7 @@ var (
 func (r *request) blockKeyCompletions(block completionBlock) []protocol.CompletionItem {
 	switch block {
 	case blockType:
-		return r.declCompletions(semantic.TypeDecls)
+		return r.declCompletions(semantic.TypeDecls, nil)
 	case blockEnum:
 		return nil
 	case blockService:
@@ -207,6 +245,8 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 		return keywordCompletions(mcpKeywords...)
 	case blockMethod:
 		return keywordCompletions(methodKeywords...)
+	case blockTool:
+		return keywordCompletions(toolKeywords...)
 	case blockEvent:
 		return keywordCompletions(eventKeywords...)
 	}
@@ -217,7 +257,7 @@ func (r *request) blockKeyCompletions(block completionBlock) []protocol.Completi
 // only service, mcp, method, tool and event bodies open on a short closed set.
 func blockOffersKeysWhenOpened(b completionBlock) bool {
 	switch b {
-	case blockService, blockMCP, blockMethod, blockEvent:
+	case blockService, blockMCP, blockMethod, blockTool, blockEvent:
 		return true
 	}
 	return false
@@ -266,6 +306,24 @@ func routeAtCursor(view snapshotView, c cursor) bool {
 		}
 	}
 	return false
+}
+
+// isClauseKeyword reports whether token i is the keyword of a clause.
+func isClauseKeyword(view snapshotView, i int) bool {
+	switch view.kind(i) {
+	case lexer.KwRequest, lexer.KwResponse, lexer.KwPayload:
+		return true
+	}
+	return isAsk(view, i)
+}
+
+// isAsk reports whether token i is the `ask` of a tool. After a clause without
+// its type the parser takes it for that type, and its line tells.
+func isAsk(view snapshotView, i int) bool {
+	if view.kind(i) != lexer.Ident || view.tokens[i].Text != lexer.KwAsk.String() {
+		return view.kind(i) == lexer.KwAsk
+	}
+	return blockAt(view, view.cursorOn(i)) == blockTool && view.tokens[i-1].Pos.Line < view.tokens[i].Pos.Line
 }
 
 // isTypeArgPosition reports whether the cursor is in a generic or map argument

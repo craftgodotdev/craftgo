@@ -9,6 +9,7 @@ import (
 
 	"go.lsp.dev/protocol"
 
+	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
 
@@ -56,8 +57,8 @@ func packageItems(names map[string]int, detail string) []protocol.CompletionItem
 }
 
 // packageDeclCompletions offers the declarations of package pkg a type
-// reference can name, for `pkg.|`.
-func (r *request) packageDeclCompletions(pkg string) []protocol.CompletionItem {
+// reference can name, for `pkg.|`: those keep, unless nil, holds for.
+func (r *request) packageDeclCompletions(pkg string, keep func(pkg string, d ast.Decl) bool) []protocol.CompletionItem {
 	v := r.project()
 	p := v.proj.Packages[pkg]
 	if p == nil {
@@ -65,7 +66,9 @@ func (r *request) packageDeclCompletions(pkg string) []protocol.CompletionItem {
 	}
 	var out []protocol.CompletionItem
 	for _, d := range p.Decls(semantic.TypeRefDecls) {
-		out = append(out, declItem(d, pkg, v.currentPackage()))
+		if keep == nil || keep(pkg, d) {
+			out = append(out, declItem(d, pkg, v.currentPackage()))
+		}
 	}
 	return out
 }

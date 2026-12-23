@@ -104,6 +104,32 @@ func TestHoverOnTheWordsOfAnMCPBlock(t *testing.T) {
 	}
 }
 
+// `ask` says what it means where a clause of a tool starts, below a clause
+// without its type too, and nothing where it is a name.
+func TestHoverOnAsk(t *testing.T) {
+	const src = "package x\n\ntype Req { ask string }\n\nenum E { ask }\n\nservice S { get A /ask {} }\n\n" +
+		"mcp M {\n\ttool ask {\n\t\trequest ask.Req\n\t\task Req\n\t}\n}\n\nextend mcp M { tool U { ask Req } }\n"
+	for at, want := range map[string]string{
+		"|ask Req\n":     "the form the logic of a tool can put to the user",
+		"U { as|k Req":   "the form the logic of a tool can put to the user",
+		"ask R|eq }":     "```craftgo\ntype Req\n```",
+		"|tool ask":      "`tool Name { request Type ask Type response Type }`",
+		"tool |ask":      "**`ask`**",
+		"{ a|sk string":  "**field `Req.ask`**\n\n```craftgo\nask string\n```\n",
+		"enum E { |ask":  "",
+		"get A /|ask":    "",
+		"request |ask.R": "",
+	} {
+		got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1))
+		if got != want && (want == "" || !strings.Contains(got, want)) {
+			t.Errorf("hover at %q = %q, want %q", at, got, want)
+		}
+	}
+	if got := hoverAt(t, "", "package x\n\nmcp M {\n\ttool T {\n\t\trequest\n\t\task| Req\n"); !strings.Contains(got, "`ask Type`") {
+		t.Errorf("hover below a request without its type = %q", got)
+	}
+}
+
 // A tool's name shows the name, the `@doc` and the deprecation an AI client is
 // told, never a comment, whatever else is spelt like it; a method's name shows
 // nothing.
@@ -121,6 +147,43 @@ func TestHoverOnATool(t *testing.T) {
 	} {
 		if got := hoverAt(t, "", strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)); got != want {
 			t.Errorf("hover at %q = %q, want %q", at, got, want)
+		}
+	}
+}
+
+// The type a member names after its word is found and renamed in every file
+// that names it, from the clause too; a word, a member and a package spelt like
+// it stay.
+func TestAClauseAcrossFiles(t *testing.T) {
+	files := map[string]string{
+		"ask/ask.craftgo": "package ask\n\ntype Ask { ask string }\n",
+		"shop/a.craftgo":  "package shop\n\ntype Ask { ask ask.Ask }\n",
+		"shop/b.craftgo": "package shop\n\nmcp Desk {\n\t@doc(\"d\")\n\ttool Ask { ask Ask }\n}\n\n" +
+			"extend mcp Desk {\n\t@doc(\"d\")\n\ttool AskAgain {\n\t\task ask.Ask\n\t\tresponse Ask\n\t}\n}\n",
+	}
+	design := designProject(t, files)
+	path := filepath.Join(design, "shop", "b.craftgo")
+	for at, c := range map[string]struct {
+		declared string
+		renamed  map[string]string
+	}{
+		"ask |Ask }": {"a.craftgo", map[string]string{
+			"a.craftgo": strings.Replace(files["shop/a.craftgo"], "type Ask", "type Sure", 1),
+			"b.craftgo": strings.NewReplacer("ask Ask", "ask Sure", "response Ask", "response Sure").Replace(files["shop/b.craftgo"]),
+		}},
+		"ask.|Ask": {"ask.craftgo", map[string]string{
+			"ask.craftgo": strings.Replace(files["ask/ask.craftgo"], "type Ask", "type Sure", 1),
+			"a.craftgo":   strings.Replace(files["shop/a.craftgo"], "ask.Ask", "ask.Sure", 1),
+			"b.craftgo":   strings.Replace(files["shop/b.craftgo"], "ask.Ask", "ask.Sure", 1),
+		}},
+	} {
+		src := files["shop/b.craftgo"]
+		marked := strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1)
+		if locs := definitionAt(t, path, marked); len(locs) != 1 || filepath.Base(uriToPath(string(locs[0].URI))) != c.declared || locs[0].Range.Start.Line != 2 {
+			t.Errorf("%s: definition = %+v, want line 3 of %s", at, locs, c.declared)
+		}
+		if got, err := renameAt(t, path, marked, "Sure"); err != nil || !maps.Equal(got, c.renamed) {
+			t.Errorf("%s: renamed to %q, %v, want %q", at, got, err, c.renamed)
 		}
 	}
 }
@@ -243,5 +306,49 @@ func TestMCPWordsStayNames(t *testing.T) {
 	}
 	if diags := bufferDiagnostics("package x\n\nscalar mcp string\n"); len(diags) != 1 || !strings.Contains(diags[0].Message, `"Mcp"`) {
 		t.Errorf("diagnostics of a scalar mcp = %+v, want one that asks for Mcp", diags)
+	}
+}
+
+// cutDSL is a design with every word of an mcp block, in the places they stand
+// as names too.
+const cutDSL = `package ask
+
+type Form { ask bool }
+
+mcp Desk {
+	@doc("Refund an order.")
+	@middlewares(tool, ask)
+	tool Refund {
+		request  ask.Order
+		ask      Form
+		response Order
+	}
+}
+
+extend mcp Desk { @doc("d") tool ask { ask ask.Form } }
+`
+
+// No request panics or fails at any byte of a design that ends there, nor at any
+// byte of the whole one.
+func TestRequestsAtEveryByteOfADesign(t *testing.T) {
+	ask := func(method, marked string) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s at the mark of %q panicked: %v", method, marked, r)
+			}
+		}()
+		s, u, pos := openMarked(t, "", marked)
+		if _, err := callHandler(t, s, method, docAt(u, pos)); err != nil {
+			t.Errorf("%s at the mark of %q: %v", method, marked, err)
+		}
+	}
+	for i := range len(cutDSL) + 1 {
+		for _, method := range []string{
+			protocol.MethodTextDocumentCompletion, protocol.MethodTextDocumentHover, protocol.MethodTextDocumentDefinition,
+			protocol.MethodTextDocumentReferences, protocol.MethodTextDocumentPrepareRename, protocol.MethodTextDocumentDocumentSymbol,
+		} {
+			ask(method, cutDSL[:i]+cursorMark)
+			ask(method, cutDSL[:i]+cursorMark+cutDSL[i:])
+		}
 	}
 }

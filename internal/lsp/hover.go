@@ -41,8 +41,9 @@ var memberKeywordDocs = map[blockKeyword]string{
 	{blockService, lexer.KwRequest}:  "**`request Type`** - the type a method binds and validates from the request.",
 	{blockService, lexer.KwResponse}: "**`response Type`** - the type a method returns; the framework encodes it.",
 	{blockMCP, lexer.KwMCP}:          "**`mcp Name { tool ... }`** - tools an AI client calls over the Model Context Protocol, all at one route: the block's `@prefix`, or its kebab-cased name. Its `@doc` is the server's instructions.",
-	{blockMCP, lexer.KwTool}:         "**`tool Name { request Type response Type }`** - one tool, which an AI client calls by its snake_case name. Its `@doc` tells the AI what it is for.",
+	{blockMCP, lexer.KwTool}:         "**`tool Name { request Type ask Type response Type }`** - one tool, which an AI client calls by its snake_case name. Its `@doc` tells the AI what it is for.",
 	{blockMCP, lexer.KwRequest}:      "**`request Type`** - the arguments the AI gives the tool, each described by its `@doc`; validated before the logic runs.",
+	{blockMCP, lexer.KwAsk}:          "**`ask Type`** - the form the logic of a tool can put to the user with `mcp.Ask`, one input for each field: the field's name in words is its label, its `@doc` explains it. The logic runs again from its start once the user has answered, so it writes nothing before it asks.",
 	{blockMCP, lexer.KwResponse}:     "**`response Type`** - the type a tool returns; the AI gets its JSON as text.",
 }
 

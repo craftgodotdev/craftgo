@@ -117,6 +117,7 @@ func keywordCompletions(want ...string) []protocol.CompletionItem {
 		{"middleware", "middleware ${1:Name}"},
 		{"event", "event ${1:Name} {\n\tpayload ${2:Payload}\n}"},
 		{"request", "request ${1:Type}"},
+		{"ask", "ask ${1:Type}"},
 		{"response", "response ${1:Type}"},
 		{"payload", "payload ${1:Type}"},
 		{"map", "map<${1:string}, ${2:string}>"},
