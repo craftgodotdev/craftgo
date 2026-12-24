@@ -7,6 +7,8 @@ breaking change to the DSL or the generated layout bumps the major version.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-24 [UTC+7]
+
 ### Added
 
 - **Tools, prompts and resources for AI clients, designed in the DSL.** `mcp
