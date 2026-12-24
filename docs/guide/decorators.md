@@ -497,7 +497,7 @@ A path variable in the prefix is a whole segment, as in `/orgs/{org}`. A route n
 
 A trailing `{rest...}` matches the rest of the path and is named `rest`: a request field `rest`, or one with `@path("rest")`, binds it. OpenAPI has no variable that spans segments, so the document lists `rest` as an ordinary path parameter, typed like its field (a plain string for a `string` field), in the path `/…/{rest}`.
 
-On an `mcp` block the prefix is the block's one route, in place of its name in kebab-case. A variable in it is for the block's middlewares, which read it with `r.PathValue`; no argument of a tool binds it.
+On an `mcp` block the prefix is the block's whole route, without the basePath; a block that has none is served at `/mcp/` and its name in kebab-case. A variable in it is for the block's middlewares, which read it with `r.PathValue`; no argument of a tool binds it.
 
 ### `@group(path)`
 

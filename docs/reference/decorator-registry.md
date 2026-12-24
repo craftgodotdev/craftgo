@@ -157,7 +157,7 @@ See the [MCP guide](/guide/mcp) for the full picture. On an `mcp` block:
 | Decorator | Args | Effect |
 |---|---|---|
 | `@doc("...")` | `(string)` | The instructions a client gives the model beside the tools. |
-| `@prefix("/mcp/desk")` | `(string)` | The block's one route, in place of its name in kebab-case. |
+| `@prefix("/mcp/desk")` | `(string)` | The block's whole route, without the basePath; `/mcp/` and its name in kebab-case when it has none. |
 | `@middlewares(A, B)` | variadic idents / array | Run on the route, before the member is known, so a client that one refuses does not get the lists either. |
 | `@group("desk/v2")` | `(string)` | Directory of the handlers and stubs of the block's members, in place of its own. The route stays. |
 | `@closedWorld` | - | Every tool of the block reaches nothing outside the application. |

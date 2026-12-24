@@ -250,7 +250,7 @@ Metadata that flows into the generated `openapi.yaml`.
 | `title`            | string        | OpenAPI document title; the design's first package name when unset |
 | `version`          | string        | OpenAPI document version, and the version an [`mcp` block](/guide/mcp) tells its clients; `0.1.0` when unset |
 | `description`      | string        | OpenAPI document description (`info.description`)     |
-| `basePath`         | string        | Path prefix prepended to every operation path and `mcp` block's route |
+| `basePath`         | string        | Path prefix prepended to every operation path; no part of an [`mcp` block's route](/guide/mcp#declaring-tools) |
 | `securitySchemes`  | map           | Named OpenAPI security schemes (see below)            |
 
 `version` and `description` can also be set by a file-level `@version("...")` or `@doc("...")` - the decorator wins when present. `title` is manifest-only.

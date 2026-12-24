@@ -83,7 +83,7 @@ error Conflict SlotTaken
 
 The response types and the `SignedIn` middleware are declared as they are for a service. `@readOnly` and `@closedWorld` are [hints](#hints) to the client. The [registry](/reference/decorator-registry#mcp-level) lists the decorators a block and a tool take.
 
-- **The route** is `POST` on the block's `@prefix`, or on its name in kebab-case when it has none, under `openapi.basePath`: with the `/api` that `craftgo init` writes, `POST /api/mcp/assistant`.
+- **The route** is `POST` on the block's `@prefix`, or on `/mcp/` and its name in kebab-case when it has none. `openapi.basePath` is for the routes of your services and no part of it, so the URL your users have connected stays when the API moves to `/api/v2`. Where a proxy forwards `/api` alone, forward the block's route too, or write it whole: `@prefix("/api/mcp/assistant")`.
 - **The name** a client calls is the tool's in snake_case, `return_order`, whatever `output.fileCase` says. No two members of a block may share one. The title it shows is `@summary`, or else the name in words, `Return order`.
 - **`request`** names a type and **`response`** a type, an enum or a scalar; a tool may leave out either. Each is one JSON message: none of its fields, at any depth, is bound with `@path`, `@query`, `@header`, `@cookie` or `@form`, and none is a `file`. A request type may not contain itself.
 - **`ask`**, between the two, names a form the logic can put to the user; see [Ask the user](#ask-the-user).
@@ -450,7 +450,7 @@ craftgo does not change a stub that is there. A member with a new name or anothe
 The handler, the stub and the types are those of a method. The block adds one `srv.Handle` to `routes.go`:
 
 ```go
-srv.Handle("POST /api/mcp/assistant", mcp.Handler(srv, mcp.Info{
+srv.Handle("POST /mcp/assistant", mcp.Handler(srv, mcp.Info{
 	Name:         "Assistant",
 	Version:      "1.0.0",
 	Instructions: "Orders and returns of the signed-in customer.",
@@ -487,7 +487,7 @@ A tool with an `ask` has one field more, `FormSchema`, the JSON Schema of its fo
 A client needs the URL of the block, and the header your middleware reads. For Claude Code:
 
 ```sh
-claude mcp add --transport http shop https://api.example.com/api/mcp/assistant \
+claude mcp add --transport http shop https://api.example.com/mcp/assistant \
   --header "Authorization: Bearer $TOKEN"
 ```
 
@@ -496,7 +496,7 @@ Claude Code says `Dynamic Client Registration rejected` when you added the serve
 Any other client needs the same URL and header; where it asks for a transport, choose Streamable HTTP. To see what a client is told, ask the server yourself:
 
 ```sh
-curl http://localhost:8080/api/mcp/assistant \
+curl http://localhost:8080/mcp/assistant \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
@@ -528,7 +528,7 @@ The protocol asks for both types in `Accept`; with one of them alone the answer 
 The `tools/call` above says nothing of forms, so a tool that [asks the user](#ask-the-user) answers such a call with `this needs the user's answer, and their client cannot ask them`. To see the question, send the call as version 2026-07-28 has it, and say that your client can ask:
 
 ```sh
-curl http://localhost:8080/api/mcp/assistant \
+curl http://localhost:8080/mcp/assistant \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \

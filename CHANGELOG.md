@@ -14,9 +14,10 @@ breaking change to the DSL or the generated layout bumps the major version.
   for the Model Context Protocol as `service` declares methods. `craftgo gen`
   writes a handler and a gen-once logic stub per member and registers the
   block as one more `POST` route on the same server, through the same
-  `wiring.Register`; `extend mcp` adds to it in another file. The model reads
-  `@doc`, never a comment: a tool without one is an error, an argument without
-  one a warning.
+  `wiring.Register`: its `@prefix`, or `/mcp/assistant` without one, and not
+  below `openapi.basePath`. `extend mcp` adds to it in another file. The model
+  reads `@doc`, never a comment: a tool without one is an error, an argument
+  without one a warning.
   `@errors` tells it what to do after a call that failed, and the new
   `@readOnly`, `@additive`, `@idempotent` and `@closedWorld` tell a client
   what a tool does. `ask CancelForm` in a tool names a form, and `mcp.Ask` in
