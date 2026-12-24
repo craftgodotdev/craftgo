@@ -202,7 +202,7 @@ func (e Events) TargetFor(lang string) (EventTarget, bool) {
 	return EventTarget{}, false
 }
 
-// OpenAPI holds the `openapi:` keys. BasePath prefixes every generated route
+// OpenAPI holds the `openapi:` keys. BasePath prefixes every route of a service
 // and is the document's server URL; when SecuritySchemes is non-empty, every
 // `@security(name)` must name one of its keys.
 type OpenAPI struct {

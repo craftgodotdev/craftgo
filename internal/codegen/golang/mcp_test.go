@@ -311,7 +311,7 @@ service Orders {
 		"// RegisterRoutes registers the Clerk, Desk and Orders routes of group shared on srv.",
 		`srv.Handle("GET /orders", transportShared.List(svcCtx))`,
 		`srv.Handle("POST /{$}", mcp.Handler(srv, mcp.Info{`,
-		`srv.Handle("POST /desk", mcp.Handler(srv, mcp.Info{`,
+		`srv.Handle("POST /mcp/desk", mcp.Handler(srv, mcp.Info{`,
 		"transportShared.Ping(svcCtx)",
 		"transportShared.Pong(svcCtx)",
 		`Version: "2.0.0",`,

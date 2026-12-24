@@ -23,17 +23,17 @@ func Resolve(basePath string, svc *ast.ServiceDecl, m *ast.Method) string {
 	return join(basePath, ServicePrefix(svc), path)
 }
 
-// ResolveMCP joins basePath and an mcp block's @prefix into the one route all
-// its members are served at. A block without a @prefix uses its kebab-cased
-// name: "ShopDesk" → "/shop-desk". The route "/" is spelled "/{$}", as
-// [ServePath] spells a method's.
-func ResolveMCP(basePath string, block *ast.ServiceDecl) string {
-	path := ServicePrefix(block)
-	if path == "" {
-		path = idents.KebabCase(block.Name)
+// ResolveMCP returns the one route all members of an mcp block are served at:
+// its @prefix, else `/mcp/` and its kebab-cased name: "ShopDesk" →
+// "/mcp/shop-desk". No basePath is part of it. The route "/" is spelled "/{$}",
+// as [ServePath] spells a method's.
+func ResolveMCP(block *ast.ServiceDecl) string {
+	prefix := ServicePrefix(block)
+	if prefix == "" {
+		return join("mcp", idents.KebabCase(block.Name))
 	}
-	if full := join(basePath, path); full != "/" {
-		return full
+	if path := join(prefix); path != "/" {
+		return path
 	}
 	return "/{$}"
 }

@@ -15,7 +15,7 @@ import (
 
 // RegisterRoutes registers the Assistant routes on srv.
 func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
-	srv.Handle("POST /v1/ai", mcp.Handler(srv, mcp.Info{
+	srv.Handle("POST /ai", mcp.Handler(srv, mcp.Info{
 		Name:         "Assistant",
 		Version:      "0.1.0",
 		Instructions: "Shopping for the signed-in customer.\nLook a product up first.",

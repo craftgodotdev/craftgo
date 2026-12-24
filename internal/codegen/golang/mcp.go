@@ -55,7 +55,7 @@ func buildMCPEntry(s segment, cfg *config.Config, r *projectResolver, imports *i
 	block := s.svc.Primary
 	onRoute := middlewareRefs(semantic.DecoratorsNamed(block.Decorators, "middlewares"))
 	e := mcpEntry{
-		Pattern:      "POST " + route.ResolveMCP(cfg.OpenAPI.BasePath, block),
+		Pattern:      "POST " + route.ResolveMCP(block),
 		Name:         s.name,
 		Version:      cfg.OpenAPI.APIVersion(),
 		Instructions: strings.TrimSpace(semantic.Description(block.Decorators, nil)),

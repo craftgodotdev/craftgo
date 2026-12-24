@@ -107,7 +107,7 @@ func orderTotal(t *testing.T, ts *httptest.Server) int {
 // over it both read.
 func TestMCP_BlockAndServicesShareOneServer(t *testing.T) {
 	ts := bootAll(t)
-	desk := dialMCP(t, ts, "/api/mcp/desk", authToken)
+	desk := dialMCP(t, ts, "/mcp/desk", authToken)
 	refund := map[string]any{"orderId": "ord-1", "amount": 900}
 
 	code, body := reqJSON(t, ts, http.MethodPost, "/api/refunds", refund)
@@ -139,7 +139,7 @@ func TestMCP_ListTellsTheDesign(t *testing.T) {
 		server string
 		tools  []told
 	}{
-		"/api/mcp/desk": {"Desk 1.0.0: Orders of the signed-in customer.", []told{
+		"/mcp/desk": {"Desk 1.0.0: Orders of the signed-in customer.", []told{
 			{"cancel_order", "Cancel order", "Cancel the latest order and pay all of it back.", false, true, false, true},
 			{"find_orders", "Find orders", "Find orders by the words in them.", true, false, false, true},
 			{"latest_order", "Latest order", "The latest order.", true, false, false, true},
@@ -147,7 +147,7 @@ func TestMCP_ListTellsTheDesign(t *testing.T) {
 			{"refund_order", "Refund order", "Pay back part of an order.", false, true, false, true},
 			{"return_goods", "Return goods", "Take goods of an order back.", false, true, false, true},
 		}},
-		"/api/shop-floor": {"ShopFloor 1.0.0: The shop floor.", []told{
+		"/mcp/shop-floor": {"ShopFloor 1.0.0: The shop floor.", []told{
 			{"await_delivery", "Await delivery", "Wait for the next delivery.", true, false, false, false},
 			{"close_shop", "Lock up", "Close the shop.", false, true, true, false},
 			{"count_stock", "Count stock", "Count the stock.", true, false, false, false},
@@ -202,8 +202,8 @@ func TestMCP_ListTellsTheDesign(t *testing.T) {
 // what the design says to do about it.
 func TestMCP_Calls(t *testing.T) {
 	ts := bootAll(t)
-	desk := dialMCP(t, ts, "/api/mcp/desk", authToken)
-	floor, staff := dialMCP(t, ts, "/api/shop-floor", ""), dialMCP(t, ts, "/api/shop-floor", authToken)
+	desk := dialMCP(t, ts, "/mcp/desk", authToken)
+	floor, staff := dialMCP(t, ts, "/mcp/shop-floor", ""), dialMCP(t, ts, "/mcp/shop-floor", authToken)
 	type args = map[string]any
 	for _, c := range []struct {
 		block  *mcp.ClientSession
@@ -245,7 +245,7 @@ func TestMCP_Calls(t *testing.T) {
 // A @timeout longer than the server's default handler timeout holds for its tool.
 func TestMCP_TimeoutOverTheServersDefault(t *testing.T) {
 	ts := bootAll(t, func(srv *server.Server) { srv.SetDefaultHandlerTimeout(5 * time.Millisecond) })
-	if failed, text := callTool(t, dialMCP(t, ts, "/api/shop-floor", ""), "count_stock", nil); failed || text != "OK" {
+	if failed, text := callTool(t, dialMCP(t, ts, "/mcp/shop-floor", ""), "count_stock", nil); failed || text != "OK" {
 		t.Errorf("count_stock answers %q (failed %v), want OK", text, failed)
 	}
 }
@@ -277,7 +277,7 @@ func TestMCP_ToolsAskTheUser(t *testing.T) {
 		{"nothing left to pay back", "cancel_order", nil, nil, nil, true, "SETTLED: The order is paid back in full.", 0},
 	} {
 		user := &user{answers: c.answers}
-		failed, text := callTool(t, dialUser(t, ts, "/api/mcp/desk", bearer(authToken), "", user.answer), c.tool, c.args)
+		failed, text := callTool(t, dialUser(t, ts, "/mcp/desk", bearer(authToken), "", user.answer), c.tool, c.args)
 		if failed != c.failed || text != c.want {
 			t.Errorf("%s: %q (failed %v), want %q (failed %v)", c.name, text, failed, c.want, c.failed)
 		}
@@ -294,8 +294,8 @@ func TestMCP_ToolsAskTheUser(t *testing.T) {
 func TestMCP_ClientsThatCannotAsk(t *testing.T) {
 	ts := bootAll(t)
 	for name, cs := range map[string]*mcp.ClientSession{
-		"without forms":        dialMCP(t, ts, "/api/mcp/desk", authToken),
-		"of an older protocol": dialUser(t, ts, "/api/mcp/desk", bearer(authToken), "2025-11-25", (&user{answers: []form{{"amount": 100}}}).answer),
+		"without forms":        dialMCP(t, ts, "/mcp/desk", authToken),
+		"of an older protocol": dialUser(t, ts, "/mcp/desk", bearer(authToken), "2025-11-25", (&user{answers: []form{{"amount": 100}}}).answer),
 	} {
 		for tool, args := range map[string]any{"return_goods": map[string]any{"orderId": "ord-1"}, "cancel_order": nil} {
 			if failed, text := callTool(t, cs, tool, args); !failed || text != "this needs the user's answer, and their client cannot ask them" {
@@ -313,7 +313,7 @@ func TestMCP_ClientsThatCannotAsk(t *testing.T) {
 func TestMCP_SignedOutWhileAsked(t *testing.T) {
 	ts := bootAll(t)
 	token := bearer(authToken)
-	cs := dialUser(t, ts, "/api/mcp/desk", &token, "", func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+	cs := dialUser(t, ts, "/mcp/desk", &token, "", func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
 		token = ""
 		return &mcp.ElicitResult{Action: "accept"}, nil
 	})
@@ -328,7 +328,7 @@ func TestMCP_SignedOutWhileAsked(t *testing.T) {
 // The list of prompts tells what the design says of each one and of its arguments, and leaves out the
 // @hidden one.
 func TestMCP_PromptsTellTheDesign(t *testing.T) {
-	list, err := dialMCP(t, bootAll(t), "/api/mcp/desk", authToken).ListPrompts(callCtx(t), nil)
+	list, err := dialMCP(t, bootAll(t), "/mcp/desk", authToken).ListPrompts(callCtx(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestMCP_PromptsTellTheDesign(t *testing.T) {
 // A prompt answers with the text its logic makes of the arguments, which it gets in the types of the
 // design. One it cannot take is refused by its name.
 func TestMCP_Prompts(t *testing.T) {
-	desk := dialMCP(t, bootAll(t), "/api/mcp/desk", authToken)
+	desk := dialMCP(t, bootAll(t), "/mcp/desk", authToken)
 	type args = map[string]string
 	for _, c := range []struct {
 		prompt        string
@@ -385,13 +385,13 @@ func TestMCP_ResourcesTellTheDesign(t *testing.T) {
 		resources []mcp.Resource
 		templates []mcp.ResourceTemplate
 	}{
-		"/api/mcp/desk": {[]mcp.Resource{
+		"/mcp/desk": {[]mcp.Resource{
 			{Name: "return_policy", Title: "Return policy", Description: "How the shop takes goods back.", URI: "desk://return-policy", MIMEType: "text/plain"},
 		}, []mcp.ResourceTemplate{
 			{Name: "orders_page", Title: "Orders page", Description: "One page of the orders.", URITemplate: "desk://orders/by/{sort}/{page}", MIMEType: "application/json"},
 			{Name: "order", Title: "Order", Description: "An order and what is left of its total.", URITemplate: "desk://orders/{orderId}", MIMEType: "application/json"},
 		}},
-		"/api/shop-floor": {[]mcp.Resource{
+		"/mcp/shop-floor": {[]mcp.Resource{
 			{Name: "shop_window", Title: "Shop window", Description: "The item in the shop window.", URI: "shop-floor://shop-window", MIMEType: "application/json"},
 		}, []mcp.ResourceTemplate{}},
 	} {
@@ -416,8 +416,8 @@ func TestMCP_ResourcesTellTheDesign(t *testing.T) {
 // comes as the text itself, anything else as JSON.
 func TestMCP_Resources(t *testing.T) {
 	ts := bootAll(t)
-	desk := dialMCP(t, ts, "/api/mcp/desk", authToken)
-	floor, staff := dialMCP(t, ts, "/api/shop-floor", ""), dialMCP(t, ts, "/api/shop-floor", authToken)
+	desk := dialMCP(t, ts, "/mcp/desk", authToken)
+	floor, staff := dialMCP(t, ts, "/mcp/shop-floor", ""), dialMCP(t, ts, "/mcp/shop-floor", authToken)
 	for _, c := range []struct {
 		block                    *mcp.ClientSession
 		uri, mime, want, refused string
@@ -460,12 +460,12 @@ func TestMCP_RawRequests(t *testing.T) {
 		code                     int
 		want, allow              string
 	}{
-		{"one message", "POST", "/api/shop-floor", list, http.StatusOK, `{"jsonrpc":"2.0","id":1,"result":{`, ""},
-		{"one without the bearer", "POST", "/api/mcp/desk", list, http.StatusUnauthorized, `{"code":"UNAUTHORIZED","message":"missing or invalid bearer token"}`, ""},
-		{"two messages", "POST", "/api/shop-floor", "[" + list + "," + list + "]", http.StatusBadRequest, `{"message":"batch requests are not supported"}`, ""},
+		{"one message", "POST", "/mcp/shop-floor", list, http.StatusOK, `{"jsonrpc":"2.0","id":1,"result":{`, ""},
+		{"one without the bearer", "POST", "/mcp/desk", list, http.StatusUnauthorized, `{"code":"UNAUTHORIZED","message":"missing or invalid bearer token"}`, ""},
+		{"two messages", "POST", "/mcp/shop-floor", "[" + list + "," + list + "]", http.StatusBadRequest, `{"message":"batch requests are not supported"}`, ""},
 		// The SDK words this refusal.
-		{"no message", "POST", "/api/shop-floor", `{}`, http.StatusBadRequest, "", ""},
-		{"a GET", "GET", "/api/shop-floor", "", http.StatusMethodNotAllowed, `{"message":"method not allowed"}`, "POST"},
+		{"no message", "POST", "/mcp/shop-floor", `{}`, http.StatusBadRequest, "", ""},
+		{"a GET", "GET", "/mcp/shop-floor", "", http.StatusMethodNotAllowed, `{"message":"method not allowed"}`, "POST"},
 	} {
 		resp, body := rawDo(t, ts, c.method, c.path, map[string]string{"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}, strings.NewReader(c.body))
 		if resp.StatusCode != c.code || !strings.HasPrefix(string(body), c.want) || resp.Header.Get("Allow") != c.allow {
@@ -480,7 +480,7 @@ func TestMCP_Undocumented(t *testing.T) {
 	doc := readOpenAPI(t)
 	for text, want := range map[string]bool{
 		"/refunds:": true, "RefundReq:": true, "OverTotalErr:": true, "RtOrder:": true,
-		"/mcp/desk": false, "/shop-floor": false, "name: Desk": false, "name: ShopFloor": false,
+		"/mcp/desk": false, "/mcp/shop-floor": false, "name: Desk": false, "name: ShopFloor": false,
 		"FindOrders": false, "OrderSort": false, "TotalRange": false, "PinNote": false,
 		"OrderKey": false, "ReturnForm": false, "PayTo": false, "ReturnedGoods": false, "OtherCustomer": false,
 		"SumUpReq": false, "Markdown": false, "OrdersPageKey": false,

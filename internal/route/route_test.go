@@ -79,27 +79,24 @@ func TestServePath(t *testing.T) {
 	}
 }
 
-// An mcp block's route is its @prefix, else its kebab-cased name, under the base path; one of "/"
-// takes its one path.
+// An mcp block's route is its @prefix, else its kebab-cased name under /mcp; one of "/" takes its
+// one path.
 func TestResolveMCP(t *testing.T) {
-	for _, c := range []struct{ base, prefix, want string }{
-		{"/api", "", "/api/shop-desk"},
-		{"", "", "/shop-desk"},
-		{"v1/{tenant}/", "", "/v1/{tenant}/shop-desk"},
-		{"/api", "/mcp/shop", "/api/mcp/shop"},
-		{"/api", "mcp/{shop}/", "/api/mcp/{shop}"},
-		{"/api", "/", "/api"},
-		{"/api", "/{$}", "/api/{$}"},
-		{"", "/", "/{$}"},
-		{"/", "/", "/{$}"},
+	for _, c := range []struct{ prefix, want string }{
+		{"", "/mcp/shop-desk"},
+		{"/assistant", "/assistant"},
+		{"/api/mcp/shop", "/api/mcp/shop"},
+		{"mcp//{shop}/", "/mcp/{shop}"},
+		{"/", "/{$}"},
+		{"/{$}", "/{$}"},
 	} {
 		block := &ast.ServiceDecl{Name: "ShopDesk", MCP: true}
 		if c.prefix != "" {
 			block.Decorators = []*ast.Decorator{{Name: "prefix", Args: []*ast.DecoratorArg{{Value: &ast.StringLit{Value: c.prefix}}}}}
 		}
-		got := ResolveMCP(c.base, block)
+		got := ResolveMCP(block)
 		if got != c.want {
-			t.Errorf("ResolveMCP(%q, prefix %q) = %q, want %q", c.base, c.prefix, got, c.want)
+			t.Errorf("ResolveMCP(prefix %q) = %q, want %q", c.prefix, got, c.want)
 		}
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET "+got, func(http.ResponseWriter, *http.Request) {})

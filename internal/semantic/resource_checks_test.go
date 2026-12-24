@@ -76,13 +76,13 @@ func TestResourcePathRejected(t *testing.T) {
 	}
 }
 
-// A resource does not name a variable as the route of its block does, be it in the
-// basePath or the @prefix: what the block's middlewares check would not be what the
-// resource reads.
+// A resource does not name a variable as the @prefix of its block does: what the
+// block's middlewares check would not be what the resource reads. The basePath is
+// no part of the block's route, so its variables are free.
 func TestResourceVariableOfTheRoute(t *testing.T) {
 	for path, want := range map[string][]string{
 		"/orders/{shop}":       {"2:9 {shop}"},
-		"/{tenant}/x/{shop}":   {"2:2 {tenant}", "2:13 {shop}"},
+		"/{tenant}/x/{shop}":   {"2:13 {shop}"},
 		"/orders/{id}":         nil,
 		"/shop/tenant":         nil,
 		"/orders/{shopId}/pay": nil,
@@ -95,7 +95,7 @@ func TestResourceVariableOfTheRoute(t *testing.T) {
 		_, diags := AnalyzeProject(parseFiles(t, src), Options{BasePath: "/{tenant}/api"})
 		for i, w := range want {
 			at, name, _ := strings.Cut(w, " ")
-			want[i] = at + " resource/path resource A.One has " + name + " in its path, and so has the route /{tenant}/api/shops/{shop}/mcp of its block: the middlewares of the block would read the value in the route, and the resource the one in its URI - rename one"
+			want[i] = at + " resource/path resource A.One has " + name + " in its path, and so has the route /shops/{shop}/mcp of its block: the middlewares of the block would read the value in the route, and the resource the one in its URI - rename one"
 		}
 		if got := refusals(t, diags); !slices.Equal(got, want) {
 			t.Errorf("%s: diagnostics = %q, want %q", path, got, want)

@@ -37,7 +37,7 @@ type ServiceInfo struct {
 	Primary *ast.ServiceDecl
 	Extends []*ast.ServiceDecl
 	Methods []*ast.Method
-	// basePath is [Options.BasePath], which every route of the service starts with.
+	// basePath is [Options.BasePath], which every route of a service starts with, and no mcp block's.
 	basePath string
 }
 
@@ -53,7 +53,7 @@ type Options struct {
 	// nil skips the @security reference check.
 	SecuritySchemes []string
 
-	// BasePath is the manifest's openapi.basePath, the prefix of every route.
+	// BasePath is the manifest's openapi.basePath, the prefix of every route of a service.
 	BasePath string
 
 	// HealthPaths replaces the reserved health routes (/healthz, /readyz)

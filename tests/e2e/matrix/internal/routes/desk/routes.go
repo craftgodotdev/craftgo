@@ -13,7 +13,7 @@ import (
 
 // RegisterRoutes registers the Desk routes on srv.
 func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
-	srv.Handle("POST /api/mcp/desk", mcp.Handler(srv, mcp.Info{
+	srv.Handle("POST /mcp/desk", mcp.Handler(srv, mcp.Info{
 		Name:         "Desk",
 		Version:      "1.0.0",
 		Instructions: "Orders of the signed-in customer.",

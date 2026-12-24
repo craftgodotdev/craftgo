@@ -12,7 +12,7 @@ import (
 
 // RegisterRoutes registers the Assistant routes on srv.
 func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
-	srv.Handle("POST /api/mcp/assistant", mcp.Handler(srv, mcp.Info{
+	srv.Handle("POST /mcp/assistant", mcp.Handler(srv, mcp.Info{
 		Name:         "Assistant",
 		Version:      "1.2.0",
 		Instructions: "The team's projects and their tasks. Every task is in a project, so start with find_projects.",

@@ -558,7 +558,7 @@ var registry = map[string]Spec{
 	// ---- Service ----
 	"prefix": {
 		Name: "prefix", Levels: LvlService | LvlMCP,
-		Doc:  "Path prefix prepended to every method route. On an mcp block, the one route it is served at, in place of the block's kebab-cased name.",
+		Doc:  "Path prefix prepended to every method route. On an mcp block, the whole route it is served at, without the manifest's basePath; `/mcp/` and the block's kebab-cased name when it has none.",
 		Args: ArgsRule{Min: 1, Max: 1, Kinds: []ArgKind{ArgString}},
 	},
 	// ---- Events ----

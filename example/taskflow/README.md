@@ -18,7 +18,7 @@ The reference build uses an in-memory store, so it runs with nothing installed:
 cd example/taskflow
 go run .
 # API   → http://localhost:8080/api/v1/projects
-# MCP   → http://localhost:8080/api/mcp/assistant
+# MCP   → http://localhost:8080/mcp/assistant
 # Docs  → http://localhost:8080/docs
 # Ready → http://localhost:8080/readyz
 ```
@@ -32,7 +32,7 @@ curl -X POST localhost:8080/api/projects/v1 \
 curl localhost:8080/api/projects/v1
 
 # find it as an AI client does, by calling a tool
-curl localhost:8080/api/mcp/assistant \
+curl localhost:8080/mcp/assistant \
   -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"find_projects","arguments":{"name":"acme"}}}'
@@ -71,7 +71,7 @@ non-root, distroless binary that self-healthchecks via `taskflow -healthcheck`.
   more route on the same server, and the tools run the logic of the HTTP
   methods, so the API returns what a tool changed (`mcp_test.go` shows it). To
   connect Claude Code:
-  `claude mcp add --transport http taskflow http://localhost:8080/api/mcp/assistant`.
+  `claude mcp add --transport http taskflow http://localhost:8080/mcp/assistant`.
   The block has the `AuthRequired` of the services, a stub here that lets every
   request through; once yours reads a token, add
   `--header "Authorization: Bearer $TOKEN"`.

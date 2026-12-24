@@ -14,7 +14,7 @@ import (
 
 // RegisterRoutes registers the ShopFloor routes on srv.
 func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
-	srv.Handle("POST /api/shop-floor", mcp.Handler(srv, mcp.Info{
+	srv.Handle("POST /mcp/shop-floor", mcp.Handler(srv, mcp.Info{
 		Name:         "ShopFloor",
 		Version:      "1.0.0",
 		Instructions: "The shop floor.",

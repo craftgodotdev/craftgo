@@ -38,14 +38,14 @@ func bootServer(t *testing.T, svc *svccontext.ServiceContext) string {
 	}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return ts.URL + "/api"
+	return ts.URL
 }
 
-// connect returns a session of an AI client with the assistant under api.
-func connect(t *testing.T, api string, opts *mcp.ClientOptions) *mcp.ClientSession {
+// connect returns a session of an AI client with the assistant of the server at url.
+func connect(t *testing.T, url string, opts *mcp.ClientOptions) *mcp.ClientSession {
 	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "taskflow-test", Version: "1"}, opts)
-	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: api + "/mcp/assistant"}, nil)
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: url + "/mcp/assistant"}, nil)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -127,8 +127,8 @@ func addProject(t *testing.T, svc *svccontext.ServiceContext, key shared.Slug, n
 // activity feed as it does from a POST and a PATCH.
 func TestAssistantChangesWhatTheAPIReturns(t *testing.T) {
 	svc, transport := bootEvents(t)
-	api := bootServer(t, svc)
-	session := connect(t, api, nil)
+	url := bootServer(t, svc)
+	session := connect(t, url, nil)
 
 	if _, err := svc.Store.CreateProject(&project.CreateProjectReq{Key: "apollo", Name: "Apollo"}); err != nil {
 		t.Fatalf("create project: %v", err)
@@ -145,7 +145,7 @@ func TestAssistantChangesWhatTheAPIReturns(t *testing.T) {
 	}
 	callTool[tasks.Task](t, session, "move_task", map[string]any{"taskId": added.ID, "status": "done"})
 
-	task := get[tasks.Task](t, api+"/projects/v1/"+string(id)+"/tasks/"+string(added.ID))
+	task := get[tasks.Task](t, url+"/api/projects/v1/"+string(id)+"/tasks/"+string(added.ID))
 	if task.Title != "ship the tools" || task.Status != tasks.TaskStatusDone {
 		t.Errorf("GET returns %+v, want the task added and done", task)
 	}
@@ -191,9 +191,9 @@ func TestArchiveProjectAsksTheUser(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, _ := bootEvents(t)
-			api := bootServer(t, svc)
+			url := bootServer(t, svc)
 			var question string
-			session := connect(t, api, &mcp.ClientOptions{
+			session := connect(t, url, &mcp.ClientOptions{
 				ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
 					question = req.Params.Message
 					return &tt.answer, nil
@@ -215,7 +215,7 @@ func TestArchiveProjectAsksTheUser(t *testing.T) {
 			if text := res.Content[0].(*mcp.TextContent).Text; text != tt.result {
 				t.Errorf("archive_project answers %s, want %s", text, tt.result)
 			}
-			projects := api + "/projects/v1/"
+			projects := url + "/api/projects/v1/"
 			if got := get[project.Project](t, projects+string(id)); got.Status != tt.status {
 				t.Errorf("GET returns the project as %s, want %s", got.Status, tt.status)
 			}
@@ -291,15 +291,15 @@ func TestStandupLooksBackTheDaysAskedFor(t *testing.T) {
 // an id the API does not find is no resource.
 func TestProjectReadsAsTheAPIReturnsIt(t *testing.T) {
 	svc, _ := bootEvents(t)
-	api := bootServer(t, svc)
-	session := connect(t, api, nil)
+	url := bootServer(t, svc)
+	session := connect(t, url, nil)
 	id, _ := addProject(t, svc, "apollo", 1)
 
 	var got project.Project
 	if err := json.Unmarshal([]byte(read(t, session, "assistant://projects/"+string(id))), &got); err != nil {
 		t.Fatal(err)
 	}
-	if want := get[project.Project](t, api+"/projects/v1/"+string(id)); !reflect.DeepEqual(got, want) {
+	if want := get[project.Project](t, url+"/api/projects/v1/"+string(id)); !reflect.DeepEqual(got, want) {
 		t.Errorf("the resource is %+v, and GET returns %+v", got, want)
 	}
 

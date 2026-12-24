@@ -50,7 +50,8 @@ func (a *analyzer) checkPathResolution() {
 }
 
 // checkPrefixPattern rejects a segment of si's @prefix that net/http's
-// ServeMux refuses, and a path variable it repeats or the basePath has.
+// ServeMux refuses, and a path variable it repeats or, of a service, the
+// basePath has.
 func (a *analyzer) checkPrefixPattern(si *ServiceInfo) {
 	if si.Primary == nil {
 		return
@@ -60,7 +61,10 @@ func (a *analyzer) checkPrefixPattern(si *ServiceInfo) {
 	if d == nil || prefix == "" {
 		return
 	}
-	boundBy := wildcardOrigins(si.basePath, "the basePath")
+	boundBy := map[string]string{}
+	if !si.MCP() {
+		boundBy = wildcardOrigins(si.basePath, "the basePath")
+	}
 	for _, seg := range route.Segments(prefix) {
 		if why := route.SegmentProblem(seg); why != "" {
 			a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeRoutePattern,
@@ -255,7 +259,7 @@ func (c *projectChecks) checkBasePathFormat() {
 // block, the one route of the block.
 func (si *ServiceInfo) registeredRoute(m *ast.Method) string {
 	if si.MCP() {
-		return route.ResolveMCP(si.basePath, si.Primary)
+		return route.ResolveMCP(si.Primary)
 	}
 	return route.Resolve(si.basePath, si.Primary, m)
 }

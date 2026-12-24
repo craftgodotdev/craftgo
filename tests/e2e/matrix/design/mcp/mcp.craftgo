@@ -216,7 +216,7 @@ extend mcp Desk {
 	}
 }
 
-// ShopFloor is served at its name in kebab-case and open to every client:
+// ShopFloor is served at /mcp and its name in kebab-case, and open to every client:
 // ProfileAuth guards one of its tools and its resource.
 @doc("The shop floor.")
 @closedWorld

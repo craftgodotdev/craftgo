@@ -168,7 +168,7 @@ extend mcp A { @doc("x") tool One {} }`, CodeServiceDuplicateMethod)
 // block; a block without tools registers no route.
 func TestMCPRouteReportedOnce(t *testing.T) {
 	for block, want := range map[string]struct{ code, msg string }{
-		"mcp Healthz": {CodePathHealthConflict, "mcp Healthz resolves to /healthz, which is a reserved health path"},
+		`@prefix("/healthz") mcp Healthz`: {CodePathHealthConflict, "mcp Healthz resolves to /healthz, which is a reserved health path"},
 		`@prefix("/mcp/{rest...}/x") mcp A`: {CodeRoutePattern, "mcp A resolves to /mcp/{rest...}/x, where {rest...} is not the last segment: " +
 			"net/http's ServeMux takes `{name...}` and `{$}` only at the end of a route, so registering it panics"},
 	} {
@@ -190,31 +190,33 @@ func TestMCPRouteCollisions(t *testing.T) {
 		sources  []string
 		msg      string // "" for routes the mux takes together
 	}{
-		"a method's route": {"/api", []string{`@prefix("/mcp") mcp A ` + tools + ` service S { post Hook /mcp {} }`},
+		"a method's route": {"/api", []string{`@prefix("/api/mcp") mcp A ` + tools + ` service S { post Hook /mcp {} }`},
 			"mcp A resolves to POST /api/mcp, which already binds S.Hook"},
-		"a block of one tool": {"/api", []string{`@prefix("/mcp") mcp A { @doc("x") tool One {} } service S { post Hook /mcp {} }`},
+		"a block of one tool": {"/api", []string{`@prefix("/api/mcp") mcp A { @doc("x") tool One {} } service S { post Hook /mcp {} }`},
 			"mcp A resolves to POST /api/mcp, which already binds S.Hook"},
-		"a method's route, of a name before the block's": {"/api", []string{`@prefix("/mcp") mcp Z ` + tools + ` service S { post Hook /mcp {} }`},
+		"a method's route, of a name before the block's": {"/api", []string{`@prefix("/api/mcp") mcp Z ` + tools + ` service S { post Hook /mcp {} }`},
 			"mcp Z resolves to POST /api/mcp, which already binds S.Hook"},
-		"a route two methods share": {"/api", []string{`@prefix("/mcp") mcp A ` + tools + ` service S { post Hook /mcp {} post Again /mcp {} }`},
+		"a route two methods share": {"/api", []string{`@prefix("/api/mcp") mcp A ` + tools + ` service S { post Hook /mcp {} post Again /mcp {} }`},
 			"mcp A resolves to POST /api/mcp, which already binds S.Hook"},
-		"a method's route in another package": {"/api", []string{`package a @prefix("/mcp") mcp A ` + tools, "package b service S { post Hook /mcp {} }"},
+		"a method's route in another package": {"/api", []string{`package a @prefix("/api/mcp") mcp A ` + tools, "package b service S { post Hook /mcp {} }"},
 			"mcp A resolves to POST /api/mcp, which already binds S.Hook (package b)"},
-		"another block's route": {"/api", []string{`@prefix("/mcp") mcp A ` + tools + ` @prefix("/mcp") mcp B ` + tools},
+		"another block's route": {"/api", []string{`@prefix("/api/mcp") mcp A ` + tools + ` @prefix("/api/mcp") mcp B ` + tools},
 			"mcp B resolves to POST /api/mcp, which already binds mcp A"},
 		"a block of one name in another package": {"/api", []string{`package a @group("a") mcp A ` + tools, `package b @group("b") mcp A ` + tools},
-			"mcp A resolves to POST /api/a, which already binds mcp A (package a)"},
-		"an overlap": {"/api", []string{`@prefix("/{tenant}/mcp") mcp A ` + tools + ` type R { y string } service S { post Hook /x/{y} { request R } }`},
+			"mcp A resolves to POST /mcp/a, which already binds mcp A (package a)"},
+		"an overlap": {"/api", []string{`@prefix("/api/{tenant}/mcp") mcp A ` + tools + ` type R { y string } service S { post Hook /x/{y} { request R } }`},
 			"mcp A resolves to POST /api/{tenant}/mcp, which overlaps POST /api/x/{y} of S.Hook: both match the same paths and neither is more specific, " +
 				"so net/http rejects the pair at startup; give one route a distinct literal segment or move the variable to @query"},
 		"the root route": {"", []string{`@prefix("/") mcp A ` + tools + " service S { post Root / {} }"},
 			"mcp A resolves to POST /{$}, which already binds S.Root"},
-		"the root route of a base path": {"/api", []string{`@prefix("/{$}") mcp A ` + tools + " service S { post Root / {} }"},
+		"the root route of a base path": {"/api", []string{`@prefix("/api/{$}") mcp A ` + tools + " service S { post Root / {} }"},
 			"mcp A resolves to POST /api/{$}, which already binds S.Root"},
-		"a base path beside its root route": {"/api", []string{`@prefix("/") mcp A ` + tools + " service S { post Root / {} }"}, ""},
-		"the root route beside the others":  {"", []string{`@prefix("/") mcp A ` + tools + " type R { id string } service S { get Root / {} post Hook /hook {} post Other /{id} { request R } }"}, ""},
-		"another verb":                      {"/api", []string{`@prefix("/mcp") mcp A ` + tools + " service S { get Hook /mcp {} }"}, ""},
-		"blocks without tools":              {"/api", []string{`@prefix("/mcp") mcp A {} @prefix("/mcp") mcp B {} service S { post Hook /mcp {} }`}, ""},
+		"a base path beside its root route":   {"/api", []string{`@prefix("/api") mcp A ` + tools + " service S { post Root / {} }"}, ""},
+		"the root route beside the others":    {"", []string{`@prefix("/") mcp A ` + tools + " type R { id string } service S { get Root / {} post Hook /hook {} post Other /{id} { request R } }"}, ""},
+		"a method's path below the base path": {"/api", []string{`@prefix("/mcp") mcp A ` + tools + ` service S { post Hook /mcp {} }`}, ""},
+		"the root route beside a base path's": {"/api", []string{`@prefix("/") mcp A ` + tools + " service S { post Root / {} }"}, ""},
+		"another verb":                        {"/api", []string{`@prefix("/api/mcp") mcp A ` + tools + " service S { get Hook /mcp {} }"}, ""},
+		"blocks without tools":                {"/api", []string{`@prefix("/api/mcp") mcp A {} @prefix("/api/mcp") mcp B {} service S { post Hook /mcp {} }`}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := parseFiles(t, c.sources...)

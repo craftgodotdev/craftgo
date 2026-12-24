@@ -15,7 +15,7 @@ import (
 
 // RegisterRoutes registers the Concierge routes on srv.
 func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
-	srv.Handle("POST /v1/concierge", mcp.Handler(srv, mcp.Info{
+	srv.Handle("POST /mcp/concierge", mcp.Handler(srv, mcp.Info{
 		Name:         "Concierge",
 		Version:      "0.1.0",
 		Instructions: "Help with orders.",

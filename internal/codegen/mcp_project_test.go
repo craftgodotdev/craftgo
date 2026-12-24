@@ -267,7 +267,7 @@ func serveDesk(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("the project did not start: %v", err)
 	}
-	return strings.TrimSpace(url) + "/api/mcp/desk"
+	return strings.TrimSpace(url) + "/mcp/desk"
 }
 
 // connect returns a session of an AI client with the block at url, whose user answers each question

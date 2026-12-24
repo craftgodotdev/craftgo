@@ -42,7 +42,7 @@ var memberKeywordDocs = map[blockKeyword]string{
 	{blockEvent, lexer.KwPayload}:     "**`payload Type`** - the type an event contract carries. Must name a `type` declaration.",
 	{blockService, lexer.KwRequest}:   "**`request Type`** - the type a method binds and validates from the request.",
 	{blockService, lexer.KwResponse}:  "**`response Type`** - the type a method returns; the framework encodes it.",
-	{blockMCP, lexer.KwMCP}:           "**`mcp Name { ... }`** - tools, prompts and resources for AI clients, over the Model Context Protocol, all at one route: the block's `@prefix`, or its kebab-cased name. Its `@doc` is the server's instructions.",
+	{blockMCP, lexer.KwMCP}:           "**`mcp Name { ... }`** - tools, prompts and resources for AI clients, over the Model Context Protocol, all at one route: the block's `@prefix`, or `/mcp/` and its kebab-cased name, neither below the manifest's basePath. Its `@doc` is the server's instructions.",
 	{blockMCP, lexer.KwTool}:          "**`tool Name { request Type ask Type response Type }`** - one tool, which an AI client calls by its snake_case name. Its `@doc` tells the AI what it is for.",
 	{blockMCP, lexer.KwPrompt}:        "**`prompt Name { request Type response Type }`** - a text the user of an AI client picks, often as a slash command, by its snake_case name. Its `@doc` tells the user what it is for.",
 	{blockMCP, lexer.KwResource}:      "**`resource Name /path { request Type response Type }`** - data an AI client reads by its URI, such as `shop-desk://products/{id}`: the block's kebab-cased name, `:/` and the path, which is `/` and the resource's kebab-cased name when it has none. Its `@doc` says what it holds.",
