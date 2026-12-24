@@ -1,5 +1,5 @@
-github.com/craftgodotdev/craftgo/pkg/events v1.11.0 h1:XUbn5LNxEYALycA/gzoeRECWq8zpit3hO44qsDAhnwE=
-github.com/craftgodotdev/craftgo/pkg/events v1.11.0/go.mod h1:G0rlcz1jy2v+1m2MDRQDz9gwqygoyZtAv2ilxHbuR1c=
+github.com/craftgodotdev/craftgo/pkg/events v1.12.0 h1:UQCeU+szc7wEU342yC+N3Meidxy4cOxvy+7YJe2wzIo=
+github.com/craftgodotdev/craftgo/pkg/events v1.12.0/go.mod h1:G0rlcz1jy2v+1m2MDRQDz9gwqygoyZtAv2ilxHbuR1c=
 github.com/klauspost/compress v1.20.2 h1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=
 github.com/klauspost/compress v1.20.2/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/pierrec/lz4/v4 v4.1.26 h1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=

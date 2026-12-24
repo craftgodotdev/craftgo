@@ -32,7 +32,7 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/craftgodotdev/craftgo/pkg/events v1.11.0
+	github.com/craftgodotdev/craftgo/pkg/events v1.12.0
 	github.com/craftgodotdev/craftgo/pkg/wire v0.0.0
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
