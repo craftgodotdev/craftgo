@@ -99,6 +99,8 @@
     "gemini",
     "taskflow",
     "vitepress",
-    "subscriptions"
+    "subscriptions",
+    "modelcontextprotocol",
+    "streamable"
   ]
 }

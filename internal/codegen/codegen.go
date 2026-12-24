@@ -10,6 +10,7 @@ import (
 	"iter"
 	"strings"
 
+	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/codegen/docs"
 	"github.com/craftgodotdev/craftgo/internal/codegen/golang"
 	"github.com/craftgodotdev/craftgo/internal/config"
@@ -139,11 +140,44 @@ func emit(in Inputs, cfg *config.Config, projectRoot string, sel map[string]bool
 		}
 	}
 	if sel[config.LangGo] {
-		if err := golang.Generate(in.Design, in.Protos, cfg, projectRoot); err != nil {
+		clientDocs, err := clientDocsOf(in.Design)
+		if err != nil {
+			return err
+		}
+		if err := golang.Generate(in.Design, in.Protos, cfg, projectRoot, clientDocs); err != nil {
 			return err
 		}
 	}
 	return generateEventTargets(in.Design, cfg, projectRoot, sel)
+}
+
+// clientDocsOf returns the [golang.ClientDoc] of each tool of proj's mcp blocks and of each prompt
+// that takes arguments.
+func clientDocsOf(proj *semantic.Project) (map[*ast.Method]golang.ClientDoc, error) {
+	inputs, err := docs.ToolSchemas(proj)
+	if err != nil {
+		return nil, fmt.Errorf("tool schemas: %w", err)
+	}
+	forms, err := docs.FormSchemas(proj)
+	if err != nil {
+		return nil, fmt.Errorf("form schemas: %w", err)
+	}
+	prompts, err := docs.PromptArguments(proj)
+	if err != nil {
+		return nil, fmt.Errorf("prompt arguments: %w", err)
+	}
+	out := map[*ast.Method]golang.ClientDoc{}
+	for tool, input := range inputs {
+		out[tool] = golang.ClientDoc{InputSchema: input, FormSchema: forms[tool]}
+	}
+	for prompt, arguments := range prompts {
+		var doc golang.ClientDoc
+		for _, a := range arguments {
+			doc.Arguments = append(doc.Arguments, golang.Argument(a))
+		}
+		out[prompt] = doc
+	}
+	return out, nil
 }
 
 // selection turns the requested names into a set, rejecting an unknown

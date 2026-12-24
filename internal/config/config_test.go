@@ -28,6 +28,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Output.Config != "./config" {
 		t.Error("default config")
 	}
+	if got := cfg.OpenAPI.APIVersion(); got != "0.1.0" {
+		t.Errorf("default openapi.version: %s", got)
+	}
 }
 
 func TestLoadFullOverride(t *testing.T) {
@@ -35,9 +38,14 @@ func TestLoadFullOverride(t *testing.T) {
   types: ./gen/types
   main: ./cmd/api/main.go
   svccontext: ./internal/svc/svccontext.go
+openapi:
+  version: 2.1.0
 `)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cfg.OpenAPI.APIVersion() != "2.1.0" {
+		t.Error()
 	}
 	if cfg.Output.Types != "./gen/types" {
 		t.Error()

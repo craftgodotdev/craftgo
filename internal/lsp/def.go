@@ -130,7 +130,7 @@ func lookupKindAt(view snapshotView, idx int) semantic.DeclKind {
 }
 
 // headerName returns the index of the name the header of the declaration at
-// keyword kw declares, or extends for `extend service Name`.
+// keyword kw declares or, for an `extend`, extends.
 func headerName(view snapshotView, kw int) int {
 	switch view.kind(kw) {
 	case lexer.KwError, lexer.KwExtend:
@@ -140,21 +140,23 @@ func headerName(view snapshotView, kw int) int {
 }
 
 // isMemberName reports whether identifier idx, in the body of the
-// declaration at keyword kw, names no declaration: a field, a method or a
-// word of its route, or a type parameter of kw's type.
+// declaration at keyword kw, names no declaration: a field, a method, a member
+// of an mcp block, a word of the route of either, or a type parameter of kw's
+// type.
 func isMemberName(view snapshotView, kw, idx int) bool {
 	tok := view.tokens[idx]
 	if f, _ := findFieldAtPos(view.file, tok.Pos); f != nil {
 		return true
 	}
-	if declSites[view.kind(kw)].block == blockService && (view.kind(idx-1).IsVerb() || inRoute(view, idx)) {
+	block, prev := declSites[view.kind(kw)].block, view.kind(idx-1)
+	if prev.IsMCPMember() || block == blockService && prev.IsVerb() || (block == blockService || block == blockMCP) && inRoute(view, idx) {
 		return true
 	}
 	return qualifiedNameAt(view, idx) == tok.Text && slices.Contains(typeParamsAt(view, kw), tok.Text)
 }
 
-// inRoute reports whether identifier idx is a word of a method's route, such
-// as `users` or `id` in `/users/{id}`.
+// inRoute reports whether identifier idx is a word of the route of a method or
+// the path of a resource, such as `users` or `id` in `/users/{id}`.
 func inRoute(view snapshotView, idx int) bool {
 	line := view.tokens[idx].Pos.Line
 	for i := idx - 1; i >= 0 && view.tokens[i].Pos.Line == line; i-- {
@@ -162,7 +164,7 @@ func inRoute(view snapshotView, idx int) bool {
 		case k == lexer.Slash:
 			return true
 		case k == lexer.LBrace && !isRouteParam(view, i):
-			return false // the method body's brace
+			return false // the brace of the body
 		case k != lexer.LBrace && k != lexer.RBrace && k != lexer.PathWord && k != lexer.Ident && !k.IsKeyword():
 			return false
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/craftgodotdev/craftgo/internal/idents"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
 
@@ -20,12 +21,12 @@ func (p *Parser) unclosed(open lexer.Token) {
 	p.errorf(open.Pos, "unclosed `%s` - add the `%s` that closes it", open.Kind, closerOf[open.Kind])
 }
 
-// closedBrackets returns, by token index, whether each opening bracket of
-// toks is closed. A `(`, `[` or `{` is closed by its closer, unless a closer
-// of a bracket around it comes first; a stray closer closes nothing. A `<` is
-// closed by a `>` before any token no type argument list holds.
-func closedBrackets(toks []lexer.Token) []bool {
-	closed := make([]bool, len(toks))
+// bracketEnds returns, by token index, the index of the token that closes each
+// opening bracket of toks, or 0. A `(`, `[` or `{` is closed by its closer,
+// unless a closer of a bracket around it comes first; a stray closer closes
+// nothing. A `<` is closed by a `>` before any token no type argument list holds.
+func bracketEnds(toks []lexer.Token) []int {
+	ends := make([]int, len(toks))
 	var brackets, angles []int
 	for i, t := range toks {
 		switch t.Kind {
@@ -33,7 +34,7 @@ func closedBrackets(toks []lexer.Token) []bool {
 			angles = append(angles, i)
 		case lexer.RAngle:
 			if n := len(angles); n > 0 {
-				closed[angles[n-1]] = true
+				ends[angles[n-1]] = i
 				angles = angles[:n-1]
 			}
 		case lexer.Ident, lexer.KwMap, lexer.Dot, lexer.Comma, lexer.Question:
@@ -51,21 +52,25 @@ func closedBrackets(toks []lexer.Token) []bool {
 				j--
 			}
 			if j >= 0 {
-				closed[brackets[j]] = true
+				ends[brackets[j]] = i
 				brackets = brackets[:j]
 			}
 		}
 	}
-	return closed
+	return ends
+}
+
+// endOf returns the index of the token that closes the bracket at token index
+// open, or 0 when none does.
+func (p *Parser) endOf(open int) int {
+	if p.ends == nil {
+		p.ends = bracketEnds(p.tokens)
+	}
+	return p.ends[open]
 }
 
 // closes reports whether the bracket at token index open is closed.
-func (p *Parser) closes(open int) bool {
-	if p.closed == nil {
-		p.closed = closedBrackets(p.tokens)
-	}
-	return p.closed[open]
-}
+func (p *Parser) closes(open int) bool { return p.endOf(open) > 0 }
 
 // list is a bracketed list being parsed: the index of its opener, and whether
 // anything closes it. One nothing closes ends with its opener's line.
@@ -137,18 +142,19 @@ func endLine(t lexer.Token) int {
 }
 
 // opensDeclaration reports whether the current token starts its line and a
-// declaration with a body: `type`, `enum`, `service` or `event`, a name and a
-// `{` or `<`, or `extend service`. No body holds one.
+// declaration with a body: `type`, `enum`, `service`, `mcp` or `event`, a name
+// and a `{` or `<`, or `extend service` or `extend mcp`. No body holds one.
 func (p *Parser) opensDeclaration() bool {
 	if !p.startsLine() {
 		return false
 	}
 	switch p.peek().Kind {
-	case lexer.KwType, lexer.KwEnum, lexer.KwService, lexer.KwEvent:
+	case lexer.KwType, lexer.KwEnum, lexer.KwService, lexer.KwMCP, lexer.KwEvent:
 		next := p.peekAt(2).Kind
 		return p.peekAt(1).Kind == lexer.Ident && (next == lexer.LBrace || next == lexer.LAngle)
 	case lexer.KwExtend:
-		return p.peekAt(1).Kind == lexer.KwService
+		next := p.peekAt(1).Kind
+		return next == lexer.KwService || next == lexer.KwMCP
 	}
 	return false
 }
@@ -161,22 +167,59 @@ func (p *Parser) startsDeclaration() bool {
 	return k == lexer.KwPackage || startsDecl(k) || k == lexer.At && p.startsLine()
 }
 
-// startsMethod reports whether the current token starts its line and may
-// start a method: a verb, one spelt in upper case, or an `@`.
-func (p *Parser) startsMethod() bool {
+// startsMember reports whether the current token starts its line and may start
+// a member of a service, or of an mcp block when mcp: its keyword or an `@`.
+func (p *Parser) startsMember(mcp bool) bool {
 	t := p.peek()
-	_, upper := upperVerb(t)
-	return p.startsLine() && (t.Kind.IsVerb() || upper || t.Kind == lexer.At)
+	_, ok := memberKeyword(t, mcp)
+	return p.startsLine() && (ok || t.Kind == lexer.At)
 }
 
-// upperVerb returns the verb t spells in upper or mixed case, such as `GET`.
-func upperVerb(t lexer.Token) (string, bool) {
-	if t.Kind != lexer.Ident {
-		return "", false
-	}
+// memberKeyword returns the keyword t starts a member with, a verb or, when
+// mcp, the word of a member of a block; t may spell it in upper or mixed case,
+// such as `GET`.
+func memberKeyword(t lexer.Token, mcp bool) (string, bool) {
 	lower := strings.ToLower(t.Text)
+	if mcp {
+		_, ok := lexer.LookupMCPMember(lower)
+		return lower, ok
+	}
 	k, ok := lexer.LookupKeyword(lower)
 	return lower, ok && k.IsVerb()
+}
+
+// markWords gives `mcp` and the words of its members their kinds where a name
+// and a `{` follow, or for `resource` the `/` of its path. After a keyword on
+// their line they are its name, as in `package tool`, except after `extend`.
+func markWords(toks []lexer.Token) {
+	for i := range max(len(toks)-2, 0) {
+		named := i > 0 && toks[i-1].Pos.Line == toks[i].Pos.Line && toks[i-1].Kind.IsKeyword() && toks[i-1].Kind != lexer.KwExtend
+		if named || toks[i+1].Kind != lexer.Ident {
+			continue
+		}
+		switch toks[i+2].Kind {
+		case lexer.LBrace:
+			mark(&toks[i], lexer.KwMCP)
+			markMember(&toks[i])
+		case lexer.Slash:
+			mark(&toks[i], lexer.KwResource)
+		}
+	}
+}
+
+// markMember gives t its kind when it is the name a member of an mcp block
+// starts with.
+func markMember(t *lexer.Token) {
+	if k, ok := lexer.LookupMCPMember(t.Text); ok {
+		mark(t, k)
+	}
+}
+
+// mark gives t the kind k when t is the name k is spelt as.
+func mark(t *lexer.Token, k lexer.Kind) {
+	if t.Kind == lexer.Ident && t.Text == k.String() {
+		t.Kind = k
+	}
 }
 
 // skipBalanced consumes the current token and, when it opens a `(`, `[` or
@@ -208,14 +251,14 @@ func (p *Parser) skipUntil(inBody bool, stop func() bool) {
 
 // declarationKeywords are the words a declaration or the package clause
 // starts with.
-var declarationKeywords = []string{"package", "type", "enum", "error", "scalar", "service", "extend", "middleware", "event"}
+var declarationKeywords = []string{"package", "type", "enum", "error", "scalar", "service", "mcp", "extend", "middleware", "event"}
 
 // unknownKeyword is the diagnostic for word, an identifier where a
 // declaration should start, naming the keyword it is a slip of, if any.
 func unknownKeyword(word string) string {
 	best, bestDist := "", 3
 	for _, kw := range declarationKeywords {
-		if d := editDistance(strings.ToLower(word), kw); d < bestDist {
+		if d := idents.EditDistance(strings.ToLower(word), kw); d < bestDist && 2*d <= len(kw) {
 			best, bestDist = kw, d
 		}
 	}
@@ -223,25 +266,4 @@ func unknownKeyword(word string) string {
 		return fmt.Sprintf("unknown keyword `%s` - did you mean `%s`?", word, best)
 	}
 	return fmt.Sprintf("unknown keyword `%s` - a declaration starts with %s", word, strings.Join(declarationKeywords[1:], ", "))
-}
-
-// editDistance returns the Levenshtein distance between a and b.
-func editDistance(a, b string) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur := make([]int, len(b)+1)
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(b)]
 }

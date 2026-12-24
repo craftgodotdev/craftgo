@@ -99,7 +99,7 @@ func (r *request) pathParamCompletions(brace int) []protocol.CompletionItem {
 }
 
 // requestTypeAfter returns the type of the `request` clause after token i, or
-// "" when the method has none; the scan stops at the next verb or declaration.
+// "" when the member has none; the scan stops at the next member or declaration.
 func requestTypeAfter(view snapshotView, i int) string {
 	for j := i + 1; j < len(view.tokens); j++ {
 		t := view.tokens[j]
@@ -109,7 +109,7 @@ func requestTypeAfter(view snapshotView, i int) string {
 				return ""
 			}
 			return qualifiedNameAt(view, j+1)
-		case t.Kind.IsVerb() || isDeclKeyword(t.Kind):
+		case t.Kind.IsVerb() || t.Kind.IsMCPMember() || isDeclKeyword(t.Kind):
 			return ""
 		}
 	}
@@ -132,9 +132,9 @@ func pathParamsBefore(view snapshotView, i int) map[string]bool {
 	return used
 }
 
-// serviceNameCompletions offers the primary services of the buffer's package,
-// the names an `extend service` can target.
-func (r *request) serviceNameCompletions() []protocol.CompletionItem {
+// blockNameCompletions offers the primary blocks of kinds in the buffer's
+// package, the names an `extend` of theirs can target.
+func (r *request) blockNameCompletions(kinds semantic.DeclKind) []protocol.CompletionItem {
 	v := r.project()
 	current := v.currentPackage()
 	pkg := v.proj.Packages[current]
@@ -142,7 +142,7 @@ func (r *request) serviceNameCompletions() []protocol.CompletionItem {
 		return nil
 	}
 	var out []protocol.CompletionItem
-	for _, d := range pkg.Decls(semantic.ServiceDecls) {
+	for _, d := range pkg.Decls(kinds) {
 		out = append(out, declItem(d, current, current))
 	}
 	return out
@@ -243,7 +243,7 @@ func (r *request) typeCompletionsProjectWide(c cursor) []protocol.CompletionItem
 			})
 		}
 	}
-	items = append(items, r.declCompletions(semantic.TypeRefDecls)...)
+	items = append(items, r.declCompletions(semantic.TypeRefDecls, nil)...)
 	return items
 }
 
@@ -274,20 +274,45 @@ func scalarPrimitiveCompletions() []protocol.CompletionItem {
 	return out
 }
 
-// clauseTypeCompletions offers the `type` declarations, the only kind a
-// `request`, `response` or `payload` clause accepts.
-func (r *request) clauseTypeCompletions() []protocol.CompletionItem {
-	return r.declCompletions(semantic.TypeDecls)
+// clauseTypeCompletions offers what the clause of the keyword at token kw can
+// name: what [request.clauseTakes] keeps, else the `type` declarations.
+func (r *request) clauseTypeCompletions(kw int) []protocol.CompletionItem {
+	if takes := r.clauseTakes(kw); takes != nil {
+		return r.declCompletions(semantic.TypeRefDecls, takes)
+	}
+	return r.declCompletions(semantic.TypeDecls, nil)
 }
 
-// declCompletions offers every declaration of kinds in the project - bare in
-// the buffer's package, `pkg.Name` elsewhere - plus each other package as `pkg.`.
-func (r *request) declCompletions(kinds semantic.DeclKind) []protocol.CompletionItem {
+// clauseTakes returns the rule of the clause of the keyword at token kw on what
+// it can name, d of package pkg; nil when it has none of its own.
+func (r *request) clauseTakes(kw int) func(pkg string, d ast.Decl) bool {
+	view := r.view()
+	if isAsk(view, kw) {
+		return r.project().proj.IsForm
+	}
+	if view.kind(kw) == lexer.KwResponse {
+		switch blockAt(view, view.cursorOn(kw)) {
+		case blockPrompt:
+			return func(_ string, d ast.Decl) bool { return semantic.IsText(d) }
+		case blockResource:
+			return func(string, ast.Decl) bool { return true } // a scalar or an enum too
+		}
+	}
+	return nil
+}
+
+// declCompletions offers every declaration of kinds in the project that keep,
+// unless nil, holds for - bare in the buffer's package, `pkg.Name` elsewhere -
+// plus each other package as `pkg.`.
+func (r *request) declCompletions(kinds semantic.DeclKind, keep func(pkg string, d ast.Decl) bool) []protocol.CompletionItem {
 	v := r.project()
 	currentPkg := v.currentPackage()
 	var items []protocol.CompletionItem
 	for _, pkgName := range slices.Sorted(maps.Keys(v.proj.Packages)) {
 		for _, d := range v.proj.Packages[pkgName].Decls(kinds) {
+			if keep != nil && !keep(pkgName, d) {
+				continue
+			}
 			item := declItem(d, pkgName, currentPkg)
 			if pkgName != currentPkg {
 				item.Label = pkgName + "." + item.Label

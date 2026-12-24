@@ -198,7 +198,7 @@ func TestOrphanedStubsAreNamed(t *testing.T) {
 		t.Errorf("declared services noted: %v", notes)
 	}
 	notes := orphanedStubNotes(proj, nil, cfg, dir)
-	if len(notes) != 1 || !strings.Contains(notes[0], "./internal/service/greeter holds logic stubs of a service the design no longer declares") {
+	if len(notes) != 1 || !strings.Contains(notes[0], "./internal/service/greeter holds logic stubs of a service or mcp block the design no longer declares") {
 		t.Errorf("dropped proto service: %v", notes)
 	}
 	empty, _ := semantic.AnalyzeProject(nil, semantic.Options{})

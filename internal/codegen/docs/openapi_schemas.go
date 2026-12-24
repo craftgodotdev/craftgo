@@ -53,7 +53,7 @@ func addErrorBody(s *openapi3.Schema, ed *ast.ErrorDecl, pkg *semantic.Package, 
 	for _, m := range ed.Body {
 		switch v := m.(type) {
 		case *ast.Field:
-			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), v.Type, pkg, registry)
+			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), v.Type, registry)
 		case *ast.Mixin:
 			if v == nil || v.Ref == nil || v.Ref.Name == nil {
 				continue
@@ -144,22 +144,16 @@ func hasBodyField(td *ast.TypeDecl, registry *genericRegistry) bool {
 	return false
 }
 
-// addEnumSchemas emits one schema per enum listing its wire values: an
-// `integer` for an int enum, else a `string`. When a value has a doc or is
+// addEnumSchemas emits one schema per enum. When a value has a doc or is
 // deprecated, `x-enum-descriptions` describes each value in turn.
 func addEnumSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) {
 	for _, name := range slices.Sorted(maps.Keys(pkg.Enums)) {
 		ed := pkg.Enums[name]
-		s := &openapi3.Schema{Type: &openapi3.Types{"string"}}
-		if semantic.EnumKind(ed) == ast.EnumInt {
-			s.Type = &openapi3.Types{"integer"}
-		}
-		enumVals := ed.EnumValues()
-		s.Enum = make([]any, 0, len(enumVals))
-		descs := make([]string, 0, len(enumVals))
-		for _, v := range enumVals {
-			s.Enum = append(s.Enum, semantic.EnumMemberWire(v))
-			descs = append(descs, enumValueDescription(v))
+		s := enumSchema(ed)
+		var descs []string
+		for _, v := range ed.EnumValues() {
+			// A schema has no per-value `deprecated`.
+			descs = append(descs, semantic.DescriptionOrDeprecated(v.Decorators, v.Doc))
 		}
 		if slices.ContainsFunc(descs, func(d string) bool { return d != "" }) {
 			s.Extensions = map[string]any{"x-enum-descriptions": descs}
@@ -169,35 +163,39 @@ func addEnumSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) 
 	}
 }
 
-// enumValueDescription returns v's doc, then, when it is deprecated, a note
-// saying so: a schema has no per-value `deprecated`.
-func enumValueDescription(v *ast.EnumValue) string {
-	desc := semantic.Description(v.Decorators, v.Doc)
-	if !semantic.IsDeprecated(v.Decorators) {
-		return desc
+// enumSchema returns the schema of ed's wire values: an `integer` for an int
+// enum, else a `string`.
+func enumSchema(ed *ast.EnumDecl) *openapi3.Schema {
+	s := &openapi3.Schema{Type: &openapi3.Types{"string"}}
+	if semantic.EnumKind(ed) == ast.EnumInt {
+		s.Type = &openapi3.Types{"integer"}
 	}
-	if reason := semantic.DeprecatedReason(v.Decorators); reason != "" {
-		return appendDescription(desc, "Deprecated: "+reason)
+	for _, v := range ed.EnumValues() {
+		s.Enum = append(s.Enum, semantic.EnumMemberWire(v))
 	}
-	return appendDescription(desc, "Deprecated.")
+	return s
 }
 
-// addScalarSchemas emits one schema per scalar: its primitive with its
-// constraint keywords.
+// addScalarSchemas emits one schema per scalar.
 func addScalarSchemas(doc *openapi3.T, pkg *semantic.Package, names *schemaNames) {
 	for _, name := range slices.Sorted(maps.Keys(pkg.Scalars)) {
 		sc := pkg.Scalars[name]
-		base := primitiveSchema(sc.Primitive)
-		if base == nil {
-			base = &openapi3.Schema{Type: &openapi3.Types{"string"}}
-		}
-		applyFieldConstraints(sc.Decorators, base, sc.Primitive)
-		if desc := semantic.Description(sc.Decorators, sc.Doc); desc != "" {
-			// The doc goes ahead of the note `@format(raw)` may have set.
-			base.Description = appendDescription(desc, base.Description)
-		}
-		names.put(doc, name, &openapi3.SchemaRef{Value: base})
+		s := scalarSchema(sc)
+		// The doc goes ahead of the note `@format(raw)` may have set.
+		s.Description = appendDescription(semantic.Description(sc.Decorators, sc.Doc), s.Description)
+		names.put(doc, name, &openapi3.SchemaRef{Value: s})
 	}
+}
+
+// scalarSchema returns the schema of sc: its primitive with its constraint
+// keywords.
+func scalarSchema(sc *ast.ScalarDecl) *openapi3.Schema {
+	s := primitiveSchema(sc.Primitive)
+	if s == nil {
+		s = &openapi3.Schema{Type: &openapi3.Types{"string"}}
+	}
+	applyFieldConstraints(sc.Decorators, s, sc.Primitive)
+	return s
 }
 
 // schemaFromTypeDecl builds td's object schema, substituting subst into its
@@ -219,7 +217,7 @@ func schemaFromTypeDecl(td *ast.TypeDecl, subst map[string]*ast.TypeRef, pkg *se
 			if subst != nil {
 				ft = semantic.SubstituteTypeRef(v.Type, subst)
 			}
-			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), ft, pkg, registry)
+			addBodyProperty(s, semantic.ResolveField(v, pkg, registry.resolver.Project()), ft, registry)
 		case *ast.Mixin:
 			if v == nil || v.Ref == nil || v.Ref.Name == nil {
 				continue
@@ -263,12 +261,12 @@ func schemaFromTypeDecl(td *ast.TypeDecl, subst map[string]*ast.TypeRef, pkg *se
 
 // addBodyProperty puts rf's field, typed ft, in s under its JSON name,
 // required when rf.SpecRequired; a field off the body is left out.
-func addBodyProperty(s *openapi3.Schema, rf semantic.ResolvedField, ft *ast.TypeRef, pkg *semantic.Package, registry *genericRegistry) {
+func addBodyProperty(s *openapi3.Schema, rf semantic.ResolvedField, ft *ast.TypeRef, registry *genericRegistry) {
 	if !rf.OnWireBody {
 		return
 	}
-	ref := schemaForTypeRef(ft, pkg, registry)
-	applyFieldMetadata(rf.Field, ref, pkg, semantic.FieldIsOptional(rf.Field))
+	ref := schemaForTypeRef(ft, registry)
+	applyFieldMetadata(rf.Field, ref, registry.resolver, semantic.FieldIsOptional(rf.Field))
 	key := wire.JSONName(rf.Field)
 	s.Properties[key] = ref
 	if rf.SpecRequired {
@@ -285,29 +283,40 @@ func typeFragments(td *ast.TypeDecl, registry *genericRegistry) openapi3.SchemaR
 // inlineFragments returns the fragments of [inlineDecorators] for a body listing
 // td's fields in place, each member under its keys entry, present per present.
 func inlineFragments(td *ast.TypeDecl, keys map[string]string, present presence, registry *genericRegistry) openapi3.SchemaRefs {
-	return crossFieldSchemaFragments(inlineDecorators(td, registry), keys, present)
+	return crossFieldSchemaFragments(inlineDecorators(td, registry.resolver), keys, present)
 }
 
 // inlineDecorators returns the decorators of td's mixins, recursively and each
-// type once, then td's own: the groups a value listing td's fields runs.
-func inlineDecorators(td *ast.TypeDecl, registry *genericRegistry) []*ast.Decorator {
+// type once, then td's own: the groups a value listing td's fields runs. r is
+// the resolver of td's package.
+func inlineDecorators(td *ast.TypeDecl, r *semantic.Resolver) []*ast.Decorator {
 	var decs []*ast.Decorator
 	seen := map[*ast.TypeDecl]bool{}
-	var walk func(*ast.TypeDecl)
-	walk = func(td *ast.TypeDecl) {
+	var walk func(*ast.TypeDecl, *semantic.Resolver)
+	walk = func(td *ast.TypeDecl, r *semantic.Resolver) {
 		if td == nil || seen[td] {
 			return
 		}
 		seen[td] = true
 		for _, m := range td.Body {
-			if mx, ok := m.(*ast.Mixin); ok && mx.Ref != nil && mx.Ref.Name != nil {
-				walk(registry.resolver.LookupType(mx.Ref.Name.String()))
+			if mx, ok := m.(*ast.Mixin); ok {
+				walk(declaredType(mx.Ref, r))
 			}
 		}
 		decs = append(decs, td.Decorators...)
 	}
-	walk(td)
+	walk(td, r)
 	return decs
+}
+
+// declaredType returns the type ref names through r, nil when it names none,
+// and the resolver of the package declaring it.
+func declaredType(ref *ast.NamedTypeRef, r *semantic.Resolver) (*ast.TypeDecl, *semantic.Resolver) {
+	td, pkg := semantic.LookupMethodType(ref, r)
+	if pkg != "" {
+		r = semantic.NewResolver(r.Project(), pkg)
+	}
+	return td, r
 }
 
 // presence returns the schema matching a body in which every named member is

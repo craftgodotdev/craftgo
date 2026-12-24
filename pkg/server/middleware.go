@@ -157,9 +157,25 @@ func AccessLogSkipPaths(paths ...string) AccessLogOption {
 	}
 }
 
+// accessWriter is the writer of an [AccessLog] request, with the fields its handler adds to the line.
+type accessWriter struct {
+	trackingWriter
+	fields []log.Field
+}
+
+func (w *accessWriter) AddAccessFields(fields ...log.Field) { w.fields = append(w.fields, fields...) }
+
+// AddAccessFields adds fields to the [AccessLog] line of the request w answers, when it has one. The
+// first writer on w's Unwrap chain with an AddAccessFields(...log.Field) method receives them.
+func AddAccessFields(w http.ResponseWriter, fields ...log.Field) {
+	if aw, ok := writerAs[interface{ AddAccessFields(...log.Field) }](w); ok {
+		aw.AddAccessFields(fields...)
+	}
+}
+
 // AccessLog logs "http access" at Info after each request with method, path, status and
-// latency, plus what [log.Logger.WithContext] adds (trace ids need an outer tracing middleware).
-// The status is 499 for a client that left before anything was written.
+// latency, plus what [AddAccessFields] and [log.Logger.WithContext] add (trace ids need an outer
+// tracing middleware). The status is 499 for a client that left before anything was written.
 func AccessLog(logger log.Logger, opts ...AccessLogOption) Middleware {
 	cfg := &accessLogConfig{skip: map[string]bool{}}
 	for _, o := range opts {
@@ -172,18 +188,18 @@ func AccessLog(logger log.Logger, opts ...AccessLogOption) Middleware {
 				return
 			}
 			start := time.Now()
-			tw := &trackingWriter{ResponseWriter: w}
-			next.ServeHTTP(tw, r)
-			status := tw.Status()
-			if !tw.Committed() && errors.Is(r.Context().Err(), context.Canceled) {
+			aw := &accessWriter{trackingWriter: trackingWriter{ResponseWriter: w}}
+			next.ServeHTTP(aw, r)
+			status := aw.Status()
+			if !aw.Committed() && errors.Is(r.Context().Err(), context.Canceled) {
 				status = statusClientClosed
 			}
-			fields := []log.Field{
+			fields := append([]log.Field{
 				log.String("method", r.Method),
 				log.String("path", r.URL.Path),
 				log.Int("status", status),
 				log.Duration("latency", time.Since(start)),
-			}
+			}, aw.fields...)
 			if cfg.fields != nil {
 				fields = append(fields, cfg.fields(r)...)
 			}

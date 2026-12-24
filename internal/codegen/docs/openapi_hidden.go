@@ -12,10 +12,10 @@ import (
 )
 
 // operationUses is what [dropHiddenOnly] weighs: the methods `@hidden` leaves
-// out and the documented ones, and the operations of the hidden ones, built
-// aside with the `<stem>ReqBody` and `<stem>RespBody` components they ref;
-// and what [dropBodylessRequests] does: whether a documented operation takes
-// a body from each request type.
+// out, the members of mcp blocks among them, and the documented ones, and the
+// operations of the hidden methods, built aside with the `<stem>ReqBody` and
+// `<stem>RespBody` components they ref; and what [dropBodylessRequests] does:
+// whether a documented operation takes a body from each request type.
 type operationUses struct {
 	hidden, shown []operation
 	built         []*openapi3.Operation
@@ -24,7 +24,7 @@ type operationUses struct {
 }
 
 // designRefs returns the component of each declaration the methods of ops
-// take, answer or raise reach in pkg, through fields, mixins, map keys and
+// take, ask for, answer or raise reach in pkg, through fields, mixins, map keys and
 // values and generic arguments: the document writes some in place, as a map
 // key's enum or a cookie's, where no $ref names them.
 func designRefs(ops []operation, pkg *semantic.Package) []string {
@@ -60,11 +60,10 @@ func designRefs(ops []operation, pkg *semantic.Package) []string {
 	}
 	raised := map[string]bool{}
 	for _, o := range ops {
-		visit(&ast.TypeRef{Named: o.m.Request})
-		if o.m.Response != nil {
-			visit(&ast.TypeRef{Named: o.m.Response.Type})
+		for _, c := range o.m.Clauses() {
+			visit(&ast.TypeRef{Named: c.Type})
 		}
-		for _, name := range errorRefsFromDecorators(o.svc.Decorators(o.m)) {
+		for _, name := range semantic.ErrorRefs(o.svc.Decorators(o.m)) {
 			if ed := pkg.Errors[name]; ed != nil && !raised[name] {
 				raised[name] = true
 				out = append(out, idents.ErrorTypeName(ed.Name))

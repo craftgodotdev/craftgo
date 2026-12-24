@@ -77,8 +77,8 @@ func documentSymbols(view snapshotView) []protocol.DocumentSymbol {
 }
 
 // declSymbol returns the outline entry of d, with a type's fields, an enum's
-// values and a service's methods as children and an event's payload in its
-// detail.
+// values and the members of a service or an mcp block as children and an event's
+// payload in its detail.
 func declSymbol(src string, d ast.Decl) protocol.DocumentSymbol {
 	info := infoOf(d)
 	name := spanRange(src, d.DeclNamePos(), len(d.DeclName()))
@@ -151,22 +151,23 @@ func fieldSymbol(src string, f *ast.Field) protocol.DocumentSymbol {
 
 func methodSymbol(src string, m *ast.Method) protocol.DocumentSymbol {
 	name := spanRange(src, m.NamePos, len(m.Name))
-	// Detail: `verb Name (Req → Resp)`, without a missing side.
+	// Detail: `verb Name (Req ask Form → Resp)`, without a missing part.
 	detail := m.Verb + " " + m.Name
-	req, resp := "", ""
-	if m.Request != nil && m.Request.Name != nil {
-		req = m.Request.Name.String()
+	var parts []string
+	for _, c := range m.Clauses() {
+		typ := c.Type.Name.String()
+		switch {
+		case typ == "":
+			continue
+		case c.Keyword == "ask":
+			typ = "ask " + typ
+		case c.Keyword == "response":
+			typ = "→ " + typ
+		}
+		parts = append(parts, typ)
 	}
-	if m.Response != nil && m.Response.Type != nil && m.Response.Type.Name != nil {
-		resp = m.Response.Type.Name.String()
-	}
-	switch {
-	case req != "" && resp != "":
-		detail += " (" + req + " → " + resp + ")"
-	case req != "":
-		detail += " (" + req + ")"
-	case resp != "":
-		detail += " (→ " + resp + ")"
+	if len(parts) > 0 {
+		detail += " (" + strings.Join(parts, " ") + ")"
 	}
 	return protocol.DocumentSymbol{
 		Name:           m.Name,

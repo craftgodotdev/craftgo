@@ -55,20 +55,21 @@ func stampDeprecated(s *openapi3.Schema, decs []*ast.Decorator) {
 }
 
 // applyFieldMetadata stamps f's docs, default, example and constraints onto
-// ref, the schema of its value, which admits null when nullable.
-func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, pkg *semantic.Package, nullable bool) {
+// ref, the schema of its value, which admits null when nullable; r resolves
+// the names f's type spells.
+func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, r *semantic.Resolver, nullable bool) {
 	if ref == nil {
 		return
 	}
-	prim := semantic.ResolveField(f, pkg, nil).ResolvedPrim
+	prim := r.ResolveTypeRef(f.Type).ResolvedPrim
 	// A bare $ref takes no sibling keywords, so field metadata wraps it: in
 	// `anyOf: [{$ref}, {type: null}]` when nullable, else in an `allOf`.
 	if ref.Ref != "" {
 		extra := fieldConstraintSchema(f, prim)
-		def, hasDef := semantic.ResolveDefaultValue(f, pkg)
+		def, hasDef := semantic.ResolveDefaultValue(f, r)
 		deprecated := semantic.IsDeprecated(f.Decorators)
 		desc := semantic.Description(f.Decorators, f.Doc)
-		ex, hasEx := semantic.ExampleValue(f, pkg)
+		ex, hasEx := semantic.ExampleValue(f, r)
 		if !nullable && extra == nil && !hasDef && !deprecated && desc == "" && !hasEx {
 			return
 		}
@@ -107,10 +108,10 @@ func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, pkg *semantic.Pac
 		if desc := semantic.Description(f.Decorators, f.Doc); desc != "" {
 			ref.Value.Description = desc
 		}
-		if ex, ok := semantic.ExampleValue(f, pkg); ok {
+		if ex, ok := semantic.ExampleValue(f, r); ok {
 			setExample(ref.Value, ex)
 		}
-		if def, ok := semantic.ResolveDefaultValue(f, pkg); ok {
+		if def, ok := semantic.ResolveDefaultValue(f, r); ok {
 			ref.Value.Default = def
 		}
 		stampDeprecated(ref.Value, f.Decorators)
@@ -129,10 +130,10 @@ func applyFieldMetadata(f *ast.Field, ref *openapi3.SchemaRef, pkg *semantic.Pac
 	if nullable {
 		applyNullable(ref.Value)
 	}
-	if ex, ok := semantic.ExampleValue(f, pkg); ok {
+	if ex, ok := semantic.ExampleValue(f, r); ok {
 		setExample(ref.Value, ex)
 	}
-	if def, ok := semantic.ResolveDefaultValue(f, pkg); ok {
+	if def, ok := semantic.ResolveDefaultValue(f, r); ok {
 		ref.Value.Default = def
 	}
 	applyFieldConstraints(f.Decorators, ref.Value, prim)
@@ -154,15 +155,21 @@ func setExample(s *openapi3.Schema, v any) {
 // paramSchema returns the schema of f's value as a parameter or a header
 // carries it: never null, with f's constraints and default. The parameter
 // holds f's description, deprecation and example: see [docOf].
-func paramSchema(f *ast.Field, pkg *semantic.Package, registry *genericRegistry) *openapi3.SchemaRef {
-	ref := schemaForTypeRef(nonNullType(f), pkg, registry)
+func paramSchema(f *ast.Field, registry *genericRegistry) *openapi3.SchemaRef {
+	ref := schemaForTypeRef(nonNullType(f), registry)
+	applyFieldMetadata(bareField(f), ref, registry.resolver, false)
+	return ref
+}
+
+// bareField returns f without its description, deprecation and example, for a
+// caller that states them itself.
+func bareField(f *ast.Field) *ast.Field {
 	bare := *f
 	bare.Doc = nil
 	bare.Decorators = slices.DeleteFunc(slices.Clone(f.Decorators), func(d *ast.Decorator) bool {
 		return d != nil && (d.Name == "doc" || d.Name == "deprecated" || d.Name == "example")
 	})
-	applyFieldMetadata(&bare, ref, pkg, false)
-	return ref
+	return &bare
 }
 
 // paramDoc is what documents a parameter or a header beside its schema.
@@ -173,14 +180,15 @@ type paramDoc struct {
 	hasExample   bool
 }
 
-// docOf returns the description, deprecation and example of field f.
-func docOf(f *ast.Field, pkg *semantic.Package) paramDoc {
+// docOf returns the description, deprecation and example of field f, whose
+// type's name resolves through r.
+func docOf(f *ast.Field, r *semantic.Resolver) paramDoc {
 	d := paramDoc{
 		desc:       semantic.Description(f.Decorators, f.Doc),
 		reason:     semantic.DeprecatedReason(f.Decorators),
 		deprecated: semantic.IsDeprecated(f.Decorators),
 	}
-	d.example, d.hasExample = semantic.ExampleValue(f, pkg)
+	d.example, d.hasExample = semantic.ExampleValue(f, r)
 	return d
 }
 
@@ -232,14 +240,18 @@ func isNullTypeSchema(s *openapi3.Schema) bool {
 	return s != nil && s.Type != nil && s.Type.Is("null")
 }
 
-// applyNullable adds "null" to s's type list: OpenAPI 3.1 has no `nullable`.
-// A ref has no type list and takes the [nullableRef] wrapper.
+// applyNullable adds "null" to s's type list, and to its values when it lists
+// them: OpenAPI 3.1 has no `nullable`. A ref has no type list and takes the
+// [nullableRef] wrapper.
 func applyNullable(s *openapi3.Schema) {
 	if s == nil || s.Type == nil {
 		return
 	}
 	if !s.Type.Includes("null") {
 		*s.Type = append(*s.Type, "null")
+		if len(s.Enum) > 0 {
+			s.Enum = append(s.Enum, nil)
+		}
 	}
 }
 
@@ -292,9 +304,18 @@ func schemaNumber(s *openapi3.Schema, key string) (*big.Rat, bool) {
 // digit: 2^53.
 var exactFloatInts = new(big.Int).Lsh(big.NewInt(1), 53)
 
-// setNumber writes v as numeric keyword key: an integer beyond 2^53 through
-// Extensions, which marshal as plain keywords, as its exact digits, which a
-// float64 would round; any other number as a float64, in the kin-openapi
+// jsonNumber returns v as encoding/json writes it best: an integer beyond 2^53
+// as its exact digits, which a float64 would round, any other number as a float64.
+func jsonNumber(v *big.Rat) any {
+	if v.IsInt() && v.Num().CmpAbs(exactFloatInts) > 0 {
+		return json.Number(v.Num().String())
+	}
+	f, _ := v.Float64()
+	return f
+}
+
+// setNumber writes v as numeric keyword key: digits of [jsonNumber] through
+// Extensions, which marshal as plain keywords, and a float64 in the kin-openapi
 // field for key when there is one.
 func setNumber(s *openapi3.Schema, key string, v *big.Rat) {
 	delete(s.Extensions, key)
@@ -302,16 +323,10 @@ func setNumber(s *openapi3.Schema, key string, v *big.Rat) {
 	if field != nil {
 		*field = nil
 	}
-	var value any
-	if v.IsInt() && v.Num().CmpAbs(exactFloatInts) > 0 {
-		value = json.Number(v.Num().String())
-	} else {
-		f, _ := v.Float64()
-		if field != nil {
-			*field = &f
-			return
-		}
-		value = f
+	value := jsonNumber(v)
+	if f, ok := value.(float64); ok && field != nil {
+		*field = &f
+		return
 	}
 	if s.Extensions == nil {
 		s.Extensions = map[string]any{}

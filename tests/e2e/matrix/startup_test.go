@@ -24,6 +24,7 @@ func wiredContext() *svccontext.ServiceContext {
 	svc.Audit = middleware.NewAuditMiddleware()
 	svc.AuthRequired = middleware.NewAuthRequiredMiddleware()
 	svc.BasicAuth = middleware.NewBasicAuthMiddleware()
+	svc.OwnOrder = middleware.NewOwnOrderMiddleware("")
 	svc.ProfileAuth = middleware.NewProfileAuthMiddleware("")
 	svc.RateLimit = middleware.NewRateLimitMiddleware()
 	svc.RequestStamp = middleware.NewRequestStampMiddleware()

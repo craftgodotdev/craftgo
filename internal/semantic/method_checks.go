@@ -10,17 +10,23 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/wire"
 )
 
+// checkServiceMethods rejects a name two methods of a service, or two members
+// of an mcp block, share, and a route two methods share; a block's members have
+// its one route.
 func (a *analyzer) checkServiceMethods() {
 	for _, si := range a.pkg.Services {
-		seenName := map[string]lexer.Position{}
+		seenName := map[string]*ast.Method{}
 		seenRoute := map[string]lexer.Position{}
 		for _, m := range si.Methods {
 			if prev, ok := seenName[m.Name]; ok {
 				d := a.diag(m.Pos, m.Pos, lexer.SeverityError, CodeServiceDuplicateMethod,
-					"duplicate method %q", m.Name)
-				d.Related = related(prev, "first declared here")
+					"duplicate %s %q", commonNoun(prev, m), m.Name)
+				d.Related = related(prev.Pos, "first declared here")
 			} else {
-				seenName[m.Name] = m.Pos
+				seenName[m.Name] = m
+			}
+			if si.MCP() {
+				continue
 			}
 			// Methods collide on verb plus resolved route shape, parameter
 			// names erased; a pathless method routes by its kebab-cased name.
@@ -38,7 +44,7 @@ func (a *analyzer) checkServiceMethods() {
 }
 
 // checkRequestBodyType rejects a request type that is a builtin primitive, a
-// scalar or an enum, none of which has fields to bind.
+// scalar or an enum, none of which has fields to bind or to take arguments in.
 func (a *analyzer) checkRequestBodyType(m *ast.Method) {
 	if m == nil || m.Request == nil || m.Request.Name == nil {
 		return
@@ -48,16 +54,23 @@ func (a *analyzer) checkRequestBodyType(m *ast.Method) {
 	if kind == "" {
 		return
 	}
-	name := m.Request.Name.String()
+	use := "bind or decode as a request body"
+	switch m.Verb {
+	case ast.VerbTool, ast.VerbPrompt:
+		use = "take a " + m.Noun() + "'s arguments"
+	case ast.VerbResource:
+		use = "hold the variables of a resource's path"
+	}
 	a.diag(m.Request.Pos, m.Request.Pos, lexer.SeverityError, CodeBindingType,
-		"request type %q is a %s, which has no fields to bind or decode as a request body - wrap it in a type (`type Req { value %s }`)",
-		name, kind, name)
+		"request type %q is a %s, which has no fields to %s - wrap it in a type (`type Req { value %s }`)",
+		m.Request.Name, kind, use, a.wrappedAs(m, m.Request))
 }
 
 // checkResponseBodyType rejects a builtin primitive as a response type, raw
-// or not: no Go type or schema is generated for it.
+// or not: no Go type or schema is generated for it. [analyzer.checkPrompt] has
+// its own words for a prompt's.
 func (a *analyzer) checkResponseBodyType(m *ast.Method) {
-	if m == nil || m.Response == nil || m.Response.Type == nil {
+	if m == nil || m.Response == nil || m.Response.Type == nil || m.Verb == ast.VerbPrompt {
 		return
 	}
 	name := builtinClauseName(m.Response.Type)
@@ -66,7 +79,24 @@ func (a *analyzer) checkResponseBodyType(m *ast.Method) {
 	}
 	a.diag(m.Response.Pos, m.Response.Pos, lexer.SeverityError, CodeBindingType,
 		"response type %q is a built-in primitive, which names no generated type to encode as a response body - wrap it in a type (`type Resp { value %s }`)",
-		name, name)
+		name, a.wrappedAs(m, m.Response.Type))
+}
+
+// wrappedAs returns the type to give a field in place of ref, which m names as
+// its request or response type: a prompt's argument and a variable of a
+// resource's path are values of a URL, and the JSON of any other clause of a
+// member of an mcp block holds no `file` and no `cookie`.
+func (a *analyzer) wrappedAs(m *ast.Method, ref *ast.NamedTypeRef) string {
+	name := ref.Name.String()
+	inURL := ref == m.Request && (m.Verb == ast.VerbPrompt || m.Verb == ast.VerbResource)
+	inJSON := !inURL && MemberLevel(m) != LvlMethod
+	switch {
+	case inJSON && name == "file":
+		return "bytes"
+	case inJSON && name == "cookie", inURL && !a.proj.wireBindable(a.pkg.Name, &ast.TypeRef{Named: ref}):
+		return "string"
+	}
+	return name
 }
 
 // bareRequestKind names the fieldless kind a request clause refers to, or

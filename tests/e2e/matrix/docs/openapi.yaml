@@ -3423,10 +3423,17 @@ components:
       type: object
     KeywordFieldNames:
       description: |-
-        KeywordFieldNames names fields after reserved words. Each lowers to an
-        exported Go field (`Type`, `Error`, `Map`, `Delete`) with the keyword
-        as its JSON tag; `map` as a field name coexists with `map<>` as a type.
+        KeywordFieldNames names fields after reserved words, and after `mcp`,
+        `tool`, `ask`, `prompt` and `resource`, which are keywords only where an
+        mcp block or a part of one starts. Each lowers to an exported Go field
+        (`Type`, `Error`, `Map`, `Delete`, `Mcp`, `Tool`, `Ask`) with the keyword
+        as its JSON tag; `map` as a field name coexists with `map<>` as a type, and
+        `ask` with the package `ask`.
       properties:
+        ask:
+          anyOf:
+          - $ref: '#/components/schemas/Question'
+          - type: "null"
         counts:
           additionalProperties:
             type: integer
@@ -3443,6 +3450,22 @@ components:
           type:
           - string
           - "null"
+        mcp:
+          type:
+          - string
+          - "null"
+        prompt:
+          anyOf:
+          - $ref: '#/components/schemas/Text'
+          - type: "null"
+        resource:
+          anyOf:
+          - $ref: '#/components/schemas/Label'
+          - type: "null"
+        tool:
+          type:
+          - string
+          - "null"
         type:
           pattern: ^(cross_sell|up_sell|combo)$
           type: string
@@ -3452,6 +3475,8 @@ components:
       - counts
       - kind
       type: object
+    Label:
+      type: string
     LatestRespBody:
       $ref: '#/components/schemas/RtOrder'
     Leaf:
@@ -4966,6 +4991,14 @@ components:
     Out:
       description: Out deletes the session cookie.
       type: object
+    OverTotalErr:
+      description: UnprocessableEntity error response (HTTP 422).
+      properties:
+        left:
+          type: integer
+      required:
+      - left
+      type: object
     OverloadedErr:
       description: ServiceUnavailable error response (HTTP 503).
       properties:
@@ -6261,6 +6294,8 @@ components:
         generator emits a nil-guarded pointer write because Go has a clean
         "absent vs empty" sentinel for `*string`.
       type: object
+    Question:
+      type: string
     RaiseErrorShapesRespBody:
       $ref: '#/components/schemas/DoneResp'
     RateLimitExceededErr:
@@ -6353,6 +6388,36 @@ components:
       - nulColor
       - depColor
       type: object
+    RefundReq:
+      description: RefundReq is taken by a method and by a tool.
+      properties:
+        amount:
+          description: Cents to pay back.
+          minimum: 1
+          type: integer
+        orderId:
+          description: Order to pay back, as latest_order returns it.
+          type: string
+      required:
+      - orderId
+      - amount
+      type: object
+    RefundReqBody:
+      description: RefundReq is taken by a method and by a tool.
+      properties:
+        amount:
+          description: Cents to pay back.
+          minimum: 1
+          type: integer
+        orderId:
+          description: Order to pay back, as latest_order returns it.
+          type: string
+      required:
+      - orderId
+      - amount
+      type: object
+    RefundRespBody:
+      $ref: '#/components/schemas/RtOrder'
     Rename:
       description: Rename is a body beside the id its route fills.
       properties:
@@ -7088,6 +7153,17 @@ components:
     SessionID:
       minLength: 1
       type: string
+    SettledErr:
+      description: Conflict error response (HTTP 409).
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+      - code
+      - message
+      type: object
     Severity:
       description: |-
         Severity classifies a log/event line. The four levels follow the
@@ -7814,6 +7890,8 @@ components:
       - tenant
       - items
       type: object
+    Text:
+      type: string
     ThrottledErr:
       description: TooManyRequests error response (HTTP 429).
       properties:
@@ -7871,6 +7949,17 @@ components:
           type: string
       required:
       - id
+      type: object
+    UnknownOrderErr:
+      description: NotFound error response (HTTP 404).
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+      - code
+      - message
       type: object
     UnsignedReq:
       description: UnsignedReq wraps NumberUnsigned.
@@ -12603,6 +12692,43 @@ paths:
           description: OK
       tags:
       - RawModesService
+  /refunds:
+    post:
+      description: Takes the amount off the total of the order OrdersService answers.
+      operationId: Refund
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundReqBody'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundRespBody'
+          description: Created
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnknownOrderErr'
+          description: NotFound
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettledErr'
+          description: Conflict
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverTotalErr'
+          description: UnprocessableEntity
+      tags:
+      - Refunds
   /report-card/all:
     get:
       description: Lists every report card; its body component is ReportCardListRespBody.
@@ -14351,6 +14477,7 @@ tags:
 - name: Presence
 - name: raw/v1
 - name: RawModesService
+- name: Refunds
 - description: ReportCard is the service Report's names run into.
   name: ReportCard
 - description: |-

@@ -75,8 +75,9 @@ type merger struct {
 }
 
 // mergeProjectForOpenAPI returns proj's packages as one package, each
-// declaration under its merged name.
-func mergeProjectForOpenAPI(proj *semantic.Project) *semantic.Package {
+// declaration under its merged name, and apart from it the members of the mcp
+// blocks, which are no operations.
+func mergeProjectForOpenAPI(proj *semantic.Project) (*semantic.Package, []operation) {
 	m := &merger{proj: proj, names: mergedNames(proj), taken: map[string]bool{}}
 	for _, name := range m.names {
 		m.taken[name] = true
@@ -90,8 +91,15 @@ func mergeProjectForOpenAPI(proj *semantic.Project) *semantic.Package {
 	}
 	pkgNames := proj.PackageNames()
 	if len(pkgNames) > 0 {
-		out.Name = pkgNames[0]
+		// Nothing of a package of mcp blocks alone is in the document, so it names one only
+		// when there is no other.
+		first := slices.IndexFunc(pkgNames, func(name string) bool {
+			p := proj.Packages[name]
+			return len(p.Decls(semantic.MCPDecls)) == 0 || len(p.Decls(semantic.AnyDecl&^semantic.MCPDecls)) > 0
+		})
+		out.Name = pkgNames[max(first, 0)]
 	}
+	var members []operation
 	for _, pkgName := range pkgNames {
 		p := proj.Packages[pkgName]
 		for _, d := range p.Decls(mergedKinds) {
@@ -123,10 +131,17 @@ func mergeProjectForOpenAPI(proj *semantic.Project) *semantic.Package {
 			if len(si.Methods) == 0 {
 				continue
 			}
-			out.Services[serviceKey(pkgName, name)] = m.service(pkgName, si)
+			svc := m.service(pkgName, si)
+			if !svc.MCP() {
+				out.Services[serviceKey(pkgName, name)] = svc
+				continue
+			}
+			for _, member := range svc.Methods {
+				members = append(members, operation{svc: svc, m: member})
+			}
 		}
 	}
-	return out
+	return out, members
 }
 
 // serviceKey is the merged package's key of package pkg's service name: its
@@ -232,7 +247,7 @@ func (m *merger) members(home string, body []ast.TypeMember, params map[string]s
 	return out
 }
 
-// service copies si with each method's request, response and `@errors`
+// service copies si with each method's request, ask, response and `@errors`
 // names renamed.
 func (m *merger) service(home string, si *semantic.ServiceInfo) *semantic.ServiceInfo {
 	out := *si
@@ -246,6 +261,7 @@ func (m *merger) service(home string, si *semantic.ServiceInfo) *semantic.Servic
 	for i, method := range si.Methods {
 		cp := *method
 		cp.Request = m.ref(home, method.Request, nil, semantic.TypeRefDecls)
+		cp.Ask = m.ref(home, method.Ask, nil, semantic.TypeRefDecls)
 		if method.Response != nil && method.Response.Type != nil {
 			resp := *method.Response
 			resp.Type = m.ref(home, method.Response.Type, nil, semantic.TypeRefDecls)

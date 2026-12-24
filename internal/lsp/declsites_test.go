@@ -29,6 +29,7 @@ var declSiteFixtures = map[lexer.Kind]struct{ self, member string }{
 	// An `extend service` takes the method decorators its blocks share plus
 	// @group, which decorator completion narrows the service level to.
 	lexer.KwExtend: {"", "service S { get A /a {} }\nextend service S {\n\t@D\n\tget G /g {}\n}\n"},
+	lexer.KwMCP:    {"@D\nmcp M { @doc(\"t\") tool G {} }\n", "mcp M {\n\t@doc(\"t\") @D\n\ttool G {}\n}\n"},
 	lexer.KwEvent:  {"@D\nevent V { payload P }\ntype P { a string }\n", "event V {\n\t@D\n\tpayload P\n}\ntype P { a string }\n"},
 }
 
@@ -72,16 +73,39 @@ func TestDeclSitesMatchSemanticPlacement(t *testing.T) {
 	}
 }
 
-// Decorator completion above an `extend service` offers exactly the
-// decorators analysis accepts on the block.
+// Decorator completion above an `extend` offers exactly the decorators
+// analysis accepts on the block.
 func TestExtendSiteCompletionMatchesSemantic(t *testing.T) {
-	const fixture = "service S { get A /a {} }\n@D\nextend service S {\n\tget G /g {}\n}\n"
-	offered := labelSet(mustCompletionsAtCursor(t, "package x\n"+strings.Replace(fixture, "@D", "@|", 1)))
-	for _, name := range semantic.Names() {
-		accepted := !parseDesign(t, strings.Replace(fixture, "@D", "@"+name, 1)).misplaced
-		if offered[name] != accepted {
-			t.Errorf("@%s above an extend: offered = %v, accepted by analysis = %v", name, offered[name], accepted)
+	for _, fixture := range []string{
+		"service S { get A /a {} }\n@D\nextend service S {\n\tget G /g {}\n}\n",
+		"mcp M { @doc(\"t\") tool A {} }\n@D\nextend mcp M {\n\t@doc(\"t\")\n\ttool G {}\n}\n",
+	} {
+		offered := labelSet(mustCompletionsAtCursor(t, "package x\n"+strings.Replace(fixture, "@D", "@|", 1)))
+		for _, name := range semantic.Names() {
+			accepted := !parseDesign(t, strings.Replace(fixture, "@D", "@"+name, 1)).misplaced
+			if offered[name] != accepted {
+				t.Errorf("@%s in %q: offered = %v, accepted by analysis = %v", name, fixture, offered[name], accepted)
+			}
 		}
+	}
+}
+
+// `@` offers the decorators of what stands below it, the file's above `package`
+// and past the last declaration, and a scalar's after the scalar.
+func TestDecoratorsFollowTheSiteOfTheCursor(t *testing.T) {
+	for _, c := range []struct {
+		src          string
+		want, banned []string
+	}{
+		{"@|\npackage x\n\nmcp M {}\n", []string{"version"}, []string{"prefix"}},
+		{"package x\n\nmcp M {}\n\n@|\n", []string{"version"}, []string{"prefix"}},
+		{"package x\n\n@|\nmcp M {}\n", []string{"prefix"}, []string{"version", "readOnly"}},
+		{"package x\n\nmcp M {\n\t@|\n\ttool T {}\n}\n", []string{"readOnly"}, []string{"prefix", "status"}},
+		{"package x\n\nscalar Code string @|\n\nextend mcp M {}\n", []string{"length"}, []string{"group"}},
+	} {
+		items := mustCompletionsAtCursor(t, c.src)
+		expectLabels(t, items, c.want...)
+		expectNoLabels(t, items, c.banned...)
 	}
 }
 

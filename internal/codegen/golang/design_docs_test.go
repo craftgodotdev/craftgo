@@ -34,11 +34,15 @@ service Orders {
 	@doc("Fetch a line.")
 	@middlewares(Audit)
 	post Get /get { request Line  response Line }
+}
+mcp Desk {
+	@doc("Find lines.")
+	tool FindLines {}
 }`)
 	cfg := sampleConfig()
 	cfg.Output.Middleware = "./internal/middleware"
 	root := t.TempDir()
-	if err := Generate(proj, nil, cfg, root); err != nil {
+	if err := Generate(proj, nil, cfg, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	read := func(rel string) string {
@@ -61,6 +65,7 @@ service Orders {
 		"// Missing is returned for an unknown order.\n//\n// MissingErr is the NotFound error Missing.",
 	)
 	mustContainAll(t, read("internal/transport/orders/get.go"), "// Fetch a line.\n//\n// Get returns the POST Get handler.")
+	mustContainAll(t, read("internal/transport/desk/find-lines.go"), "// Find lines.\n//\n// FindLines returns the handler of tool find_lines.")
 	mustContainAll(t, read("internal/service/orders/get.go"), "// Fetch a line.\n//\n// Get implements Orders.Get.")
 	mustContainAll(t, read("svccontext/middlewares.go"), "// Audit records who called.\n//\n// AuditMiddleware is the Audit middleware.")
 	mustContainAll(t, read("internal/middleware/audit-middleware.go"), "// Audit records who called.\n//\n// NewAuditMiddleware returns the Audit middleware")

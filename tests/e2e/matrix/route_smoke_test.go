@@ -26,6 +26,7 @@ func bootAll(t *testing.T, configure ...func(*server.Server)) *httptest.Server {
 	svc.Audit = middleware.NewAuditMiddleware()
 	svc.AuthRequired = middleware.NewAuthRequiredMiddleware()
 	svc.BasicAuth = middleware.NewBasicAuthMiddleware()
+	svc.OwnOrder = middleware.NewOwnOrderMiddleware("ord-1")
 	svc.ProfileAuth = middleware.NewProfileAuthMiddleware(authToken)
 	svc.RateLimit = middleware.NewRateLimitMiddleware()
 	svc.RequestStamp = middleware.NewRequestStampMiddleware()

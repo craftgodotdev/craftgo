@@ -91,9 +91,9 @@ func autoBindings(proj *semantic.Project) map[ast.Pos]wire.Binding {
 }
 
 // jsonTypes returns the declared types whose fields a JSON value carries: the
-// types a field, a generic argument, a response, an event payload or an error
-// body names, and the types those mix in. A method's request type is a JSON
-// value only through such a use.
+// types a field, a generic argument, an ask, a response, an event payload or an
+// error body names, and the types those mix in. A method's request type is a
+// JSON value only through such a use.
 func jsonTypes(proj *semantic.Project) map[*ast.TypeDecl]bool {
 	out := map[*ast.TypeDecl]bool{}
 	var add func(home string, n *ast.NamedTypeRef)
@@ -141,13 +141,14 @@ func jsonTypes(proj *semantic.Project) map[*ast.TypeDecl]bool {
 		}
 		for _, svcName := range pkg.ServiceNames() {
 			for _, m := range pkg.Services[svcName].Methods {
-				if m.Request != nil {
-					for _, a := range m.Request.Args {
+				for _, c := range m.Clauses() {
+					if c.Type != m.Request {
+						c.Type.WalkNamedRefs(value)
+						continue
+					}
+					for _, a := range c.Type.Args {
 						a.WalkNamedRefs(value)
 					}
-				}
-				if m.Response != nil {
-					m.Response.Type.WalkNamedRefs(value)
 				}
 			}
 		}

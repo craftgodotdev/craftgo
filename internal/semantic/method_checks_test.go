@@ -46,6 +46,33 @@ func TestBuiltinPrimitiveClauseRejected(t *testing.T) {
 	}
 }
 
+// A tool's request names a type with fields, its arguments; its response takes what a method's does.
+// The type to write instead is one a tool's JSON carries.
+func TestToolClauseTypes(t *testing.T) {
+	const decls = "package p\nscalar Token string\nenum Color { red green }\ntype Ok { v string }\n"
+	for clause, want := range map[string]string{
+		"request string":  "request type \"string\" is a built-in primitive, which has no fields to take a tool's arguments - wrap it in a type (`type Req { value string }`)",
+		"request Token":   "request type \"Token\" is a scalar, which has no fields to take a tool's arguments - wrap it in a type (`type Req { value Token }`)",
+		"request Color":   "request type \"Color\" is a enum, which has no fields to take a tool's arguments - wrap it in a type (`type Req { value Color }`)",
+		"request file":    "request type \"file\" is a built-in primitive, which has no fields to take a tool's arguments - wrap it in a type (`type Req { value bytes }`)",
+		"request cookie":  "request type \"cookie\" is a built-in primitive, which has no fields to take a tool's arguments - wrap it in a type (`type Req { value string }`)",
+		"response string": "response type \"string\" is a built-in primitive, which names no generated type to encode as a response body - wrap it in a type (`type Resp { value string }`)",
+		"response file":   "response type \"file\" is a built-in primitive, which names no generated type to encode as a response body - wrap it in a type (`type Resp { value bytes }`)",
+		"response cookie": "response type \"cookie\" is a built-in primitive, which names no generated type to encode as a response body - wrap it in a type (`type Resp { value string }`)",
+		"request Ok":      "",
+		"response Token":  "",
+	} {
+		_, diags := Analyze(parseFiles(t, decls+`mcp A { @doc("x") tool Do { `+clause+` } }`))
+		got := ""
+		if d := findCode(diags, CodeBindingType); d != nil && d.IsError() {
+			got = d.Msg
+		}
+		if got != want {
+			t.Errorf("%s: message = %q, want %q", clause, got, want)
+		}
+	}
+}
+
 // A built-in primitive clause is rejected on a raw side too; the OpenAPI still documents it.
 func TestBuiltinPrimitiveClauseRejectedOnRawSides(t *testing.T) {
 	for _, c := range []struct{ label, src string }{

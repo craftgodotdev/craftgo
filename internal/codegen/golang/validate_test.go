@@ -335,6 +335,21 @@ service S {
 	)
 }
 
+// A field a GET auto-binds is named by its JSON key when an ask reads it too,
+// as the user's answer is JSON.
+func TestValidateNamesTheFieldsOfAnAskByJSONKey(t *testing.T) {
+	src := runValidateGen(t, `package design
+type Reason { why string @json("the_reason") @minLength(2) }
+type Refund { Reason  note string @json("the_note") @maxLength(9) }
+type ListReq { page int @json("the_page") @gte(1) }
+service S {
+    get Look /look { request Refund }
+    get List /list { request ListReq }
+}
+mcp A { @doc("x") tool Give { request ListReq  ask Refund } }`)
+	mustContainAll(t, src, `"the_reason: length less than 2"`, `"the_note: length greater than 9"`)
+}
+
 // A map's key and value errors name the field's JSON key alike, at any nesting.
 func TestValidateMapKeyAndValueNameOneSubject(t *testing.T) {
 	src := runValidateGen(t, `package design

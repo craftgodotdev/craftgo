@@ -295,6 +295,17 @@ func (s *Store) GetTask(projectID, id shared.ID) (*tasks.Task, error) {
 	return t, nil
 }
 
+// FindTask returns a task by its id alone, for a caller without its project.
+func (s *Store) FindTask(id shared.ID) (*tasks.Task, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	t, ok := s.tasks[id]
+	if !ok {
+		return nil, notFound("task", id)
+	}
+	return t, nil
+}
+
 func (s *Store) ListTasks(req *tasks.ListTasksReq) (*shared.Page[tasks.Task], error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -319,6 +330,19 @@ func (s *Store) ListTasks(req *tasks.ListTasksReq) (*shared.Page[tasks.Task], er
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
 	return paginate(out, req.Limit), nil
+}
+
+// OpenTasks returns every task of a project that is not done, in no order.
+func (s *Store) OpenTasks(projectID shared.ID) []tasks.Task {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []tasks.Task
+	for _, t := range s.tasks {
+		if t.ProjectID == projectID && t.Status != tasks.TaskStatusDone {
+			out = append(out, *t)
+		}
+	}
+	return out
 }
 
 func (s *Store) SetTaskStatus(projectID, id shared.ID, status tasks.TaskStatus) (*tasks.Task, error) {

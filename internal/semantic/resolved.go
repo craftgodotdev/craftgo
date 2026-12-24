@@ -125,7 +125,8 @@ func ResolveField(f *ast.Field, pkg *Package, proj *Project) ResolvedField {
 		_, offBody := wire.NonBodyBindingKind(f)
 		rf.OnWireBody = !offBody && !wire.HasSensitive(f.Decorators)
 		rf.NeedsNilGuard = FieldIsOptional(f)
-		_, rf.HasDefValue = ResolveDefaultValue(f, pkg)
+		// Whether there is a value does not depend on what an enum member resolves to.
+		_, rf.HasDefValue = ResolveDefaultValue(f, nil)
 		rf.SpecRequired = FieldIsRequired(f)
 		rf.RuntimeEnforced = f.Type != nil && !FieldIsOptional(f) && !wire.HasSensitive(f.Decorators)
 	}
@@ -274,12 +275,12 @@ func ResponseFields(m *ast.Method, pkg *Package, r *Resolver, levelNames LevelNa
 	if m == nil || m.Response == nil {
 		return nil
 	}
-	return resolveInstance(m.Response.Type, pkg, r, levelNames)
+	return ResolveInstance(m.Response.Type, pkg, r, levelNames)
 }
 
-// resolveInstance resolves the fields of the type ref names, mixins included
+// ResolveInstance resolves the fields of the type ref names, mixins included
 // and its generic arguments substituted; nil when ref names no type.
-func resolveInstance(ref *ast.NamedTypeRef, pkg *Package, r *Resolver, levelNames LevelNames) []ResolvedField {
+func ResolveInstance(ref *ast.NamedTypeRef, pkg *Package, r *Resolver, levelNames LevelNames) []ResolvedField {
 	td, prefix := LookupMethodType(ref, r)
 	if td == nil {
 		return nil
@@ -295,7 +296,7 @@ func RequestFields(m *ast.Method, pkg *Package, r *Resolver, levelNames LevelNam
 	if m == nil || m.Request == nil {
 		return nil
 	}
-	fields := resolveInstance(m.Request, pkg, r, levelNames)
+	fields := ResolveInstance(m.Request, pkg, r, levelNames)
 	pathNames := methodRoutePathVars(m, pkg.Services)
 	bodyVerb := wire.IsBodyVerb(m.Verb)
 	for i := range fields {

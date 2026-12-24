@@ -4,7 +4,7 @@ Decorators attach metadata to declarations and fields. Every decorator starts wi
 
 ## At a glance
 
-53 decorators, grouped by where they apply. Each decorator declares one or more **sites** (file, type, field, service, method, ...) and an **argument shape** (none, string, number, ident, list, ...). Using a decorator at the wrong site or with the wrong arguments fires a diagnostic with the line and column. A decorator is never another decorator's argument: `@doc(@minLength(1))` is a parse error (`a decorator cannot be an argument of @doc`).
+57 decorators, grouped by where they apply. Each decorator declares one or more **sites** (file, type, field, service, method, ...) and an **argument shape** (none, string, number, ident, list, ...). Using a decorator at the wrong site or with the wrong arguments fires a diagnostic with the line and column. A decorator is never another decorator's argument: `@doc(@minLength(1))` is a parse error (`a decorator cannot be an argument of @doc`).
 
 ```craftgo
 @version("1.0.0")              // file
@@ -62,6 +62,10 @@ The decorator set is closed - an unknown decorator fires `decorator/unknown`. If
 | `method`       | Above an HTTP method inside a service body                 |
 | `middleware`   | Above a `middleware` declaration                           |
 | `event`        | Above an `event` declaration                               |
+| `mcp`          | Above an `mcp` declaration                                 |
+| `tool`         | Above a tool inside an `mcp` body                          |
+| `prompt`       | Above a prompt inside an `mcp` body                        |
+| `resource`     | Above a resource inside an `mcp` body                      |
 
 A decorator on a line of its own decorates what is below it, across blank lines and comments; one on a field's or an enum value's line after its type or value decorates that member:
 
@@ -79,9 +83,9 @@ Here `@minLength(1)` is `x`'s and `@maxLength(5)` is `y`'s. Decorators on lines 
 
 ### `@doc(text)`
 
-Free-form documentation; `text` is a string. It becomes the Go doc comment of what craftgo generates for the declaration - types, fields, scalars, enums and enum values, errors, middlewares, events, and a method's handler and service stub - set apart from the line craftgo writes itself by an empty `//` line (`// Get user.` / `//` / `// GetUser returns the GET GetUser handler.`). It is also the OpenAPI `description` of a file (`info.description`), type, field, error field, scalar, enum and method; a service's `@doc` reaches no generated output. The editor hover shows the `//` comment above a declaration, not its `@doc`.
+Free-form documentation; `text` is a string. It becomes the Go doc comment of what craftgo generates for the declaration - types, fields, scalars, enums and enum values, errors, middlewares, events, and the handler and service stub of a method, tool, prompt or resource - set apart from the line craftgo writes itself by an empty `//` line (`// Get user.` / `//` / `// GetUser returns the GET GetUser handler.`). It is also the OpenAPI `description` of a file (`info.description`), type, field, error field, scalar, enum and method; a service's describes its [tag](/guide/openapi#tags). The editor hover shows the `//` comment above a declaration, not its `@doc`.
 
-| Sites    | file, type, field, service, method, enum, enumValue, error, errorField, scalar, middleware, event |
+| Sites    | file, type, field, service, method, enum, enumValue, error, errorField, scalar, middleware, event, mcp, tool, prompt, resource |
 | -------- | -------- |
 | Args     | `(string)` |
 
@@ -99,11 +103,13 @@ type User { ... }
 
 When a declaration has both, `@doc` wins in the generated output, and the hover shows the comment.
 
+The model behind an AI client reads the `@doc` of an `mcp` block, of its tools and their arguments, and of the errors a tool names. The user reads that of the fields of a [form](/guide/mcp#ask-the-user) a tool asks with. Neither ever gets a comment. A tool has to have a `@doc`, and so have a prompt, which the user picks by it, and a resource, whose `@doc` says what it holds; the hover of each shows it. See [What the model reads](/guide/mcp#what-the-model-reads).
+
 ### `@deprecated` / `@deprecated("reason")`
 
-Marks the construct as deprecated. OpenAPI sets `deprecated: true` on a type's schema, on a field's property or parameter (the reason appended to its description), and on a method's operation; a service's `@deprecated` marks each of its operations. In Go, a type or a field (error-body fields included) gains a `// Deprecated: <reason>` paragraph, which staticcheck and gopls recognise. On a file, an enum value, a middleware or an event it changes no generated output.
+Marks the construct as deprecated. OpenAPI sets `deprecated: true` on a type's schema, on a field's property or parameter (the reason appended to its description), and on a method's operation; a service's `@deprecated` marks each of its operations. The description of a tool ends with `Deprecated: <reason>`, which the model reads, and that of a prompt or a resource too. In Go, a type or a field (error-body fields included) gains a `// Deprecated: <reason>` paragraph, which staticcheck and gopls recognise. An enum value's reason joins its description in the schema's `x-enum-descriptions`. On a file, a middleware or an event it changes no generated output.
 
-| Sites | file, type, field, service, method, enumValue, errorField, middleware, event |
+| Sites | file, type, field, service, method, enumValue, errorField, middleware, event, tool, prompt, resource |
 | -------- | -------- |
 | Args  | `()` or `(string)` |
 
@@ -119,7 +125,7 @@ type User {
 
 ### `@example(value)`
 
-Example value rendered in the OpenAPI schema for this field.
+Example value rendered in the OpenAPI schema for this field, and in the argument schema of a tool.
 
 | Sites | field, errorField |
 | -------- | -------- |
@@ -141,7 +147,7 @@ fields individually rather than the whole object.
 
 ### `@version(text)`
 
-Set the OpenAPI document version from a design file. A design has one document: the first file, in path order, that carries `@version` sets `info.version`, and the others' are ignored. Without it, the value comes from `craftgo.design.yaml`'s `openapi.version`. A file-level `@doc` sets `info.description` the same way. The document title is set exclusively via the manifest's `openapi.title`.
+Set the OpenAPI document version from a design file. A design has one document: the first file, in path order, that carries `@version` sets `info.version`, and the others' are ignored. Without it, the value comes from `craftgo.design.yaml`'s `openapi.version`. A file-level `@doc` sets `info.description` the same way. The document title is set exclusively via the manifest's `openapi.title`. An `mcp` block gives its clients this version as well.
 
 | Sites | file |
 | -------- | -------- |
@@ -363,7 +369,7 @@ Server-only field: tagged `json:"-"` so neither the request decoder nor the resp
 | -------- | -------- |
 | Args  | `()` |
 
-Conflicts: cannot combine with any wire-shaping decorator (validators, bindings, `@json`, `@nullable`, `@default`).
+Conflicts: cannot combine with any wire-shaping decorator (validators, bindings, `@json`, `@nullable`, `@default`). The [form](/guide/mcp#ask-the-user) a tool asks the user with has no such field: `tool/form`.
 
 ```craftgo
 type Order {
@@ -476,7 +482,7 @@ The cookie goes out under the name the design gives it, whatever the logic set, 
 
 Path prefix prepended to every method route in the service.
 
-| Sites | service |
+| Sites | service, mcp |
 | -------- | -------- |
 | Args  | `(string)` |
 
@@ -491,11 +497,13 @@ A path variable in the prefix is a whole segment, as in `/orgs/{org}`. A route n
 
 A trailing `{rest...}` matches the rest of the path and is named `rest`: a request field `rest`, or one with `@path("rest")`, binds it. OpenAPI has no variable that spans segments, so the document lists `rest` as an ordinary path parameter, typed like its field (a plain string for a `string` field), in the path `/…/{rest}`.
 
+On an `mcp` block the prefix is the block's whole route, without the basePath; a block that has none is served at `/mcp/` and its name in kebab-case. A variable in it is for the block's middlewares, which read it with `r.PathValue`; no argument of a tool binds it.
+
 ### `@group(path)`
 
 Does two things: (1) sets where the service's generated **files** land on disk - the value **replaces** the service-name segment, so the files go to `<output>/<group>/` instead of `<output>/<service-name>/` - and (2) adds its value as an **OpenAPI tag**. It does **not** change the HTTP route or the OpenAPI *path* - use `@prefix` for that.
 
-| Sites | service, extend service |
+| Sites | service, extend service, mcp, extend mcp |
 | -------- | -------- |
 | Args  | `(string)` |
 
@@ -518,7 +526,7 @@ With the above, the handler and service stub for `DashboardStats` are written to
 
 The group value also rides along as an OpenAPI **tag**, appended to any explicit `@tags` and deduped. So `@group("admin/ops") @tags(users)` tags every operation `[users, admin/ops]`; `@group("admin") @tags(admin)` collapses to a single `admin`. `@ignoreTags` on a method drops the group tag along with the rest of the inherited service tags.
 
-Because the move changes where the service stub is generated, set `@group` before you start filling in business logic: adding it later leaves your existing stub at the old path and scaffolds a fresh empty one under the group, and `craftgo gen` names the old directory (`./internal/service/<old> holds logic stubs of a service the design no longer declares - …`).
+Because the move changes where the service stub is generated, set `@group` before you start filling in business logic: adding it later leaves your existing stub at the old path and scaffolds a fresh empty one under the group, and `craftgo gen` names the old directory (`./internal/service/<old> holds logic stubs of a service or mcp block the design no longer declares - …`).
 
 **Per-block grouping.** Unlike `@prefix` (primary-only), `@group` is also accepted on an `extend service` block, where it groups **only that block's** methods. This splits one service's code across version/feature folders. Each group folder gets its own `routes.go` registering just the methods that landed there; the umbrella `routes.go` calls into every one of them, so the split stays invisible to `main.go`:
 
@@ -536,11 +544,13 @@ extend service Checkout {
 
 Typed errors are unaffected by grouping: `errors.go` is emitted once per DSL package under `types/<package>/`, and every group package reaches the runtime's `server.WriteError`, so the groups do not duplicate it.
 
+**`mcp` blocks.** On an `mcp` or `extend mcp` block, `@group` moves the handlers of the members in it and has new stubs written there; as on a service, move the logic you have yourself. The block keeps its one route, registered in the `routes.go` of its first member's directory.
+
 ### `@middlewares(name1, name2, ...)`
 
-Apply named middlewares. On a service, the chain runs on every method. On a method, the chain appends to the service-level chain.
+Apply named middlewares. On a service, the chain runs on every method. On a method, the chain appends to the service-level chain. On an `mcp` block, the chain runs on the block's route, before the member is known, and that of a member around that member.
 
-| Sites | service, method |
+| Sites | service, method, mcp, tool, prompt, resource |
 | -------- | -------- |
 | Args  | one or more idents (or one array literal) |
 
@@ -600,7 +610,7 @@ service UserService {
 
 Leave methods out of the OpenAPI document - an internal or operator endpoint that Swagger UI and the generated clients should not show. The route is still generated, registered and served; only the document changes.
 
-| Sites | service, method |
+| Sites | service, method, tool, prompt, resource |
 | -------- | -------- |
 | Args  | none |
 
@@ -633,6 +643,8 @@ service HiddenOps {                            // every method of the service
 On a method it hides that method; on an `extend service` block, every method of the block; on a service, every method of the service, those of its `extend service` blocks included. No decorator brings a method of a hidden service back.
 
 The schemas and security schemes only hidden methods use leave with them. A method uses each type, enum, scalar and error its request, response and `@errors` reach, through fields, mixins, map keys and generic arguments. Above, `Secret`, `Stash`, its enum `Tier`, `VaultOfSecret`, the `SealedErr` error and the `InternalKey` scheme are gone from the document, while `Note`, which `Read` answers, stays. A declared type no method uses stays, as it does without `@hidden`. A hidden method may share an OpenAPI path or an `operationId` with a documented one: the document holds only the documented one.
+
+On a member of an `mcp` block, or on an `extend mcp` block for each member of it, `@hidden` leaves it out of the lists an AI client gets, and a client that asks for it by its name or URI is still answered: the last step before you [delete it](/guide/mcp#changing-a-tool).
 
 `@hidden` is a flag: `@hidden()` warns `decorator/flag-empty-parens`, and `craftgo fmt` drops the parentheses.
 
@@ -721,6 +733,7 @@ Methods inside an `extend` block inherit the **block's own** decorators in addit
 
 - Only **method-level-applicable** decorators are valid on an `extend service` block - any decorator a method takes, such as `@middlewares`, `@security`, `@tags`, `@timeout` or `@errors`, which every method of the block inherits (the repeatable `@middlewares`, `@security`, `@tags` and `@errors` append to a method's own; a method that restates another one is `decorator/duplicate`) - plus `@group`, which groups that block's own methods on disk. `@prefix` is primary-only and `@operationId` names a single operation, so either produces `service/extend-decorator-not-method` if put on extend.
 - The primary service declaration must exist in the same package. A cross-package extend produces `service/extend-orphan`, related to the primary's declaration; with no primary anywhere the error is `extend service "<Name>" has no primary declaration`. To extend a service from another package, move the extend file into the primary's folder or rename the extend block to a new service.
+- `extend mcp` follows the same rules with the decorators a member in it takes, but for `@doc` and `@summary`, which would give every member of the block the same text. A member gets those its kind takes, so `@errors` on a block that holds a tool and a prompt is for the tool. Extending a `service` as `mcp`, or the reverse, is `service/extend-orphan` too.
 
 #### Combinations cheatsheet
 
@@ -764,11 +777,13 @@ service Users {
 
 The combine semantic is **clear-then-append**: `@ignoreX` clears the inherited chain first, then any method-level `@X(...)` decorators append to the now-empty chain. An operation whose tag chain ends up empty is tagged with its service's name. See [Service-level decorators and inheritance](#service-level-decorators-and-inheritance).
 
+A member of an `mcp` block takes none of the three. The middlewares of the block have run before the member is known, so one that must not pass them belongs in a block of its own.
+
 ### `@summary(text)`
 
-OpenAPI operation summary (one-line).
+OpenAPI operation summary (one-line). On a member of an `mcp` block, the title a client shows in place of the name in words.
 
-| Sites | method |
+| Sites | method, tool, prompt, resource |
 | -------- | -------- |
 | Args  | `(string)` |
 
@@ -810,9 +825,9 @@ The generated handler writes the code with `w.WriteHeader` (only when it differs
 
 ### `@errors(E1, E2, ...)`
 
-Declare which error types this method may return. Drives OpenAPI's per-status response entries.
+Declare which error types this method may return. Drives OpenAPI's per-status response entries. On a tool, the `@doc` of each error named here is what the model reads when a call [fails with it](/guide/mcp#when-a-call-fails), so one without a `@doc` is a warning.
 
-| Sites | method |
+| Sites | method, tool |
 | -------- | -------- |
 | Args  | error type idents (or one array literal) |
 
@@ -933,9 +948,9 @@ Logic gets `(w, r)` and owns the whole wire; the optional blocks are the documen
 
 ### `@timeout(duration)`
 
-Cap the handler's execution time. **Overrides** the global `server.handlerTimeout` config — the per-method value is used as-is (it may be shorter **or** longer than the global default); routes without `@timeout` inherit the global default. When the deadline elapses the framework cancels the request context, so a handler that checks `ctx.Done()` can return early. Nothing is written when the deadline passes (unlike the deprecated `server.Timeout()` middleware, which wraps `http.TimeoutHandler` and answers 503); a handler that then returns the context's error, or an error wrapping it, gets 504 `{"message":"gateway timeout"}` from `server.WriteError`. The deadline applies to `@rawResponse` / `@passthrough` routes as well - a streaming handler should select on `ctx.Done()`.
+Cap the handler's execution time. **Overrides** the global `server.handlerTimeout` config — the per-method value is used as-is (it may be shorter **or** longer than the global default); routes without `@timeout` inherit the global default. When the deadline elapses the framework cancels the request context, so a handler that checks `ctx.Done()` can return early. Nothing is written when the deadline passes (unlike the deprecated `server.Timeout()` middleware, which wraps `http.TimeoutHandler` and answers 503); a handler that then returns the context's error, or an error wrapping it, gets 504 `{"message":"gateway timeout"}` from `server.WriteError`. The deadline applies to `@rawResponse` / `@passthrough` routes as well - a streaming handler should select on `ctx.Done()`. On a member of an `mcp` block it caps one run, and the client reads `gateway timeout`.
 
-| Sites | method |
+| Sites | method, tool, prompt, resource |
 | -------- | -------- |
 | Args  | `(duration)` like `5s`, `100ms`, `2m` |
 
@@ -962,6 +977,48 @@ For multipart uploads, `@maxBodySize` also lifts the in-memory parser budget abo
 post UploadAvatar /users/{id}/avatar { ... }
 ```
 
+## Tool decorators
+
+A tool of an [`mcp` block](/guide/mcp) takes `@doc`, `@summary`, `@deprecated`, `@middlewares`, `@errors`, `@timeout` and `@hidden`, described above, and four flags of its own. A prompt and a resource take the same but for `@errors` and the flags.
+
+### `@readOnly` / `@additive` / `@idempotent` / `@closedWorld`
+
+Hints that tell an AI client what a tool does, so that it can decide when to ask its user first. A tool without them is described as the worst case, and each corrects one part of that. A hint changes nothing else, and craftgo does not check it against the logic.
+
+| Sites | tool; `@closedWorld` also mcp |
+| -------- | -------- |
+| Args  | none |
+
+| Decorator | The client is told | Without it |
+| --------- | ------------------ | ---------- |
+| `@readOnly` | changes nothing | may change things |
+| `@additive` | only adds | may overwrite and delete |
+| `@idempotent` | the same call again changes nothing more | may change more each time |
+| `@closedWorld` | reaches nothing outside your application | may reach outside |
+
+```craftgo
+@closedWorld // every tool of the block
+mcp Desk {
+	@doc("The open tickets, oldest first.")
+	@readOnly
+	tool ListTickets {
+		response TicketList
+	}
+
+	@doc("Add a comment to a ticket.")
+	@additive
+	tool AddComment {
+		request  AddCommentReq
+	}
+
+	@doc("Close a ticket. Closing one twice is fine.")
+	@idempotent
+	tool CloseTicket {
+		request  CloseTicketReq
+	}
+}
+```
+
 ## Conflict matrix
 
 Some decorator combinations are rejected (or flagged) by the semantic analyzer:
@@ -970,6 +1027,7 @@ Some decorator combinations are rejected (or flagged) by the semantic analyzer:
 | -------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | `@sensitive`   | All validators, all bindings, `@nullable`, `@default`                                       | Field never crosses the wire - constraints meaningless    |
 | `@nullable`    | `@default`                                                                                  | A member sent as `null` takes the default, so it never reads as null |
+| `@readOnly`    | `@additive`, `@idempotent`                                                                  | Both say how a tool changes things, and this one changes nothing |
 | `@passthrough` | `@rawRequest`, `@rawResponse` (and the two flags together)                                  | Redundant, not rejected: `decorator/redundant` warning, identical output - write one spelling |
 
 Wrong-site placement (`@prefix` on a field, `@length` on a number) fires `decorator/placement` or `decorator/typemismatch`.
@@ -980,4 +1038,5 @@ Wrong-site placement (`@prefix` on a field, `@length` on a number) fires `decora
 - [Validators](/guide/validators) for runtime semantics
 - [Middleware](/guide/middleware) for `@middlewares` and middleware declaration
 - [Errors](/guide/errors) for `@errors` and the category-to-status mapping
+- [MCP](/guide/mcp) for the decorators of tools, prompts and resources at work
 - [llms.md](/llms) for a single-page consolidated dump

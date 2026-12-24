@@ -218,13 +218,14 @@ func (r *request) decoratorCompletions(c cursor, prefix string) []protocol.Compl
 	// On a field or scalar, the type's primitive category must meet the
 	// decorator's AppliesTo; 0 on either side means no filter.
 	fieldPrim := r.primsAt(level, c)
-	extendSite := level == semantic.LvlService && nextTopLevelKeyword(view, c) == lexer.KwExtend
+	below, extend := siteBelow(view, c)
+	extendSite := extend && level == below.self
 	var out []protocol.CompletionItem
 	for _, name := range semantic.Names() {
 		spec, _ := semantic.DecoratorSpec(name)
 		allowed := spec.Levels&level != 0
 		if extendSite {
-			allowed = semantic.ExtendAllows(name)
+			allowed = semantic.ExtendAllows(name, below.member)
 		}
 		if !allowed {
 			continue

@@ -86,13 +86,14 @@ func CanonicalWireName(b Binding, name string) string {
 	return name
 }
 
-// IsBodyVerb reports whether verb carries a request body: POST, PUT or PATCH.
+// IsBodyVerb reports whether verb carries a request body: POST, PUT or PATCH,
+// or a tool's, whose arguments are one JSON object.
 func IsBodyVerb(verb string) bool {
 	switch strings.ToUpper(verb) {
 	case http.MethodPost, http.MethodPut, http.MethodPatch:
 		return true
 	}
-	return false
+	return verb == ast.VerbTool
 }
 
 // WireName returns the wire name of field f under binding b: the binding

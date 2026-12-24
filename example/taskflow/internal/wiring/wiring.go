@@ -23,10 +23,10 @@ func Register(ctx context.Context, srv *server.Server, svcCtx *svccontext.Servic
 		return nil, errors.New("wiring: the design declares `middleware AdminOnly` and AdminService.ListTokens runs it, but svcCtx.AdminOnly is nil - assign `svc.AdminOnly = middleware.NewAdminOnlyMiddleware(/* args */)` in main.go")
 	}
 	if svcCtx.AuthRequired == nil {
-		return nil, errors.New("wiring: the design declares `middleware AuthRequired` and AttachmentService.UploadAttachment runs it, but svcCtx.AuthRequired is nil - assign `svc.AuthRequired = middleware.NewAuthRequiredMiddleware(/* args */)` in main.go")
+		return nil, errors.New("wiring: the design declares `middleware AuthRequired` and Assistant.FindProjects runs it, but svcCtx.AuthRequired is nil - assign `svc.AuthRequired = middleware.NewAuthRequiredMiddleware(/* args */)` in main.go")
 	}
 	if svcCtx.RateLimit == nil {
-		return nil, errors.New("wiring: the design declares `middleware RateLimit` and ProjectService.ListProjects runs it, but svcCtx.RateLimit is nil - assign `svc.RateLimit = middleware.NewRateLimitMiddleware(/* args */)` in main.go")
+		return nil, errors.New("wiring: the design declares `middleware RateLimit` and Assistant.FindProjects runs it, but svcCtx.RateLimit is nil - assign `svc.RateLimit = middleware.NewRateLimitMiddleware(/* args */)` in main.go")
 	}
 	if svcCtx.RequestID == nil {
 		return nil, errors.New("wiring: the design declares `middleware RequestID` and AdminService.ListTokens runs it, but svcCtx.RequestID is nil - assign `svc.RequestID = middleware.NewRequestIDMiddleware(/* args */)` in main.go")

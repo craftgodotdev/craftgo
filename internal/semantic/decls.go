@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
@@ -10,8 +12,8 @@ import (
 
 // collectDecls fills the symbol tables and reports duplicate names. Types,
 // enums, scalars and errors share one namespace; middlewares and events
-// each have their own; a service's primary and extend blocks are collected
-// under its name.
+// each have their own; services and mcp blocks share one, a primary and its
+// extend blocks collected under its name.
 func (a *analyzer) collectDecls(files []*ast.File) {
 	seen := map[string]lexer.Position{}   // type / enum / scalar / error namespace
 	seenMW := map[string]lexer.Position{} // middleware namespace
@@ -72,8 +74,12 @@ func (a *analyzer) collectDecls(files []*ast.File) {
 				if dd.Extend {
 					si.Extends = append(si.Extends, dd)
 				} else if si.Primary != nil {
-					d := a.diag(dd.Pos, dd.Pos, lexer.SeverityError, CodeServiceDuplicate,
-						"duplicate primary service %q", dd.Name)
+					msg := fmt.Sprintf("duplicate primary %s %q", dd.Keyword(), dd.Name)
+					if dd.MCP != si.Primary.MCP {
+						msg = fmt.Sprintf("%s %q: %q is already declared with `%s` - give the two different names",
+							dd.Keyword(), dd.Name, dd.Name, si.Primary.Keyword())
+					}
+					d := a.diag(dd.Pos, dd.Pos, lexer.SeverityError, CodeServiceDuplicate, "%s", msg)
 					d.Related = related(si.Primary.Pos, "first declared here")
 				} else {
 					si.Primary = dd
@@ -100,12 +106,23 @@ func (a *analyzer) registerMember(table map[string]lexer.Position, key string, p
 }
 
 // mergeServices fills each service's Methods, the primary's, then each extend
-// block's; [ServiceInfo.Decorators] adds what a block gives its methods.
+// block's; [ServiceInfo.Decorators] adds what a block gives its methods. An
+// extend block written with the other keyword than its primary is reported and
+// dropped.
 func (a *analyzer) mergeServices() {
 	for _, si := range a.pkg.Services {
 		if si.Primary == nil {
 			continue
 		}
+		si.Extends = slices.DeleteFunc(si.Extends, func(e *ast.ServiceDecl) bool {
+			if e.MCP == si.Primary.MCP {
+				return false
+			}
+			d := a.diag(e.Pos, e.Pos, lexer.SeverityError, CodeServiceExtendOrphan,
+				"extend %s %q: %q is declared with `%s`", e.Keyword(), e.Name, e.Name, si.Primary.Keyword())
+			d.Related = related(si.Primary.Pos, "declared here")
+			return true
+		})
 		si.Methods = append(si.Methods, si.Primary.Methods()...)
 		for _, e := range si.Extends {
 			si.Methods = append(si.Methods, e.Methods()...)
@@ -113,7 +130,7 @@ func (a *analyzer) mergeServices() {
 	}
 }
 
-// checkExtendOrphans reports every `extend service` block whose service
+// checkExtendOrphans reports every `extend` block whose service or mcp block
 // has no primary declaration in this package.
 func (a *analyzer) checkExtendOrphans() {
 	for _, name := range a.pkg.ServiceNames() {
@@ -121,17 +138,18 @@ func (a *analyzer) checkExtendOrphans() {
 		if si == nil || si.Primary != nil {
 			continue
 		}
-		otherPkg, primary := a.primaryServiceElsewhere(name)
 		for _, e := range si.Extends {
+			kind := e.Keyword()
+			otherPkg, primary := a.primaryElsewhere(e)
 			if primary == nil {
 				a.diag(e.Pos, e.Pos, lexer.SeverityError, CodeServiceExtendOrphan,
-					"extend service %q has no primary declaration", name)
+					"extend %s %q has no primary declaration", kind, name)
 				continue
 			}
 			d := a.diag(e.Pos, e.Pos, lexer.SeverityError, CodeServiceExtendOrphan,
-				"extend service %q: primary lives in package %q - extend declarations are per-package, move this block into that package or rename the service",
-				name, otherPkg)
-			d.Related = related(primary.Pos, "primary service declared here")
+				"extend %s %q: primary lives in package %q - extend declarations are per-package, move this block into that package or rename the %s",
+				kind, name, otherPkg, kind)
+			d.Related = related(primary.Pos, "primary "+kind+" declared here")
 		}
 	}
 }

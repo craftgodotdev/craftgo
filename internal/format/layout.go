@@ -181,13 +181,24 @@ func (l *layout) method(name string, m *ast.Method) {
 	l.anchor(memberStartLine(m.Pos.Line, m.Decorators, 0), name)
 	l.doc(name, m.Doc)
 	var clauses []anchor
-	if m.Request != nil {
-		clauses = append(clauses, anchor{m.Request.Pos.Line, name + " request"})
-	}
-	if m.Response != nil {
-		clauses = append(clauses, anchor{m.Response.Pos.Line, name + " response"})
+	for _, c := range m.Clauses() {
+		clauses = append(clauses, anchor{c.Type.Pos.Line, name + " " + c.Keyword})
 	}
 	l.body(name, clauses, m.BodyComments, m.EndPos)
+	if m.Ask == nil {
+		return
+	}
+	// The number of clauses above a comment does not tell whether the ask or
+	// another one is below it, so the clause below is recorded too.
+	for _, c := range m.BodyComments {
+		below := anchor{line: math.MaxInt}
+		for _, cl := range clauses {
+			if c.Pos.Line < cl.line && cl.line < below.line {
+				below = cl
+			}
+		}
+		l.doc(below.name, c.Text)
+	}
 }
 
 // body records the clauses of a method or event body, its comment blocks
@@ -261,11 +272,8 @@ func heads(f *ast.File, src *source) []head {
 			}
 		case *ast.ServiceDecl:
 			for _, m := range d.Methods() {
-				if m.Request != nil {
-					add(src.after(m.Request.Pos, -1).Pos, src.namedEnd(m.Request), "the request of method "+m.Name)
-				}
-				if m.Response != nil {
-					add(src.after(m.Response.Pos, -1).Pos, src.namedEnd(m.Response.Type), "the response of method "+m.Name)
+				for _, c := range m.Clauses() {
+					add(src.after(c.Type.Pos, -1).Pos, src.namedEnd(c.Type), "the "+c.Keyword+" of "+m.Noun()+" "+m.Name)
 				}
 			}
 		case *ast.EventDecl:

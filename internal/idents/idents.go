@@ -1,5 +1,5 @@
 // Package idents converts DSL names into Go identifiers, generated file
-// names and symbol prefixes.
+// names and symbol prefixes, and tells how far two names are apart.
 package idents
 
 import (
@@ -42,7 +42,11 @@ func GoFieldName(name string) string {
 // SplitFieldName splits s into words on `_`, `-` and camelCase boundaries.
 // A run of capitals stays one word until the capital that starts a lowercase
 // word: `HTTPRequest` → `HTTP`, `Request`.
-func SplitFieldName(s string) []string {
+func SplitFieldName(s string) []string { return splitWords(s, false) }
+
+// splitWords is [SplitFieldName]; plurals keeps a plural acronym one word:
+// `ListSKUs` → `List`, `SKUs`, not `List`, `SK`, `Us`.
+func splitWords(s string, plurals bool) []string {
 	if s == "" {
 		return nil
 	}
@@ -68,13 +72,29 @@ func SplitFieldName(s string) []string {
 			case isUpper(r) && isLower(prev):
 				flush()
 			case isUpper(r) && isUpper(prev) && i+1 < len(runes) && isLower(runes[i+1]):
-				flush()
+				if !plurals || !endsPlural(current.String(), runes[i:]) {
+					flush()
+				}
 			}
 		}
 		current.WriteRune(r)
 	}
 	flush()
 	return parts
+}
+
+// endsPlural reports whether rest, what follows the capitals caps in a name,
+// opens with the end of a plural acronym: the `Us` of `SKUs`. An `As` or `Is`
+// before another word is a word itself behind three capitals or a common
+// initialism, `PDFAsImage`, and ends an acronym behind fewer, `APIsByOwner`.
+func endsPlural(caps string, rest []rune) bool {
+	switch {
+	case rest[1] != 's' || len(rest) > 2 && rest[2] >= 'a' && rest[2] <= 'z':
+		return false
+	case len(rest) > 2 && (rest[0] == 'A' || rest[0] == 'I'):
+		return len(caps) < 3 && !commonInitialisms[strings.ToLower(caps)]
+	}
+	return true
 }
 
 // KebabCase lowercases the words of [SplitFieldName] and joins them with `-`:
@@ -96,6 +116,30 @@ const (
 // → `create-user`; "" is [DefaultFileCase].
 func FileName(name, style string) string {
 	return FileNameWords(style, SplitFieldName(name))
+}
+
+// ToolName returns the name AI clients know a member of an mcp block by, in
+// snake_case whatever `output.fileCase` says: `TrackParcel` → `track_parcel`. It
+// keeps the plural acronym a file name tears: `ListSKUs` → `list_skus`, in
+// `list_sk_us.go`.
+func ToolName(name string) string {
+	return FileNameWords(FileCaseSnake, splitWords(name, true))
+}
+
+// ToolTitle returns the words of a member's [ToolName], or of the name of a field
+// or an enum value a form asks for, as a title, an acronym as it is written:
+// `TrackParcel` → `Track parcel`, `ListSKUs` → `List SKUs`, `giftWrap` → `Gift wrap`.
+func ToolTitle(name string) string {
+	words := splitWords(name, true)
+	for i, w := range words {
+		switch lower := strings.ToLower(w); {
+		case i == 0:
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		case w[1:] == lower[1:]:
+			words[i] = lower
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // FileNameWords is [FileName] for pre-split words, so a caller can append a
@@ -299,4 +343,24 @@ func EnumConstNames(enum string, values []string) []string {
 		names[i] = enum + n
 	}
 	return names
+}
+
+// EditDistance returns the Levenshtein distance between a and b.
+func EditDistance(a, b string) int {
+	prev, cur := make([]int, len(b)+1), make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
 }

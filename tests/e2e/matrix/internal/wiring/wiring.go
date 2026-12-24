@@ -25,6 +25,9 @@ func Register(ctx context.Context, srv *server.Server, svcCtx *svccontext.Servic
 	if svcCtx.BasicAuth == nil {
 		return nil, errors.New("wiring: the design declares `middleware BasicAuth` and AccountService.DeleteAccount runs it, but svcCtx.BasicAuth is nil - assign `svc.BasicAuth = middleware.NewBasicAuthMiddleware(/* args */)` where you build the ServiceContext")
 	}
+	if svcCtx.OwnOrder == nil {
+		return nil, errors.New("wiring: the design declares `middleware OwnOrder` and Desk.ReturnGoods runs it, but svcCtx.OwnOrder is nil - assign `svc.OwnOrder = middleware.NewOwnOrderMiddleware(/* args */)` where you build the ServiceContext")
+	}
 	if svcCtx.ProfileAuth == nil {
 		return nil, errors.New("wiring: the design declares `middleware ProfileAuth` and AdminService.DashboardStats runs it, but svcCtx.ProfileAuth is nil - assign `svc.ProfileAuth = middleware.NewProfileAuthMiddleware(/* args */)` where you build the ServiceContext")
 	}

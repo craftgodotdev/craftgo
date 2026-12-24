@@ -272,7 +272,7 @@ func TestCompletionSuppressedAfterOpenBrace(t *testing.T) {
 	}
 }
 
-// A just-opened service, method or event body offers its keys.
+// A just-opened service, mcp, method, tool or event body offers its keys.
 func TestCompletionJustOpenedBlockOffersItsKeys(t *testing.T) {
 	cases := []struct {
 		label        string
@@ -307,6 +307,27 @@ func TestCompletionJustOpenedBlockOffersItsKeys(t *testing.T) {
 			line:  6, col: 14,
 			want:   []string{"request", "response"},
 			banned: []string{"get", "type", "payload", "Address"},
+		},
+		{
+			label: "mcp body just opened",
+			src:   typeSlotFixtures + "mcp M {}",
+			line:  5, col: 7,
+			want:   []string{"tool"},
+			banned: []string{"get", "type", "request", "Address"},
+		},
+		{
+			label: "extend mcp body just opened",
+			src:   typeSlotFixtures + "extend mcp M {}",
+			line:  5, col: 14,
+			want:   []string{"tool"},
+			banned: []string{"get", "type", "request", "Address"},
+		},
+		{
+			label: "tool body just opened",
+			src:   typeSlotFixtures + "mcp M {\n    tool T {}\n}\n",
+			line:  6, col: 12,
+			want:   []string{"request", "response"},
+			banned: []string{"tool", "type", "payload", "Address"},
 		},
 		{
 			label: "event body just opened",
@@ -375,6 +396,8 @@ func TestCompletionClauseSlotsOfferMessageTypes(t *testing.T) {
 	for label, body := range map[string]string{
 		"method request":  "service S {\n    get Fetch /f {\n        request |\n    }\n}\n",
 		"method response": "service S {\n    get Fetch /f {\n        response |\n    }\n}\n",
+		"tool request":    "mcp M {\n    tool Track {\n        request |\n    }\n}\n",
+		"tool response":   "mcp M {\n    tool Track {\n        response |\n    }\n}\n",
 		"event payload":   "event Moved {\n    payload |\n}\n",
 	} {
 		t.Run(label, func(t *testing.T) {
@@ -460,8 +483,8 @@ func TestCompletionBlockFallbackMatchesTheBlock(t *testing.T) {
 		{
 			label:  "file scope",
 			src:    typeSlotFixtures + "|\n",
-			want:   []string{"package", "type", "enum", "error", "scalar", "service", "extend", "middleware", "event"},
-			banned: []string{"get", "request", "response", "payload", "map", "true", "Address"},
+			want:   []string{"package", "type", "enum", "error", "scalar", "service", "mcp", "extend", "middleware", "event"},
+			banned: []string{"get", "tool", "request", "response", "payload", "map", "true", "Address"},
 		},
 		{
 			label: "type body",
@@ -487,6 +510,18 @@ func TestCompletionBlockFallbackMatchesTheBlock(t *testing.T) {
 			src:    typeSlotFixtures + "service S {\n    get A /a {\n        request Address\n        |\n    }\n}\n",
 			want:   []string{"request", "response"},
 			banned: []string{"get", "type", "payload", "Address"},
+		},
+		{
+			label:  "mcp body",
+			src:    typeSlotFixtures + "mcp M {\n    tool A {}\n    to|\n}\n",
+			want:   []string{"tool"},
+			banned: []string{"get", "type", "request", "Address"},
+		},
+		{
+			label:  "tool body",
+			src:    typeSlotFixtures + "mcp M {\n    tool A {\n        request Address\n        |\n    }\n}\n",
+			want:   []string{"request", "response"},
+			banned: []string{"tool", "type", "payload", "Address"},
 		},
 		{
 			label:  "event body",
@@ -565,11 +600,16 @@ func TestCompletionPathParameterOffersRequestFields(t *testing.T) {
 	}
 }
 
-// Without a request clause `/{|}` offers nothing.
+// Without a request clause `/{|}` offers nothing, whatever the block below asks
+// for.
 func TestCompletionPathParameterWithoutRequestStaysSilent(t *testing.T) {
-	src := pathParamFixture + "service S {\n    get A /store/{|} { }\n}\n"
-	if items := mustCompletionsAtCursor(t, src); len(items) != 0 {
-		t.Errorf("expected no completions without a request clause, got %v", labelSet(items))
+	for _, body := range []string{
+		"service S {\n    get A /store/{|} { }\n}\n",
+		"service S {\n    get A /store/{|}\n}\n\nmcp M {\n    tool T { request Req }\n}\n",
+	} {
+		if items := mustCompletionsAtCursor(t, pathParamFixture+body); len(items) != 0 {
+			t.Errorf("%q: expected no completions without a request clause, got %v", body, labelSet(items))
+		}
 	}
 }
 
@@ -717,15 +757,42 @@ func TestCompletionTypeParameterDeclarationOffersNothing(t *testing.T) {
 	}
 }
 
-// `extend service |` at the end of the buffer offers the services.
-func TestCompletionExtendServiceTargetAtEndOfBuffer(t *testing.T) {
-	src := "package x\n\nservice Api {\n    get A /a {}\n}\nextend service |"
-	for _, tail := range []string{"", "Ap"} {
-		items := mustCompletionsAtCursor(t, src+tail)
-		expectLabels(t, items, "Api")
-		// Only the services are offered.
-		expectNoLabels(t, items, "type", "service", "extend", "package")
+// `extend service |` at the end of the buffer offers the services, `extend mcp |`
+// the mcp blocks, and no other header a name.
+func TestCompletionExtendTargetAtEndOfBuffer(t *testing.T) {
+	src := "package x\n\ntype Req {}\nservice Api {\n    get A /a {}\n}\nmcp Desk {}\n"
+	for header, want := range map[string]string{
+		"extend service |": "Api", "extend service |Ap": "Api", "extend service Ap|": "Api",
+		"extend mcp |": "Desk", "extend mcp |De": "Desk", "extend mcp De|": "Desk",
+		"event Open {\n\nextend service |": "Api", "event Open {\n\nextend mcp |": "Desk", "service\n\nextend mcp |": "Desk",
+		"type Open {\n\nextend service |": "Api", "type Open {\n\nextend mcp |Desk {": "Desk",
+	} {
+		if got := labelSet(mustCompletionsAtCursor(t, src+header)); len(got) != 1 || !got[want] {
+			t.Errorf("%s offers %v, want %s alone", header, got, want)
+		}
 	}
+	for _, header := range []string{"service |", "mcp |", "extend type |"} {
+		expectNoLabels(t, mustCompletionsAtCursor(t, src+header), "Api", "Desk", "Req")
+	}
+}
+
+// `extend |` offers the blocks it extends; in a body extend is a name, and so is
+// an `mcp` after it.
+func TestCompletionAfterExtend(t *testing.T) {
+	for label, body := range map[string]string{
+		"nothing typed": "extend |\n",
+		"half a word":   "extend m|\n",
+		"on the word":   "extend ser|vice S {}\n",
+	} {
+		if got := labelSet(mustCompletionsAtCursor(t, typeSlotFixtures+body)); len(got) != 2 || !got["service"] || !got["mcp"] {
+			t.Errorf("%s: offered %v, want service and mcp alone", label, got)
+		}
+	}
+	field := mustCompletionsAtCursor(t, typeSlotFixtures+"type T {\n    extend |\n}\n")
+	expectLabels(t, field, "string", "Address")
+	expectNoLabels(t, field, "service", "mcp")
+	expectLabels(t, mustCompletionsAtCursor(t, typeSlotFixtures+"type T<mcp> {\n    extend mcp @|\n}\n"), "json")
+	expectNoLabels(t, mustCompletionsAtCursor(t, "package x\n\nmcp Desk {}\n\nenum E {\n    extend\n    mcp\n    |\n}\n"), "Desk")
 }
 
 // `package |` offers the folder's package.
@@ -861,21 +928,24 @@ func TestCompletionStatusDecoratorArgs(t *testing.T) {
 	}
 }
 
-// The `error` and `scalar` snippets choose among every error category and
-// every built-in `scalar Name |` offers.
+// The `error`, `scalar` and `extend` snippets choose among every error category,
+// every built-in `scalar Name |` offers and every block `extend |` offers.
 func TestKeywordSnippetChoices(t *testing.T) {
 	snippets := map[string]string{}
-	for _, it := range keywordCompletions("error", "scalar") {
+	for _, it := range keywordCompletions("error", "scalar", "extend") {
 		snippets[it.Label] = it.InsertText
 	}
-	var categories, primitives []string
+	var categories, primitives, blocks []string
 	for _, c := range errcat.Categories {
 		categories = append(categories, c.Name)
 	}
 	for _, it := range scalarPrimitiveCompletions() {
 		primitives = append(primitives, it.Label)
 	}
-	for kw, want := range map[string][]string{"error": categories, "scalar": primitives} {
+	for _, it := range mustCompletionsAtCursor(t, "package x\n\nextend |") {
+		blocks = append(blocks, it.Label)
+	}
+	for kw, want := range map[string][]string{"error": categories, "scalar": primitives, "extend": blocks} {
 		_, choices, _ := strings.Cut(snippets[kw], "|")
 		choices, _, _ = strings.Cut(choices, "|}")
 		if got := strings.Split(choices, ","); !slices.Equal(got, want) {

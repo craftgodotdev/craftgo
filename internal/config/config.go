@@ -5,6 +5,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -201,7 +202,7 @@ func (e Events) TargetFor(lang string) (EventTarget, bool) {
 	return EventTarget{}, false
 }
 
-// OpenAPI holds the `openapi:` keys. BasePath prefixes every generated route
+// OpenAPI holds the `openapi:` keys. BasePath prefixes every route of a service
 // and is the document's server URL; when SecuritySchemes is non-empty, every
 // `@security(name)` must name one of its keys.
 type OpenAPI struct {
@@ -211,6 +212,10 @@ type OpenAPI struct {
 	BasePath        string                    `yaml:"basePath"`
 	SecuritySchemes map[string]SecurityScheme `yaml:"securitySchemes"`
 }
+
+// APIVersion returns the version the design tells its clients: Version, or
+// "0.1.0" for a manifest without one.
+func (o OpenAPI) APIVersion() string { return cmp.Or(o.Version, "0.1.0") }
 
 // SecurityScheme is the part of an OpenAPI 3.1 security scheme object that
 // craftgo models.

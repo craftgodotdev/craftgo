@@ -82,21 +82,23 @@ func TestHoverOnAnErrorNamedLikeACategory(t *testing.T) {
 }
 
 // usersProject declares `User` in packages a and b; a's file, returned with
-// its path, also has a method and a route word spelt User.
+// its path, also has a method, a route word and a tool spelt User.
 func usersProject(t *testing.T) (string, string) {
 	t.Helper()
 	design := designProject(t, map[string]string{
 		"b/b.craftgo": "package b\n\ntype User { id string }\n",
 	})
-	src := "package a\n\ntype User { name string }\n\nservice S {\n\tget User /User {\n\t\tresponse User\n\t}\n}\n"
+	src := "package a\n\ntype User { name string }\n\nservice S {\n\tget User /User {\n\t\tresponse User\n\t}\n}\n\n" +
+		"mcp M {\n\t@doc(\"t\")\n\ttool User {\n\t\trequest User\n\t}\n}\n"
 	return filepath.Join(design, "a", "a.craftgo"), src
 }
 
 // References and rename reach each identifier that names the declaration: not
-// a method or a route word spelt like it, nor another package's declaration.
+// a method, a route word or a tool spelt like it, nor another package's
+// declaration.
 func TestReferencesAndRenameFollowTheResolver(t *testing.T) {
 	path, src := usersProject(t)
-	want := []protocol.Position{{Line: 2, Character: 5}, {Line: 6, Character: 11}}
+	want := []protocol.Position{{Line: 2, Character: 5}, {Line: 6, Character: 11}, {Line: 13, Character: 10}}
 	starts := func(locs []protocol.Location) []protocol.Position {
 		var out []protocol.Position
 		for _, l := range locs {
@@ -107,7 +109,7 @@ func TestReferencesAndRenameFollowTheResolver(t *testing.T) {
 		}
 		return out
 	}
-	for _, at := range []string{"type Us|er", "response Us|er"} {
+	for _, at := range []string{"type Us|er", "response Us|er", "request Us|er"} {
 		s, u, pos := openMarked(t, path, strings.Replace(src, strings.Replace(at, "|", "", 1), at, 1))
 		res, err := callHandler(t, s, protocol.MethodTextDocumentReferences, protocol.ReferenceParams{
 			TextDocumentPositionParams: docAt(u, pos),
@@ -224,7 +226,7 @@ func TestRenameRefusesAPackageQualifier(t *testing.T) {
 // namesDSL spaces each declared name away from its keyword.
 const namesDSL = "package x\n\n@doc(\"m\")\nmiddleware   AuthRequired\n\ntype  User { name string }\n\n" +
 	"error NotFound   Gone\n\nservice S {\n\t@middlewares(AuthRequired)\n\tget   Fetch /f { response User }\n}\n\n" +
-	"event  Placed { payload User }\n"
+	"event  Placed { payload User }\n\nmcp   Desk {\n\t@doc(\"t\")\n\ttool   Track { request User }\n}\n"
 
 // Definition, the outline, workspace symbols and references place a
 // declaration at its name.
@@ -264,8 +266,8 @@ func TestDeclarationRangesCoverTheName(t *testing.T) {
 			t.Errorf("references without the declaration list it: %+v", l)
 		}
 	}
-	if n := len(res.([]protocol.Location)); n != 2 {
-		t.Errorf("references = %d, want the response and the payload", n)
+	if n := len(res.([]protocol.Location)); n != 3 {
+		t.Errorf("references = %d, want the response, the payload and the request", n)
 	}
 }
 
@@ -296,6 +298,16 @@ service Shop {
 extend service Shop {
 	post Put /x {}
 }
+mcp Desk {
+	@errors(Gone)
+	tool Page {
+		request Page<Kind>
+		response lib.Base
+	}
+}
+extend mcp Desk {
+	tool Ask {}
+}
 `)
 	for _, c := range []struct {
 		text string
@@ -314,6 +326,8 @@ extend service Shop {
 		{"Gone", 2, semantic.ErrorDecls}, {"Fetch", 1, 0}, {"items", 2, 0}, {"id", 1, 0},
 		{"Page", 3, semantic.TypeRefDecls}, {"Kind", 4, semantic.TypeRefDecls}, {"Kind", 5, semantic.TypeRefDecls},
 		{"Shop", 2, semantic.ServiceDecls}, {"Put", 1, 0}, {"x", 1, 0},
+		{"Desk", 1, semantic.MCPDecls}, {"Gone", 3, semantic.ErrorDecls}, {"Page", 4, 0}, {"Page", 5, semantic.TypeRefDecls},
+		{"Kind", 6, semantic.TypeRefDecls}, {"Base", 2, semantic.TypeRefDecls}, {"Desk", 2, semantic.MCPDecls}, {"Ask", 1, 0},
 	} {
 		if got := lookupKindAt(view, nthToken(t, view, c.text, c.nth)); got != c.want {
 			t.Errorf("%s #%d resolves among %v, want %v", c.text, c.nth, got, c.want)

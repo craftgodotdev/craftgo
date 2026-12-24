@@ -18,6 +18,7 @@ The reference build uses an in-memory store, so it runs with nothing installed:
 cd example/taskflow
 go run .
 # API   → http://localhost:8080/api/v1/projects
+# MCP   → http://localhost:8080/mcp/assistant
 # Docs  → http://localhost:8080/docs
 # Ready → http://localhost:8080/readyz
 ```
@@ -29,6 +30,12 @@ curl -X POST localhost:8080/api/projects/v1 \
   -d '{"key":"acme","name":"ACME Website"}'
 
 curl localhost:8080/api/projects/v1
+
+# find it as an AI client does, by calling a tool
+curl localhost:8080/mcp/assistant \
+  -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"find_projects","arguments":{"name":"acme"}}}'
 ```
 
 ## Deploy with Docker
@@ -59,6 +66,29 @@ non-root, distroless binary that self-healthchecks via `taskflow -healthcheck`.
   (v2 evolves the shape with `ownerId` + `description`) from one binary.
 - Generic pagination envelope `Page<T>` returned by every list endpoint.
 - `@group("admin")` nests the admin service's generated code under `admin/`.
+- **Tools for AI clients**: the `mcp` block in `design/assistant/` lets a model
+  find projects and tasks, add a task, move it and archive a project. It is one
+  more route on the same server, and the tools run the logic of the HTTP
+  methods, so the API returns what a tool changed (`mcp_test.go` shows it). To
+  connect Claude Code:
+  `claude mcp add --transport http taskflow http://localhost:8080/mcp/assistant`.
+  The block has the `AuthRequired` of the services, a stub here that lets every
+  request through; once yours reads a token, add
+  `--header "Authorization: Bearer $TOKEN"`.
+- **A question to the user**: nothing in the API undoes `ArchiveProject`, so an AI
+  should not do it on its own. The tool names a form with `ask`, and its logic
+  reads what it needs, puts the question with `mcp.Ask` and writes only once the
+  user has agreed. Claude Code asks through a form in the terminal.
+- **A prompt**: `Standup` is a text the user picks, in Claude Code as
+  `/mcp__taskflow__standup "ACME Website"`, with the quotes around a name that has
+  a space. It looks nothing up itself: it tells the model what to do with the tools
+  of the block, and what shape the standup has.
+- **Resources**: data an AI client reads by its URI. `Project` is the JSON of
+  the API's `GetProject` at `assistant://projects/{id}`; its URI has a variable,
+  so the list of resources leaves it out, and a client reads it once it has an id.
+  `TaskGuide`, at `assistant://task-guide`, says what each status means and when a
+  task moves. It is in that list, and in Claude Code the user can mention it with
+  `@`.
 
 **DSL surface** — scalars (`ID`, `Slug`, `Email`, `HexColor`, `Points`), string
 and int enums, mixins (`Timestamps`, `PageParams`), typed errors with bodies,
@@ -82,6 +112,7 @@ design/                 the DSL (source of truth)
   shared/               scalars, mixins, generics, errors, middlewares
   project/              ONE package: v1 primary service + v2 `extend` block
   tasks/  attachments/  admin/
+  assistant/            the mcp block: tools, a prompt and resources over project/ and tasks/
 internal/
   types/                generated (project/, tasks/, ... — one dir per package)
   transport/ routes/ service/   generated; project/ is nested project/{v1,v2}

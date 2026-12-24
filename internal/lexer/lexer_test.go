@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -142,11 +143,29 @@ func TestKeywords(t *testing.T) {
 		"true": KwTrue, "false": KwFalse, "null": KwNull,
 		"get": VerbGet, "post": VerbPost, "put": VerbPut, "patch": VerbPatch,
 		"delete": VerbDelete, "head": VerbHead, "options": VerbOptions,
+		"mcp": Ident, "tool": Ident, "prompt": Ident, "resource": Ident, "ask": Ident,
 	}
 	for src, want := range cases {
 		if got := first(t, src).Kind; got != want {
 			t.Errorf("%q: got %s want %s", src, got, want)
 		}
+	}
+}
+
+// The members of an mcp block are the kinds their words look up.
+func TestMCPMembers(t *testing.T) {
+	var got []string
+	for k := EOF; k <= Dash; k++ {
+		found, ok := LookupMCPMember(k.String())
+		if ok != k.IsMCPMember() || ok && found != k {
+			t.Errorf("LookupMCPMember(%q) = %s, %v, want %s, %v", k, found, ok, k, k.IsMCPMember())
+		}
+		if ok {
+			got = append(got, k.String())
+		}
+	}
+	if want := []string{"tool", "prompt", "resource"}; !slices.Equal(got, want) {
+		t.Errorf("members = %q, want %q", got, want)
 	}
 }
 

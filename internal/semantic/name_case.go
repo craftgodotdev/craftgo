@@ -14,7 +14,8 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/prims"
 )
 
-// checkDeclNameCase checks the name of every declaration and method of files.
+// checkDeclNameCase checks the name of every declaration, and of every member
+// of a service or an mcp block, of files.
 func (a *analyzer) checkDeclNameCase(files []*ast.File) {
 	for _, f := range files {
 		for _, d := range f.Decls {
@@ -43,10 +44,10 @@ func (a *analyzer) checkOneDeclNameCase(d ast.Decl) {
 	case *ast.ServiceDecl:
 		// An extend block repeats its service's name; its methods are new names.
 		if !dd.Extend {
-			a.warnServiceNameCase(dd.Name, dd.Pos)
+			a.warnServiceNameCase(dd)
 		}
 		for _, m := range dd.Methods() {
-			a.checkExportedName("method", m.Name, m.Pos)
+			a.checkExportedName(m.Noun(), m.Name, m.Pos)
 		}
 	case *ast.MiddlewareDecl:
 		a.checkExportedName("middleware", dd.Name, dd.Pos)
@@ -115,14 +116,14 @@ func (a *analyzer) requireUppercase(name string, pos lexer.Position, what, why s
 		"%s must start with an uppercase letter: %s - rename it %s", what, why, fix)
 }
 
-// warnServiceNameCase warns about a service name that does not start with an
-// uppercase letter; it names only directories and documents.
-func (a *analyzer) warnServiceNameCase(name string, pos lexer.Position) {
-	if name == "" || token.IsExported(name) {
+// warnServiceNameCase warns about a service or mcp name that does not start
+// with an uppercase letter; it names only directories, documents and routes.
+func (a *analyzer) warnServiceNameCase(d *ast.ServiceDecl) {
+	if d.Name == "" || token.IsExported(d.Name) {
 		return
 	}
-	a.diag(pos, pos, lexer.SeverityWarning, CodeDeclNameCase,
-		"service name %q should start with an uppercase letter, as the names of its methods must", name)
+	a.diag(d.Pos, d.Pos, lexer.SeverityWarning, CodeDeclNameCase,
+		"%s name %q should start with an uppercase letter, as the names of its %ss must", d.Keyword(), d.Name, blockMemberNoun(d))
 }
 
 // exportedSpelling returns name without its leading underscores and with an

@@ -170,6 +170,31 @@ func TestFormatRefusesACommentItWouldMoveOutOfALine(t *testing.T) {
 			`t.craftgo:8:3: formatting would move the comment "c" out of the request of method A`,
 		},
 		{
+			"request of a tool",
+			"package x\n\ntype R { a string }\n\nmcp M {\n\ttool A {\n\t\trequest\n\t\t// c\n\t\tR\n\t}\n}\n",
+			`t.craftgo:8:3: formatting would move the comment "c" out of the request of tool A`,
+		},
+		{
+			"ask of a tool",
+			"package x\n\ntype F { a string }\n\nmcp M {\n\ttool A {\n\t\task\n\t\t// c\n\t\tF\n\t}\n}\n",
+			`t.craftgo:8:3: formatting would move the comment "c" out of the ask of tool A`,
+		},
+		{
+			"response of a prompt",
+			"package x\n\ntype R { a string }\n\nmcp M {\n\tprompt A {\n\t\tresponse\n\t\t// c\n\t\tR\n\t}\n}\n",
+			`t.craftgo:8:3: formatting would move the comment "c" out of the response of prompt A`,
+		},
+		{
+			"request of a resource",
+			"package x\n\ntype R { a string }\n\nmcp M {\n\tresource A /a {\n\t\trequest\n\t\t// c\n\t\tR\n\t}\n}\n",
+			`t.craftgo:8:3: formatting would move the comment "c" out of the request of resource A`,
+		},
+		{
+			"response of a tool",
+			"package x\n\ntype R { a string }\n\nmcp M {\n\ttool A {\n\t\tresponse\n\t\t// c\n\t\tR\n\t}\n}\n",
+			`t.craftgo:8:3: formatting would move the comment "c" out of the response of tool A`,
+		},
+		{
 			"payload array",
 			"package x\n\ntype R { a string }\n\nevent E {\n\tpayload R\n\t// c\n\t[]\n}\n",
 			`t.craftgo:7:2: formatting would move the comment "c" out of the payload of event E`,

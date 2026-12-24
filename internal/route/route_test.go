@@ -79,6 +79,53 @@ func TestServePath(t *testing.T) {
 	}
 }
 
+// An mcp block's route is its @prefix, else its kebab-cased name under /mcp; one of "/" takes its
+// one path.
+func TestResolveMCP(t *testing.T) {
+	for _, c := range []struct{ prefix, want string }{
+		{"", "/mcp/shop-desk"},
+		{"/assistant", "/assistant"},
+		{"/api/mcp/shop", "/api/mcp/shop"},
+		{"mcp//{shop}/", "/mcp/{shop}"},
+		{"/", "/{$}"},
+		{"/{$}", "/{$}"},
+	} {
+		block := &ast.ServiceDecl{Name: "ShopDesk", MCP: true}
+		if c.prefix != "" {
+			block.Decorators = []*ast.Decorator{{Name: "prefix", Args: []*ast.DecoratorArg{{Value: &ast.StringLit{Value: c.prefix}}}}}
+		}
+		got := ResolveMCP(block)
+		if got != c.want {
+			t.Errorf("ResolveMCP(prefix %q) = %q, want %q", c.prefix, got, c.want)
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET "+got, func(http.ResponseWriter, *http.Request) {})
+		if _, pattern := mux.Handler(getRequest(got + "/nope")); pattern != "" {
+			t.Errorf("%s also takes a path below it", got)
+		}
+	}
+}
+
+// A resource is read below its block's name by its own path, else its kebab-cased name; no @prefix
+// is part of the URI.
+func TestResourceURI(t *testing.T) {
+	products := &ast.Path{Segments: []*ast.PathSegment{{Literal: "products"}, {Literal: "id", Param: true}}}
+	prefix := []*ast.Decorator{{Name: "prefix", Args: []*ast.DecoratorArg{{Value: &ast.StringLit{Value: "/stores/{store}"}}}}}
+	for _, c := range []struct {
+		block string
+		m     *ast.Method
+		want  string
+	}{
+		{"Assistant", &ast.Method{Name: "Product", Path: products}, "assistant://products/{id}"},
+		{"ShopDesk", &ast.Method{Name: "ReturnPolicy"}, "shop-desk://return-policy"},
+		{"Shop", &ast.Method{Name: "All", Path: &ast.Path{Segments: []*ast.PathSegment{{}}}}, "shop://"},
+	} {
+		if got := ResourceURI(&ast.ServiceDecl{Name: c.block, MCP: true, Decorators: prefix}, c.m); got != c.want {
+			t.Errorf("ResourceURI(%s, %s) = %q, want %q", c.block, c.m.Name, got, c.want)
+		}
+	}
+}
+
 // getRequest is a GET of path, its `{$}` dropped.
 func getRequest(path string) *http.Request {
 	r, _ := http.NewRequest(http.MethodGet, "http://x"+strings.Replace(path, "{$}", "", 1), nil)

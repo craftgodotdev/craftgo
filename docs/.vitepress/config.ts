@@ -141,6 +141,7 @@ export default defineConfig({
             { text: "Middleware", link: "/guide/middleware" },
             { text: "Events", link: "/guide/events" },
             { text: "gRPC", link: "/guide/grpc" },
+            { text: "MCP", link: "/guide/mcp" },
             { text: "Configuration", link: "/guide/configuration" },
             { text: "LSP / IDE", link: "/guide/lsp" },
           ],

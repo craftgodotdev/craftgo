@@ -80,8 +80,8 @@ func (p *Parser) parseTypeMember() ast.TypeMember {
 	case len(decs) > 0 && (t.Kind == lexer.RBrace || t.Kind == lexer.EOF):
 		p.danglingDecorators(decs, "field")
 		return nil
-	case t.Kind.IsKeyword():
-		// A reserved word never names a type, so here it is a field name.
+	case t.Kind.IsKeyword(), t.Kind == lexer.KwMCP, t.Kind.IsMCPMember():
+		// A keyword never names a type, so here it is a field name.
 		return p.parseField(doc, decs)
 	case t.Kind != lexer.Ident:
 		p.errorf(t.Pos, "expected field or mixin, got %s", t.Kind)

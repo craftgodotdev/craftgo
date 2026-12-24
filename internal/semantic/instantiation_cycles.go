@@ -65,15 +65,33 @@ func (p *Project) instantiatesEndlessly(td *ast.TypeDecl) bool {
 	return slices.ContainsFunc(p.endlessFlows, func(f paramFlow) bool { return f.host == td })
 }
 
-// walkedInstance returns the arguments a walk through the structs a type
-// reaches expands td, which n names in package pkg, with, and the key it
-// marks the instance seen under: n's own arguments, or none under td's name
-// when td instantiates itself endlessly, so that the walk ends.
-func (p *Project) walkedInstance(pkg *Package, td *ast.TypeDecl, n *ast.NamedTypeRef) (args []*ast.TypeRef, key string) {
-	if p.instantiatesEndlessly(td) {
-		return nil, pkg.Name + "." + td.Name
+// walkedStruct returns what a walk through the structs a type reaches needs of
+// the one n, as package view spells it, names: its declaration, nil when n names
+// no struct, and the key the walk marks the instance under; its fields are
+// [Project.walkedFields]. A type that instantiates itself endlessly has one key
+// and no arguments, so that the walk ends.
+func (p *Project) walkedStruct(view string, n *ast.NamedTypeRef) (td *ast.TypeDecl, key string) {
+	pkg, sym := p.resolve(view, n.Name)
+	if pkg == nil || pkg.Types[sym] == nil {
+		return nil, ""
 	}
-	return n.Args, pkg.Name + "." + n.String()
+	td = pkg.Types[sym]
+	if p.instantiatesEndlessly(td) {
+		return td, pkg.Name + "." + td.Name
+	}
+	return td, pkg.Name + "." + n.String()
+}
+
+// walkedFields returns the fields of the struct n names, mixin fields included,
+// as package view spells them; see [Project.walkedStruct].
+func (p *Project) walkedFields(view string, n *ast.NamedTypeRef) []FlatField {
+	pkg, sym := p.resolve(view, n.Name)
+	td, args := pkg.Types[sym], n.Args
+	if p.instantiatesEndlessly(td) {
+		args = nil
+	}
+	fields, _ := p.flattenFields(view, pkg.Name, td.Body, td.TypeParams, args, nil)
+	return fields
 }
 
 // paramFlows returns the flow of each type parameter of each generic type

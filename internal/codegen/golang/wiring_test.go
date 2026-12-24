@@ -30,6 +30,17 @@ type Unused { id string }`
 			body:    []string{"routes.RegisterAll(srv, svcCtx)", "return func(context.Context) error { return nil }, nil"},
 		},
 		{
+			name: "tools only",
+			sources: []string{`package ai
+middleware SignedIn
+@middlewares(SignedIn)
+mcp Desk {
+	@doc("Say open.")
+	tool Ping {}
+}`},
+			body: []string{"routes.RegisterAll(srv, svcCtx)", "if svcCtx.SignedIn == nil {"},
+		},
+		{
 			name:    "events only",
 			sources: []string{ordersSrc, notifySrc},
 			body:    []string{"return func(context.Context) error { return nil }, nil"},

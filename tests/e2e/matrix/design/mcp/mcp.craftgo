@@ -1,0 +1,254 @@
+// Package `mcp` pins what an `mcp` block serves: tools, prompts and resources
+// for AI clients at one route of the server the services use, each run by its
+// generated handler. It shares its name with the runtime package a routes file
+// imports.
+package mcp
+
+// RefundReq is taken by a method and by a tool.
+type RefundReq {
+	@doc("Order to pay back, as latest_order returns it.")
+	orderId string
+	@doc("Cents to pay back.")
+	amount  int    @gte(1)
+}
+
+@doc("No order has this id. Take the one latest_order returns.")
+error NotFound UnknownOrder
+
+@doc("The order has less than that. Pay back what is left.")
+error UnprocessableEntity OverTotal {
+	left int
+}
+
+@doc("The order is paid back in full.")
+error Conflict Settled
+
+@prefix("/refunds")
+service Refunds {
+	@doc("Takes the amount off the total of the order OrdersService answers.")
+	@errors(UnknownOrder, OverTotal, Settled)
+	post Refund / {
+		request  RefundReq
+		response runtime.RtOrder
+	}
+}
+
+enum OrderSort {
+	@doc("Newest first.")
+	Newest = "newest"
+	Total  = "total"
+}
+
+type TotalRange {
+	@doc("Lowest total, in cents.")
+	min int? @gte(0)
+}
+
+// FindOrdersReq is taken only by a tool, with the types it holds.
+type FindOrdersReq {
+	@doc("Words to look for.")
+	query string      @minLength(1)
+	@doc("How many to return.")
+	limit int?        @default(20) @range(1, 100)
+	@doc("Order of the result.")
+	sort  OrderSort?
+	@doc("Only orders in this range.")
+	total TotalRange?
+}
+
+// OwnOrder refuses a call for the order of another customer: the guard of one
+// tool, which sees its arguments.
+middleware OwnOrder
+
+@doc("The order is another customer's. Take the one latest_order returns.")
+error Forbidden OtherCustomer
+
+type OrderKey {
+	@doc("Id of the order, as latest_order returns it.")
+	orderId string
+}
+
+enum PayTo {
+	Card    = "card"
+	Voucher = "voucher"
+}
+
+// ReturnForm is filled in by the user, not by the model. Only an `ask` leads to it
+// and to PayTo, and that alone keeps both out of openapi.yaml.
+type ReturnForm {
+	@doc("Cents to pay back, in whole euros.")
+	amount int    @gte(1) @multipleOf(100)
+	payTo  PayTo? @default(Card)
+}
+
+type ReturnedGoods {
+	runtime.RtOrder
+	paidTo string
+}
+
+scalar Markdown string
+
+// SumUpReq holds the arguments of a prompt, each a text the user types.
+type SumUpReq {
+	@doc("What the orders are about.")
+	about  string
+	@doc("How many to look at.")
+	limit  int?       @default(20)
+	sort   OrderSort? @default(Newest)
+	totals bool?
+}
+
+// OrdersPageKey holds the variables in the URI of a resource.
+type OrdersPageKey {
+	sort OrderSort
+	page int
+}
+
+type PinNoteReq {
+	@doc("What the note says.")
+	text string @maxLength(280)
+}
+
+@doc("Orders of the signed-in customer.")
+@prefix("/mcp/desk")
+@middlewares(ProfileAuth)
+mcp Desk {
+	// Answers with the logic of OrdersService, a service of another package.
+	@doc("The latest order.")
+	@readOnly
+	tool LatestOrder {
+		response runtime.RtOrder
+	}
+
+	// Answers with the logic of Refunds, whose Settled it does not name.
+	@doc("Pay back part of an order.")
+	@errors(UnknownOrder, OverTotal)
+	tool RefundOrder {
+		request  RefundReq
+		response runtime.RtOrder
+	}
+
+	// Echoes its arguments as the handler hands them over.
+	@doc("Find orders by the words in them.")
+	@readOnly
+	tool FindOrders {
+		request  FindOrdersReq
+		response FindOrdersReq
+	}
+
+	// Pays back what the user fills in, with the logic of Refunds.
+	@doc("Take goods of an order back.")
+	@errors(OtherCustomer, OverTotal, Settled)
+	@middlewares(OwnOrder)
+	tool ReturnGoods {
+		request  OrderKey
+		ask      ReturnForm
+		response ReturnedGoods
+	}
+
+	// Asks for a yes or no, which takes no `ask`.
+	@doc("Cancel the latest order and pay all of it back.")
+	@errors(Settled)
+	tool CancelOrder {
+		response runtime.RtOrder
+	}
+
+	// Answers with its arguments as the handler hands them over.
+	@doc("Sum up the orders about something.")
+	prompt SumUpOrders {
+		request  SumUpReq
+		response Markdown
+	}
+
+	@doc("Plan the next order.")
+	@hidden
+	prompt PlanOrder {
+		response Markdown
+	}
+
+	@doc("How the shop takes goods back.")
+	resource ReturnPolicy {
+		response Markdown
+	}
+
+	// Answers with the order OrdersService does, or with UnknownOrder.
+	@doc("An order and what is left of its total.")
+	resource Order /orders/{orderId} {
+		request  OrderKey
+		response runtime.RtOrder
+	}
+
+	// Answers with its variables as the handler hands them over.
+	@doc("One page of the orders.")
+	resource OrdersPage /orders/by/{sort}/{page} {
+		request  OrdersPageKey
+		response OrdersPageKey
+	}
+}
+
+// Members of an earlier list, in a folder of their own and at the block's route.
+// @readOnly is for the tools among them.
+@group("desk/old")
+@readOnly
+extend mcp Desk {
+	@doc("The newest order.")
+	@deprecated("Call latest_order.")
+	tool NewestOrder {
+		response runtime.RtOrder
+	}
+
+	@doc("The order of the day.")
+	@hidden
+	tool TodaysOrder {
+		response runtime.RtOrder
+	}
+
+	// Answers with the order OrdersService does.
+	@doc("Write to the shop about the newest order.")
+	prompt WriteToShop {
+		response Markdown
+	}
+
+	@doc("How the shop took goods back last year.")
+	@hidden
+	resource OldReturnPolicy {
+		response Markdown
+	}
+}
+
+// ShopFloor is served at /mcp and its name in kebab-case, and open to every client:
+// ProfileAuth guards one of its tools and its resource.
+@doc("The shop floor.")
+@closedWorld
+mcp ShopFloor {
+	@doc("Close the shop.")
+	@summary("Lock up")
+	@idempotent
+	@middlewares(ProfileAuth)
+	tool CloseShop {}
+
+	@doc("Pin a note to the board.")
+	@additive
+	tool PinNote {
+		request  PinNoteReq
+	}
+
+	// No delivery comes, so a call runs into its deadline.
+	@doc("Wait for the next delivery.")
+	@readOnly
+	@timeout(50ms)
+	tool AwaitDelivery {}
+
+	// Takes longer than the default handler timeout a test gives its server.
+	@doc("Count the stock.")
+	@readOnly
+	@timeout(1m)
+	tool CountStock {}
+
+	// Answers with the item CatalogService does.
+	@doc("The item in the shop window.")
+	@middlewares(ProfileAuth)
+	resource ShopWindow {
+		response runtime.RtItem
+	}
+}

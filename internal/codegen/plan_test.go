@@ -17,7 +17,8 @@ import (
 )
 
 // planSrc is two packages covering the shapes the plan must name: enums,
-// errors, events, a middleware, a `@group` block, and a package without events.
+// errors, events, a middleware, a `@group` block, an mcp block whose tools go
+// into two directories, and a package without events.
 var planSrc = []string{`package shop
 enum Tier { Gold = 1  Silver = 2 }
 error NotFound OrderMissing { id string }
@@ -39,6 +40,15 @@ extend service Orders {
 type Shelf { code string @minLength(1) }
 service Stock {
 	get Shelves /shelves { response Shelf }
+}
+mcp Clerk {
+	@doc("Count the shelves.")
+	tool CountShelves { response Shelf }
+}
+@group("clerk/v2")
+extend mcp Clerk {
+	@doc("Find a shelf.")
+	tool FindShelf { request Shelf  response Shelf }
 }`}
 
 // planConfig enables every target, so the plan meets the widest output.

@@ -19,6 +19,10 @@ func TestSemanticSurvivesPartialEditsViaSnapshot(t *testing.T) {
 		"package x\nextend service S ",
 		"package x\nservice ",
 		"package x\nservice S {\n  get  /a {}\n}",
+		"package x\nmcp ",
+		"package x\nextend mcp ",
+		"package x\nextend mcp M ",
+		"package x\nmcp M {\n  tool \n}",
 		"package x\ntype ",
 		"package x\nenum ",
 		"package x\nerror NotFound ",
@@ -55,6 +59,8 @@ func TestDocumentSymbolsSkipUnnamedDecls(t *testing.T) {
 		{"bare error category", "package x\n\nerror NotFound "},
 		{"empty field row in type", "package x\n\ntype T {\n  \n}\n"},
 		{"empty method row in service", "package x\n\nservice S {\n  get  /a {}\n}\n"},
+		{"bare mcp keyword", "package x\n\nmcp "},
+		{"empty tool row in mcp", "package x\n\nmcp M {\n  tool {}\n}\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.label, func(t *testing.T) {
@@ -132,6 +138,16 @@ func TestInfoOfCoversEveryDeclKind(t *testing.T) {
 		info := infoOf(d)
 		if !strings.Contains(info.summary, " "+d.DeclName()) || info.symbol == 0 || info.item == 0 {
 			t.Errorf("%T: %+v", d, info)
+		}
+	}
+	for want, d := range map[string]*ast.ServiceDecl{
+		"service S":        {Name: "S"},
+		"extend service S": {Name: "S", Extend: true},
+		"mcp M":            {Name: "M", MCP: true},
+		"extend mcp M":     {Name: "M", MCP: true, Extend: true},
+	} {
+		if got := infoOf(d).summary; got != want {
+			t.Errorf("declaration line = %q, want %q", got, want)
 		}
 	}
 }

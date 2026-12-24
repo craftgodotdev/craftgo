@@ -17,7 +17,8 @@ type ServiceContext struct {
 	Profiles map[string]any
 	NextID   int
 
-	// runtime services (orders / catalog) - seeded demo values.
+	// runtime services (orders / catalog) - seeded demo values; a refund
+	// lowers OrderTotal.
 	OrderID    string
 	OrderTotal int
 	ItemSKU    string

@@ -132,6 +132,8 @@ type ResourceNotFoundBody struct {
 	ID       ID     `json:"id"`
 }
 
+// There is no such resource. List what exists and use an id from there.
+//
 // ResourceNotFoundErr is the NotFound error ResourceNotFound.
 type ResourceNotFoundErr struct {
 	ResourceNotFoundBody

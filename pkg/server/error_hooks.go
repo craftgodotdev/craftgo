@@ -115,19 +115,26 @@ func writeBodyReadFailure(w http.ResponseWriter, r *http.Request, err error, tim
 	writeStatusError(w, status)
 }
 
-// responseCommitted asks the first writer on w's Unwrap chain that has a Committed method.
-func responseCommitted(w http.ResponseWriter) bool {
+// writerAs returns the first writer on w's Unwrap chain that is a T.
+func writerAs[T any](w http.ResponseWriter) (T, bool) {
 	for w != nil {
-		if c, ok := w.(interface{ Committed() bool }); ok {
-			return c.Committed()
+		if t, ok := w.(T); ok {
+			return t, true
 		}
 		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
 		if !ok {
-			return false
+			break
 		}
 		w = u.Unwrap()
 	}
-	return false
+	var none T
+	return none, false
+}
+
+// responseCommitted asks the first writer on w's Unwrap chain that has a Committed method.
+func responseCommitted(w http.ResponseWriter) bool {
+	c, ok := writerAs[interface{ Committed() bool }](w)
+	return ok && c.Committed()
 }
 
 // SetDefaultValidationFailed installs h, process-wide and safe while serving, as the handler
@@ -219,7 +226,8 @@ func SetHandleUnknownError(h UnknownErrorHandler) {
 // WriteError renders err: a [StatusError] in its chain, unlogged, as its status, headers and
 // JSON body; a context error as nothing once the request is canceled, else a deadline as 504; a
 // body read past its [BodyLimit], as a raw request's logic may return, unlogged as 413; anything
-// else through the [SetHandleUnknownError] handler, or the log once committed.
+// else through the [SetHandleUnknownError] handler, or the log once committed. The first writer on
+// w's Unwrap chain with a Failed(StatusError) method receives the StatusError ahead of its status.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var se StatusError
 	isStatus := errors.As(err, &se)
@@ -253,6 +261,9 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		for _, c := range cs.ResponseCookies() {
 			http.SetCookie(w, c)
 		}
+	}
+	if f, ok := writerAs[interface{ Failed(StatusError) }](w); ok {
+		f.Failed(se)
 	}
 	writeErrorHead(w, se.HTTPStatus())
 	codec := JSON()

@@ -64,6 +64,8 @@ func AnalyzeProject(files []*ast.File, opts Options) (*Project, []Diagnostic) {
 	c.checkNestedBindings()
 	c.checkProjectOperationIDUniqueness()
 	c.checkProjectEvents()
+	c.checkToolArguments()
+	c.checkToolTexts()
 	c.checkPackageCycles()
 	c.checkInstantiationCycles()
 	sortDiagnostics(c.diags)
@@ -76,7 +78,8 @@ type projectChecks struct {
 	proj     *Project
 	diags    []Diagnostic
 	basePath string // [Options.BasePath]
-	// fileCase is output.fileCase, which names an ungrouped service's directory.
+	// fileCase is output.fileCase, which names the directory of an ungrouped
+	// service or mcp block.
 	fileCase string
 	// manifest is where a diagnostic about a manifest value points: the
 	// manifest file, without a line; the zero position without a design root.

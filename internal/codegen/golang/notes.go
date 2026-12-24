@@ -122,9 +122,9 @@ func recasedMiddlewareNotes(proj *semantic.Project, cfg *config.Config, projectR
 	return out
 }
 
-// orphanedStubNotes names the output.service directories whose HTTP or gRPC service the design no
-// longer declares, or names under another output.fileCase; the stubs are never swept, but the
-// generated code they import is.
+// orphanedStubNotes names the output.service directories whose HTTP or gRPC service or mcp block the
+// design no longer declares, or names under another output.fileCase; the stubs are never swept, but
+// the generated code they import is.
 func orphanedStubNotes(proj *semantic.Project, protos *protodesign.Set, cfg *config.Config, projectRoot string) []string {
 	if cfg.Output.ContractsOnly() {
 		return nil
@@ -176,7 +176,7 @@ func orphanedStubNotes(proj *semantic.Project, protos *protodesign.Set, cfg *con
 				cfg.Output.Service+"/"+now.dir+" - gen scaffolded fresh stubs there, so move your logic over and delete the old directory")
 			continue
 		}
-		out = append(out, cfg.Output.Service+"/"+dir+" holds logic stubs of a service the design no longer declares - the generated code they import is gone, so move or delete them")
+		out = append(out, cfg.Output.Service+"/"+dir+" holds logic stubs of a service or mcp block the design no longer declares - the generated code they import is gone, so move or delete them")
 	}
 	return out
 }

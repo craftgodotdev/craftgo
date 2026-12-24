@@ -3,14 +3,16 @@ package golang
 import (
 	"fmt"
 
+	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/config"
 	"github.com/craftgodotdev/craftgo/internal/protodesign"
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
 
 // Generate writes the Go output of proj under projectRoot: the types and pb code, then, unless the
-// project is contracts-only, the application layer. protos is nil when the design has no proto.
-func Generate(proj *semantic.Project, protos *protodesign.Set, cfg *config.Config, projectRoot string) error {
+// project is contracts-only, the application layer. protos is nil when the design has no proto;
+// docs holds the [ClientDoc] of each member of the mcp blocks that has one.
+func Generate(proj *semantic.Project, protos *protodesign.Set, cfg *config.Config, projectRoot string, docs map[*ast.Method]ClientDoc) error {
 	names := proj.PackageNames()
 	resolvers := make(map[string]*projectResolver, len(names))
 	for _, name := range names {
@@ -50,7 +52,7 @@ func Generate(proj *semantic.Project, protos *protodesign.Set, cfg *config.Confi
 		if err := runSteps(name, []genStep{
 			{"transport", func() error { return generateTransport(p, cfg, projectRoot, r) }},
 			{"service", func() error { return generateService(p, cfg, projectRoot, r) }},
-			{"routes-svc", func() error { return generateRoutes(p, cfg, projectRoot) }},
+			{"routes-svc", func() error { return generateRoutes(p, cfg, projectRoot, r, docs) }},
 		}); err != nil {
 			return err
 		}

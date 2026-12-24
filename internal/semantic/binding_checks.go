@@ -102,11 +102,11 @@ func typeParamNamed(t *ast.TypeRef, typeParams []string) bool {
 // mixin that instantiates a type, a wire-bound field typed by one of the
 // type's parameters whose argument cannot ride the binding. An
 // argument a mixin of this package's design writes is reported once, at
-// that mixin.
+// that mixin. Of an mcp block it checks the resources: a tool binds nothing, and
+// [Project.argumentFault] has the rule on what a prompt does.
 func (a *analyzer) checkTypeParamWireBindings() {
 	reported := map[string]bool{}
-	for _, svcName := range a.pkg.ServiceNames() {
-		si := a.pkg.Services[svcName]
+	for _, si := range a.pkg.httpServices() {
 		for _, m := range si.Methods {
 			rawReq, rawResp := wire.RawSides(si.Decorators(m))
 			if m.Request != nil {
@@ -114,6 +114,13 @@ func (a *analyzer) checkTypeParamWireBindings() {
 			}
 			if m.Response != nil {
 				a.checkInstanceWireBindings(m.Response.Type, m.Response.Pos, true, rawResp, reported)
+			}
+		}
+	}
+	for _, si := range a.pkg.blocks(true) {
+		for _, m := range si.Methods {
+			if m.Verb == ast.VerbResource && m.Request != nil {
+				a.checkInstanceWireBindings(m.Request, m.Request.Pos, false, false, reported)
 			}
 		}
 	}
@@ -324,6 +331,12 @@ func wireBinding(f *ast.Field) (kind wire.Binding, name string, bound bool) {
 	return wire.BindBody, "", false
 }
 
+// fieldBindsParam reports whether f's decorators bind it off the JSON body.
+func fieldBindsParam(f *ast.Field) bool {
+	kind, _ := wire.BindingKind(f.Decorators)
+	return kind.IsParam()
+}
+
 // checkAutoPathField checks each request field of m that auto-binds to a
 // route variable.
 func (a *analyzer) checkAutoPathField(m *ast.Method) {
@@ -416,8 +429,8 @@ func (a *analyzer) autoPathFieldRule(reqName, view string, pathSegs map[string]b
 
 // checkFilePosition rejects a `file` no generated code carries: below the
 // top level of a request type, which the multipart binder never reaches, or
-// anywhere in a response, an error body or an event payload; and a type's
-// `file[][]` field.
+// anywhere in a response or an error body; and a type's `file[][]` field.
+// One in a JSON message is left to [analyzer.checkJSONMessage].
 func (a *analyzer) checkFilePosition() {
 	for _, td := range a.pkg.Types {
 		a.checkFileArrayDepth(td.Name, td.Body)
@@ -425,7 +438,6 @@ func (a *analyzer) checkFilePosition() {
 	a.checkRequestFiles()
 	a.checkResponseFiles()
 	a.checkErrorBodyFiles()
-	a.checkPayloadFiles()
 }
 
 // msgFileArrayDepth ends a diagnostic about a `file` array of two or more
@@ -454,8 +466,8 @@ func (a *analyzer) checkRequestFiles() {
 		a.diag(f.Pos, f.Pos, lexer.SeverityError, CodeFilePosition,
 			"field %s.%s holds a `file` the multipart binder never reads%s - it binds only a request's top-level `file` and `file[]` fields; move the `file` there (a mixin may carry it)", owner, f.Name, where)
 	}
-	for _, svcName := range a.pkg.ServiceNames() {
-		for _, m := range a.pkg.Services[svcName].Methods {
+	for svcName, si := range a.pkg.httpServices() {
+		for _, m := range si.Methods {
 			view, fields, ok := a.instanceFields(m.Request)
 			if !ok {
 				continue
@@ -484,8 +496,8 @@ func (a *analyzer) checkRequestFiles() {
 
 // checkResponseFiles rejects each response clause whose type holds a `file`.
 func (a *analyzer) checkResponseFiles() {
-	for _, svcName := range a.pkg.ServiceNames() {
-		for _, m := range a.pkg.Services[svcName].Methods {
+	for svcName, si := range a.pkg.httpServices() {
+		for _, m := range si.Methods {
 			if m.Response == nil || m.Response.Type == nil {
 				continue
 			}
@@ -524,19 +536,31 @@ func (a *analyzer) checkErrorBodyFiles() {
 	}
 }
 
-// checkPayloadFiles rejects each event payload whose type holds a `file`.
-func (a *analyzer) checkPayloadFiles() {
-	for _, name := range slices.Sorted(maps.Keys(a.pkg.Events)) {
-		d := a.pkg.Events[name]
-		if d.Payload == nil || d.Payload.Type == nil {
-			continue
-		}
-		payload := d.Payload.Type
-		if at := a.fileAt(&ast.TypeRef{Pos: d.Payload.Pos, Named: payload}, payload.String()); at != "" {
-			a.diag(d.Payload.Pos, d.Payload.Pos, lexer.SeverityError, CodeFilePosition,
-				"payload %s of event %s holds a `file` at %s, but only a request carries an upload - send the content as `bytes`",
-				payload, d.Name, at)
-		}
+// jsonMessage is a clause whose type crosses as one JSON message: the payload
+// of an event, the request or response of a tool, or the response of a resource.
+type jsonMessage struct {
+	ref    *ast.NamedTypeRef
+	label  string // the clause in a diagnostic, such as "payload P of event E"
+	noun   string // any message like it, such as "a payload"
+	owner  string // what the clause belongs to: event, tool or resource
+	code   string // the code of a bound field
+	noFile string // why it carries no `file`
+}
+
+// checkJSONMessage rejects a message whose type reaches a field bound to
+// @path, @query, @header, @cookie or @form, which the Go type leaves out of the
+// JSON or names differently, or a `file`.
+func (a *analyzer) checkJSONMessage(m jsonMessage) {
+	t, name := &ast.TypeRef{Named: m.ref}, m.ref.String()
+	if f, at := a.firstFieldWhere(t, name, fieldBindsParam); f != nil {
+		kind, _ := wire.BindingKind(f.Decorators)
+		a.diag(m.ref.Pos, m.ref.Pos, lexer.SeverityError, m.code,
+			"%s binds %s with @%s, but %s is one JSON message with no path, query, header, cookie or form part - drop the binding, or give the %s a type without it",
+			m.label, at, kind, m.noun, m.owner)
+	}
+	if at := a.fileAt(t, name); at != "" {
+		a.diag(m.ref.Pos, m.ref.Pos, lexer.SeverityError, CodeFilePosition,
+			"%s holds a `file` at %s, but %s - send the content as `bytes`", m.label, at, m.noFile)
 	}
 }
 
@@ -583,18 +607,12 @@ func (a *analyzer) visitFieldsWhere(view string, t *ast.TypeRef, path string, se
 // visitFieldsWhere is [analyzer.visitFieldsWhere] over p.
 func (p *Project) visitFieldsWhere(view string, t *ast.TypeRef, path string, seen map[string]bool, hit func(*ast.Field) bool, visit func(owner string, f *ast.Field, path string)) {
 	for _, n := range outerNamedRefs(t) {
-		pkg, sym := p.resolve(view, n.Name)
-		if pkg == nil || pkg.Types[sym] == nil {
-			continue
-		}
-		td := pkg.Types[sym]
-		args, key := p.walkedInstance(pkg, td, n)
-		if seen[key] {
+		td, key := p.walkedStruct(view, n)
+		if td == nil || seen[key] {
 			continue
 		}
 		seen[key] = true
-		fields, _ := p.flattenFields(view, pkg.Name, td.Body, td.TypeParams, args, nil)
-		for _, ff := range fields {
+		for _, ff := range p.walkedFields(view, n) {
 			f := ff.Field
 			if hit(f) {
 				visit(td.Name, f, path)
@@ -621,20 +639,16 @@ func (c *projectChecks) checkNestedBindings() {
 			"field %s.%s binds @%s, but %s holds it as a nested value, which nothing binds - only the fields of a request, a response or an error body, a mixin's included, bind; move the field there or drop @%s",
 			owner, f.Name, kind, path, kind)
 	}
-	paramBound := func(f *ast.Field) bool {
-		kind, _ := wire.BindingKind(f.Decorators)
-		return kind.IsParam()
-	}
 	walk := func(view string, fields []FlatField, root string) {
 		seen := map[string]bool{}
 		for _, ff := range fields {
-			c.proj.visitFieldsWhere(view, ff.Field.Type, root+"."+ff.Field.Name, seen, paramBound, report)
+			c.proj.visitFieldsWhere(view, ff.Field.Type, root+"."+ff.Field.Name, seen, fieldBindsParam, report)
 		}
 	}
 	for _, pkgName := range c.proj.PackageNames() {
 		pkg := c.proj.Packages[pkgName]
-		for _, svcName := range pkg.ServiceNames() {
-			for _, m := range pkg.Services[svcName].Methods {
+		for _, si := range pkg.httpServices() {
+			for _, m := range si.Methods {
 				for _, ref := range []*ast.NamedTypeRef{m.Request, responseRef(m)} {
 					if view, fields, ok := c.proj.instanceFields(pkgName, ref); ok {
 						walk(view, fields, ref.String())
@@ -776,8 +790,8 @@ func (a *analyzer) checkCookiePosition() {
 	for _, name := range slices.Sorted(maps.Keys(a.pkg.Errors)) {
 		check(name, a.pkg.Errors[name].Body)
 	}
-	for _, svcName := range a.pkg.ServiceNames() {
-		for _, m := range a.pkg.Services[svcName].Methods {
+	for svcName, si := range a.pkg.httpServices() {
+		for _, m := range si.Methods {
 			if m.Request == nil {
 				continue
 			}

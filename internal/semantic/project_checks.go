@@ -94,28 +94,74 @@ func (c *projectChecks) reportCrossPackageDuplicates(sites map[string][]declSite
 	}
 }
 
-// segMember is a method a service contributes to an output directory; it
-// scaffolds `<name>.go` there.
-type segMember struct {
-	name string
-	kind string
-	pos  lexer.Position
-}
-
-// segClaim is what one service puts into one output directory; group is ""
-// for the service's own directory.
+// segClaim is what one service or mcp block, by its primary declaration svc,
+// puts into one output directory, where each member scaffolds `<name>.go`;
+// group is "" for its own directory.
 type segClaim struct {
 	pkg     string
-	svc     string
+	svc     *ast.ServiceDecl
 	group   string
 	pos     lexer.Position
-	members []segMember
+	members []*ast.Method
 }
 
-// checkProjectGroupChecks rejects an output directory shared by services of
-// different DSL packages, or by two services declaring one method name. An
-// `extend service` with no primary in its package claims none: it is
-// reported as an orphan.
+// segOwner is a member and the claim that puts it into a directory.
+type segOwner struct {
+	claim  segClaim
+	member *ast.Method
+}
+
+// String names o in a diagnostic, such as `method "List" of service "Orders"`.
+func (o segOwner) String() string {
+	return fmt.Sprintf("%s %q of %s %q", o.member.Noun(), o.member.Name, o.claim.svc.Keyword(), o.claim.svc.Name)
+}
+
+// blockNoun returns what a diagnostic calls any one of the blocks that share a
+// directory: a service, or a block when an mcp block is among them.
+func blockNoun(claims []segClaim) string {
+	if slices.ContainsFunc(claims, func(c segClaim) bool { return c.svc.MCP }) {
+		return "block"
+	}
+	return "service"
+}
+
+// memberNoun returns what a diagnostic calls any one of owners' members; see
+// [commonNoun].
+func memberNoun(owners []segOwner) string {
+	members := make([]*ast.Method, len(owners))
+	for i, o := range owners {
+		members[i] = o.member
+	}
+	return commonNoun(members...)
+}
+
+// blockMemberNoun returns what a diagnostic calls any one of sd's members; see
+// [commonNoun]. Those an empty block would hold are methods or tools.
+func blockMemberNoun(sd *ast.ServiceDecl) string {
+	members := sd.Methods()
+	switch {
+	case len(members) > 0:
+		return commonNoun(members...)
+	case sd.MCP:
+		return "tool"
+	}
+	return "method"
+}
+
+// commonNoun returns what a diagnostic calls any one of members: what each is
+// called, or a member when they are of several kinds.
+func commonNoun(members ...*ast.Method) string {
+	noun := members[0].Noun()
+	if slices.ContainsFunc(members, func(m *ast.Method) bool { return m.Noun() != noun }) {
+		return "member"
+	}
+	return noun
+}
+
+// checkProjectGroupChecks rejects an output directory shared by services or
+// mcp blocks of different DSL packages, or by two declaring one member name. An
+// `extend` with no primary in its package claims none: it is reported as an
+// orphan.
 func (c *projectChecks) checkProjectGroupChecks() {
 	claims := map[string][]segClaim{}
 	for pkgName, pkg := range c.proj.Packages {
@@ -138,7 +184,7 @@ func (c *projectChecks) checkProjectGroupChecks() {
 			if occs[i].pkg != occs[j].pkg {
 				return occs[i].pkg < occs[j].pkg
 			}
-			return occs[i].svc < occs[j].svc
+			return occs[i].svc.Name < occs[j].svc.Name
 		})
 		c.reportMethodNameClashes(seg, occs)
 		if len(occs) < 2 {
@@ -149,8 +195,8 @@ func (c *projectChecks) checkProjectGroupChecks() {
 	}
 }
 
-// reportGroupPackageStraddle reports every service sharing seg, relating the
-// others, when they come from more than one DSL package.
+// reportGroupPackageStraddle reports every service and mcp block sharing seg,
+// relating the others, when they come from more than one DSL package.
 func (c *projectChecks) reportGroupPackageStraddle(seg string, occs []segClaim) {
 	first := occs[0].pkg
 	straddles := false
@@ -168,26 +214,22 @@ func (c *projectChecks) reportGroupPackageStraddle(seg string, occs []segClaim) 
 		reports[i] = siteReport{
 			pos: o.pos,
 			msg: fmt.Sprintf(
-				"service %q (package %q) shares output directory %q with a service from another package - generated files take their Go package from the DSL package, so the directory would hold two different `package` declarations and fail to compile; sharing a @group is fine within one DSL package, otherwise give them separate groups",
-				o.svc, o.pkg, seg),
-			note: fmt.Sprintf("service %q in package %q also emits here (%s)", o.svc, o.pkg, claimSource(o.group)),
+				"%s %q (package %q) shares output directory %q with a %s from another package - generated files take their Go package from the DSL package, so the directory would hold two different `package` declarations and fail to compile; sharing a @group is fine within one DSL package, otherwise give them separate groups",
+				o.svc.Keyword(), o.svc.Name, o.pkg, seg, blockNoun(occs)),
+			note: fmt.Sprintf("%s %q in package %q also emits here (%s)", o.svc.Keyword(), o.svc.Name, o.pkg, claimSource(o)),
 			peer: o.pkg,
 		}
 	}
 	c.reportEverySite(CodeGroupPackageStraddle, reports)
 }
 
-// reportGroupMemberCollisions reports each method whose name is declared by
-// more than one service sharing seg.
+// reportGroupMemberCollisions reports each member whose name is declared by
+// more than one service or mcp block sharing seg.
 func (c *projectChecks) reportGroupMemberCollisions(seg string, occs []segClaim) {
-	type owner struct {
-		claim  segClaim
-		member segMember
-	}
-	byName := map[string][]owner{}
+	byName := map[string][]segOwner{}
 	for _, o := range occs {
 		for _, m := range o.members {
-			byName[m.name] = append(byName[m.name], owner{claim: o, member: m})
+			byName[m.Name] = append(byName[m.Name], segOwner{claim: o, member: m})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
@@ -198,52 +240,47 @@ func (c *projectChecks) reportGroupMemberCollisions(seg string, occs []segClaim)
 		reports := make([]siteReport, len(owners))
 		for i, o := range owners {
 			reports[i] = siteReport{
-				pos: o.member.pos,
+				pos: o.member.Pos,
 				msg: fmt.Sprintf(
-					"%s %q of service %q collides with another service's %s of the same name in shared output directory %q - stubs are one file per member and the generated function is named after it, so both would claim %s.go and declare the same function; rename one or split the group",
-					o.member.kind, name, o.claim.svc, o.member.kind, seg, idents.FileName(name, c.fileCase)),
-				note: fmt.Sprintf("also declared by service %q, which emits here (%s)", o.claim.svc, claimSource(o.claim.group)),
+					"%s collides with another %s's %s of the same name in shared output directory %q - stubs are one file per member and the generated function is named after it, so both would claim %s.go and declare the same function; rename one or split the group",
+					o, blockNoun(occs), memberNoun(owners), seg, idents.FileName(name, c.fileCase)),
+				note: fmt.Sprintf("also declared by %s %q, which emits here (%s)", o.claim.svc.Keyword(), o.claim.svc.Name, claimSource(o.claim)),
 			}
 		}
 		c.reportEverySite(CodeGroupMethodCollision, reports)
 	}
 }
 
-// reportMethodNameClashes reports, among the methods scaffolded into seg,
-// one Go package, a method named like the log.Logger each logic type embeds
-// or writing a file the go command treats apart and, at every site, methods
-// of distinct names that write one file, and each pair whose logic
-// constructor and logic type share a name. A name declared twice is left to
-// the duplicate-method and group rules.
+// reportMethodNameClashes reports, among the members scaffolded into seg, one Go
+// package, one named like the log.Logger each logic type embeds or writing a
+// file the go command treats apart and, at every site, those of distinct names
+// that write one file, and each pair whose logic constructor and logic type
+// share a name. A name declared twice is left to the duplicate-name and group
+// rules.
 func (c *projectChecks) reportMethodNameClashes(seg string, occs []segClaim) {
-	type owner struct {
-		svc    string
-		member segMember
-	}
-	byName := map[string]owner{}
-	byFile := map[string][]owner{}
-	var firsts []owner
+	byName := map[string]segOwner{}
+	byFile := map[string][]segOwner{}
+	var firsts []segOwner
 	for _, o := range occs {
 		for _, m := range o.members {
-			if _, dup := byName[m.name]; dup {
+			if _, dup := byName[m.Name]; dup {
 				continue
 			}
-			ow := owner{svc: o.svc, member: m}
-			byName[m.name] = ow
+			ow := segOwner{claim: o, member: m}
+			byName[m.Name] = ow
 			firsts = append(firsts, ow)
-			base := idents.FileName(m.name, c.fileCase)
+			base := idents.FileName(m.Name, c.fileCase)
 			if why := idents.GoFileProblem(base); why != "" {
-				c.diag(m.pos, lexer.SeverityError, CodeMethodFileName,
-					"method %q of service %q writes %s.go in output directory %q, but %s - rename the method", m.name, o.svc, base, seg, why)
+				c.diag(m.Pos, lexer.SeverityError, CodeMethodFileName,
+					"%s writes %s.go in output directory %q, but %s - rename the %s", ow, base, seg, why, m.Noun())
 			}
 			byFile[base+".go"] = append(byFile[base+".go"], ow)
 		}
 	}
-	report := func(owners []owner, msg string) {
+	report := func(owners []segOwner, msg string) {
 		reports := make([]siteReport, len(owners))
 		for i, o := range owners {
-			reports[i] = siteReport{pos: o.member.pos, msg: msg,
-				note: fmt.Sprintf("method %q of service %q", o.member.name, o.svc)}
+			reports[i] = siteReport{pos: o.member.Pos, msg: msg, note: o.String()}
 		}
 		c.reportEverySite(CodeMethodNameClash, reports)
 	}
@@ -251,64 +288,51 @@ func (c *projectChecks) reportMethodNameClashes(seg string, occs []segClaim) {
 		if owners := byFile[file]; len(owners) > 1 {
 			names := make([]string, len(owners))
 			for i, o := range owners {
-				names[i] = o.member.name
+				names[i] = o.member.Name
 			}
-			report(owners, fmt.Sprintf("methods %s all write %s in output directory %q - rename all but one",
-				quotedNames(names), file, seg))
+			report(owners, fmt.Sprintf("%ss %s all write %s in output directory %q - rename all but one",
+				memberNoun(owners), quotedNames(names), file, seg))
 		}
 	}
 	for _, o := range firsts {
-		name := o.member.name
+		name := o.member.Name
 		if name == idents.LogicEmbed {
-			c.diag(o.member.pos, lexer.SeverityError, CodeMethodNameClash,
-				"method %q of service %q is named like the log.Logger its logic type %s embeds - rename it",
-				name, o.svc, idents.LogicTypeName(name))
+			c.diag(o.member.Pos, lexer.SeverityError, CodeMethodNameClash,
+				"%s is named like the log.Logger its logic type %s embeds - rename it", o, idents.LogicTypeName(name))
 		}
 		if rival, ok := byName[idents.LogicRival(name)]; ok {
-			report([]owner{o, rival}, fmt.Sprintf("methods %q and %q both generate %s in output directory %q: the constructor of %s and the logic type of %s - rename one",
-				name, rival.member.name, idents.LogicConstructorName(name), seg, idents.LogicTypeName(name), rival.member.name))
+			pair := []segOwner{o, rival}
+			report(pair, fmt.Sprintf("%ss %q and %q both generate %s in output directory %q: the constructor of %s and the logic type of %s - rename one",
+				memberNoun(pair), name, rival.member.Name, idents.LogicConstructorName(name), seg, idents.LogicTypeName(name), rival.member.Name))
 		}
 	}
 }
 
-// blockStubMembers lists the members of one service block that scaffold a
-// file into the service logic folder, in source order.
-func blockStubMembers(block *ast.ServiceDecl) []segMember {
-	if block == nil {
-		return nil
+// claimSource says, for diagnostics, how the service or mcp block of c came to
+// emit into its directory: its `@group`, or its own name.
+func claimSource(c segClaim) string {
+	if c.group == "" {
+		return "its own " + c.svc.Keyword() + " directory, no @group"
 	}
-	var out []segMember
-	for _, m := range block.Methods() {
-		out = append(out, segMember{name: m.Name, kind: "method", pos: m.Pos})
-	}
-	return out
+	return fmt.Sprintf("@group(%q)", c.group)
 }
 
-// claimSource says, for diagnostics, how a service came to emit into a
-// directory: its `@group`, or its own name.
-func claimSource(group string) string {
-	if group == "" {
-		return "its own service directory, no @group"
-	}
-	return fmt.Sprintf("@group(%q)", group)
-}
-
-// serviceSegmentClaims returns, by segment, each output directory a
-// service's blocks put methods into; blocks sharing one merge into a claim.
+// serviceSegmentClaims returns, by segment, each output directory si's blocks
+// put members into; blocks sharing one merge into a claim.
 func serviceSegmentClaims(pkgName, svcName string, si *ServiceInfo, fileCase string) map[string]segClaim {
 	out := map[string]segClaim{}
 	if si == nil {
 		return out
 	}
 	add := func(block *ast.ServiceDecl, group string) {
-		members := blockStubMembers(block)
+		members := block.Methods()
 		if len(members) == 0 {
 			return
 		}
 		seg := route.OutputSegment(svcName, group, fileCase)
 		claim, seen := out[seg]
 		if !seen {
-			claim = segClaim{pkg: pkgName, svc: svcName, group: group, pos: groupAnchor(block)}
+			claim = segClaim{pkg: pkgName, svc: si.Primary, group: group, pos: groupAnchor(block)}
 		}
 		claim.members = append(claim.members, members...)
 		out[seg] = claim

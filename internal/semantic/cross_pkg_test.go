@@ -278,6 +278,21 @@ extend service Ghost { get Y /y { response R } }`,
 	}
 }
 
+// A service two packages extend and none declares is an orphan in each.
+func TestExtendOrphanInTwoPackages(t *testing.T) {
+	_, diags := AnalyzeProject(parseFiles(t, "package a\nextend service S { get L /l {} }", "package b\nextend service S { get M /m {} }"), Options{})
+	var got []string
+	for _, d := range diags {
+		got = append(got, d.Error())
+	}
+	if want := []string{
+		`test0.craftgo:2:8: extend service "S" has no primary declaration`,
+		`test1.craftgo:2:8: extend service "S" has no primary declaration`,
+	}; !slices.Equal(got, want) {
+		t.Errorf("diagnostics = %q, want %q", got, want)
+	}
+}
+
 // A @passthrough method may declare request and response blocks.
 func TestPassthroughAcceptsBlocks(t *testing.T) {
 	mustClean(t, `package x

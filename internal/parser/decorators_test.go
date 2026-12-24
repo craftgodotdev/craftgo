@@ -126,6 +126,20 @@ middleware RateLimit
 event Placed {
     payload T
 }
+
+@prefix("/mcp")
+@doc("mcp doc")
+@closedWorld
+mcp M {
+    @doc("tool doc")
+    @readOnly
+    @idempotent
+    tool Look {
+    }
+    @additive
+    tool Add {
+    }
+}
 `
 	f := mustParse(t, src)
 	if len(f.Decorators) < 3 {

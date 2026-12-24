@@ -7,6 +7,30 @@ breaking change to the DSL or the generated layout bumps the major version.
 
 ## [Unreleased]
 
+### Added
+
+- **Tools, prompts and resources for AI clients, designed in the DSL.** `mcp
+  Assistant { tool TrackParcel { request ... response ... } }` declares tools
+  for the Model Context Protocol as `service` declares methods. `craftgo gen`
+  writes a handler and a gen-once logic stub per member and registers the
+  block as one more `POST` route on the same server, through the same
+  `wiring.Register`: its `@prefix`, or `/mcp/assistant` without one, and not
+  below `openapi.basePath`. `extend mcp` adds to it in another file. The model
+  reads `@doc`, never a comment: a tool without one is an error, an argument
+  without one a warning.
+  `@errors` tells it what to do after a call that failed, and the new
+  `@readOnly`, `@additive`, `@idempotent` and `@closedWorld` tell a client
+  what a tool does. `ask CancelForm` in a tool names a form, and `mcp.Ask` in
+  its logic puts that to the user in the middle of a call, or a plain yes or
+  no. `prompt MonthlySpending { request ... response Text }` declares a text
+  the user picks in their client, in Claude Code as a slash command, and
+  `resource OrderDetails /orders/{id} { request ... response Order }` one a
+  client reads by its URI, `assistant://orders/7`. The new `pkg/mcp` runtime
+  serves the block over Streamable HTTP and names the member and its status on
+  the access line, with the new `server.AddAccessFields`. `mcp`, `tool`,
+  `prompt`, `resource` and `ask` are not reserved: a field or a package may
+  still take any of them as its name. See the MCP guide and `example/taskflow`.
+
 ## [1.11.0] - 2026-10-11 [UTC+7]
 
 ### Removed

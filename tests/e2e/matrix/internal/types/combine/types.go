@@ -5,6 +5,9 @@ package combine
 import (
 	"mime/multipart"
 
+	"github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/types/ask"
+	"github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/types/prompt"
+	"github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/types/resource"
 	"github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/types/shared"
 )
 
@@ -113,16 +116,24 @@ type DefaultsWidth struct {
 	Wf32 *float32 `json:"wf32,omitempty"`
 }
 
-// KeywordFieldNames names fields after reserved words. Each lowers to an
-// exported Go field (`Type`, `Error`, `Map`, `Delete`) with the keyword
-// as its JSON tag; `map` as a field name coexists with `map<>` as a type.
+// KeywordFieldNames names fields after reserved words, and after `mcp`,
+// `tool`, `ask`, `prompt` and `resource`, which are keywords only where an
+// mcp block or a part of one starts. Each lowers to an exported Go field
+// (`Type`, `Error`, `Map`, `Delete`, `Mcp`, `Tool`, `Ask`) with the keyword
+// as its JSON tag; `map` as a field name coexists with `map<>` as a type, and
+// `ask` with the package `ask`.
 type KeywordFieldNames struct {
-	Type   string         `json:"type"`
-	Error  *string        `json:"error,omitempty"`
-	Map    *string        `json:"map,omitempty"`
-	Delete bool           `json:"delete"`
-	Counts map[string]int `json:"counts"`
-	Kind   DiscKind       `json:"kind"`
+	Type     string          `json:"type"`
+	Error    *string         `json:"error,omitempty"`
+	Map      *string         `json:"map,omitempty"`
+	Delete   bool            `json:"delete"`
+	Mcp      *string         `json:"mcp,omitempty"`
+	Tool     *string         `json:"tool,omitempty"`
+	Ask      *ask.Question   `json:"ask,omitempty"`
+	Prompt   *prompt.Text    `json:"prompt,omitempty"`
+	Resource *resource.Label `json:"resource,omitempty"`
+	Counts   map[string]int  `json:"counts"`
+	Kind     DiscKind        `json:"kind"`
 }
 
 // NilableNullable nil-guards the length and item checks of its @nullable

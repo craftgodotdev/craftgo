@@ -208,6 +208,8 @@ func TestDecoratorBeforeTheNextDeclarationOnItsLine(t *testing.T) {
 		"bodiless error": "package p\n\nerror NotFound A @doc(\"b\") type B { b string }\n",
 		"package clause": "package p @doc(\"b\") type B { b string }\n",
 		"extend":         "package p\n\nservice A {} @doc(\"b\") extend service B {}\n",
+		"mcp":            "package p\n\nservice A {} @doc(\"b\") mcp B {}\n",
+		"extend mcp":     "package p\n\nmcp A {} @doc(\"b\") extend mcp B {}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, msgs := parseWithErrors(t, src)
@@ -294,10 +296,10 @@ func decoratorNames(decs []*ast.Decorator) string {
 	return strings.Join(names, " ")
 }
 
-// startsDecl holds for exactly the reserved words a top-level declaration is
-// parsed from.
+// startsDecl holds for exactly the reserved words and `mcp`, which follows
+// them, a top-level declaration is parsed from.
 func TestStartsDeclMatchesTheDeclarations(t *testing.T) {
-	for k := lexer.KwPackage; k <= lexer.VerbOptions; k++ {
+	for k := lexer.KwPackage; k <= lexer.KwMCP; k++ {
 		_, msgs := parseWithErrors(t, "package p\n\nmiddleware M\n"+k.String()+" X\n")
 		parsed := !strings.Contains(strings.Join(msgs, "\n"), "expected declaration, got "+k.String())
 		if parsed != startsDecl(k) {

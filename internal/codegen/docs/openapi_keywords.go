@@ -27,7 +27,7 @@ var schemaKeywords = map[string]schemaKeyword{
 	"pattern": func(d *ast.Decorator, s *openapi3.Schema, _ string) {
 		if len(d.Args) == 1 {
 			if sl, ok := d.Args[0].Value.(*ast.StringLit); ok {
-				s.Pattern = sl.Value
+				beside(s, s.Pattern != "").Pattern = sl.Value
 			}
 		}
 	},
@@ -46,7 +46,7 @@ var schemaKeywords = map[string]schemaKeyword{
 			s.Description = appendDescription(s.Description, rawSchemaDescription)
 			return
 		}
-		s.Format = strfmt.OpenAPIFormat(name)
+		beside(s, s.Format != "").Format = strfmt.OpenAPIFormat(name)
 	},
 	"gt":       valueKeywords,
 	"gte":      valueKeywords,
@@ -57,7 +57,8 @@ var schemaKeywords = map[string]schemaKeyword{
 	"negative": valueKeywords,
 	"multipleOf": func(d *ast.Decorator, s *openapi3.Schema, _ string) {
 		if v, ok := numberArg(d, 0); ok && v.Sign() != 0 {
-			setNumber(s, "multipleOf", v)
+			_, held := schemaNumber(s, "multipleOf")
+			setNumber(beside(s, held), "multipleOf", v)
 		}
 	},
 	"minItems": itemCountKeywords,
@@ -67,6 +68,17 @@ var schemaKeywords = map[string]schemaKeyword{
 			s.UniqueItems = true
 		}
 	},
+}
+
+// beside returns the schema a keyword of one value goes in: s, or a new allOf
+// member of s when s held the keyword already, a scalar's written in place.
+func beside(s *openapi3.Schema, held bool) *openapi3.Schema {
+	if !held {
+		return s
+	}
+	extra := &openapi3.Schema{}
+	s.AllOf = append(s.AllOf, &openapi3.SchemaRef{Value: extra})
+	return extra
 }
 
 // valueKeywords stamps a bound on a value of DSL primitive prim: the minimum

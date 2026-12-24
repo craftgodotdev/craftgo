@@ -76,10 +76,22 @@ func pickIntForUnit(prev, mid *lexer.Token) *lexer.Token {
 	return nil
 }
 
-// isExtendServiceContext reports whether the cursor is in the name slot of
-// `extend service |`, a partly typed name included.
-func isExtendServiceContext(view snapshotView, c cursor) bool {
-	return c.prev >= 1 && view.tokens[c.prev].Kind == lexer.KwService && view.tokens[c.prev-1].Kind == lexer.KwExtend
+// extendTarget returns the kind of block the cursor names in the name slot of
+// `extend service |` or `extend mcp |`, a partly typed name included; 0
+// elsewhere. In a body the parser takes `mcp` for a name, which only a field's
+// type or an enum value can be.
+func extendTarget(view snapshotView, c cursor) semantic.DeclKind {
+	if view.kind(c.prev-1) != lexer.KwExtend {
+		return 0
+	}
+	block := blockAt(view, c)
+	switch word := view.tokens[c.prev]; {
+	case word.Kind == lexer.KwService:
+		return semantic.ServiceDecls
+	case word.Kind == lexer.KwMCP, word.Text == "mcp" && block != blockType && block != blockEnum:
+		return semantic.MCPDecls
+	}
+	return 0
 }
 
 // keywordCompletions offers the keywords in want, in catalogue order, as
@@ -100,10 +112,12 @@ func keywordCompletions(want ...string) []protocol.CompletionItem {
 		{"error", "error ${1|" + strings.Join(categories, ",") + "|} ${2:Name}"},
 		{"scalar", "scalar ${1:Name} ${2|" + strings.Join(semantic.ScalarPrimitives(), ",") + "|}"},
 		{"service", "service ${1:Name} {\n\t$0\n}"},
-		{"extend", "extend service ${1:Name} {\n\t$0\n}"},
+		{"mcp", "mcp ${1:Name} {\n\t$0\n}"},
+		{"extend", "extend ${1|service,mcp|} ${2:Name} {\n\t$0\n}"},
 		{"middleware", "middleware ${1:Name}"},
 		{"event", "event ${1:Name} {\n\tpayload ${2:Payload}\n}"},
 		{"request", "request ${1:Type}"},
+		{"ask", "ask ${1:Type}"},
 		{"response", "response ${1:Type}"},
 		{"payload", "payload ${1:Type}"},
 		{"map", "map<${1:string}, ${2:string}>"},
@@ -114,6 +128,9 @@ func keywordCompletions(want ...string) []protocol.CompletionItem {
 		{"delete", "delete ${1:Name} /${2:path} {\n\trequest  ${3:Req}\n\tresponse ${4:Resp}\n}"},
 		{"head", "head ${1:Name} /${2:path} {\n\tresponse ${3:Resp}\n}"},
 		{"options", "options ${1:Name} /${2:path} {\n\tresponse ${3:Resp}\n}"},
+		{"tool", "tool ${1:Name} {\n\trequest  ${2:Req}\n\tresponse ${3:Resp}\n}"},
+		{"prompt", "prompt ${1:Name} {\n\trequest  ${2:Req}\n\tresponse ${3:Text}\n}"},
+		{"resource", "resource ${1:Name} /${2:path}/{${3:id}} {\n\trequest  ${4:Req}\n\tresponse ${5:Resp}\n}"},
 		{"true", ""},
 		{"false", ""},
 		{"null", ""},

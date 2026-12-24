@@ -114,6 +114,78 @@ func TestFileName(t *testing.T) {
 		if got := KebabCase(c.name); got != c.kebab {
 			t.Errorf("KebabCase(%q) = %q, want %q", c.name, got, c.kebab)
 		}
+		if got := ToolName(c.name); got != c.snake {
+			t.Errorf("ToolName(%q) = %q, want %q", c.name, got, c.snake)
+		}
+	}
+}
+
+// A tool's name keeps a plural acronym one word, which its file's name does not.
+// An `As` or `Is` that another word follows is the acronym's end or a word itself.
+func TestToolNameKeepsPluralAcronyms(t *testing.T) {
+	for name, want := range map[string]struct{ tool, file string }{
+		"ListSKUs":         {"list_skus", "list_sk_us"},
+		"ListIDs":          {"list_ids", "list_i_ds"},
+		"ListAPIs":         {"list_apis", "list_ap_is"},
+		"ListEULAs":        {"list_eulas", "list_eul_as"},
+		"SKUs":             {"skus", "sk_us"},
+		"ListIDsByOwner":   {"list_ids_by_owner", "list_i_ds_by_owner"},
+		"ListURLs_old":     {"list_urls_old", "list_ur_ls_old"},
+		"ListSKUsV2":       {"list_skus_v2", "list_sk_us_v2"},
+		"ListVMs2":         {"list_vms2", "list_v_ms2"},
+		"ExportIDsCSV":     {"export_ids_csv", "export_i_ds_csv"},
+		"ListAPIsByOwner":  {"list_apis_by_owner", "list_ap_is_by_owner"},
+		"ListSLAsByShop":   {"list_slas_by_shop", "list_sl_as_by_shop"},
+		"ExportPDFAsImage": {"export_pdf_as_image", "export_pdf_as_image"},
+		"CheckSKUIsActive": {"check_sku_is_active", "check_sku_is_active"},
+		"UseIDAsKey":       {"use_id_as_key", "use_id_as_key"},
+		"GetAPIUsage":      {"get_api_usage", "get_api_usage"},
+		"GetAPIUse":        {"get_api_use", "get_api_use"},
+		"ListUUIDsByOwner": {"list_uuids_by_owner", "list_uui_ds_by_owner"},
+		"SendSMSToShop":    {"send_sms_to_shop", "send_sms_to_shop"},
+		"GetUSStates":      {"get_us_states", "get_us_states"},
+		"SaveAs":           {"save_as", "save_as"},
+		"list_skus":        {"list_skus", "list_skus"},
+	} {
+		if got := ToolName(name); got != want.tool {
+			t.Errorf("ToolName(%q) = %q, want %q", name, got, want.tool)
+		}
+		if got := FileName(name, FileCaseSnake); got != want.file {
+			t.Errorf("FileName(%q, snake) = %q, want %q", name, got, want.file)
+		}
+	}
+}
+
+// A tool's title is its name in words, an acronym as it is written.
+func TestToolTitle(t *testing.T) {
+	for name, want := range map[string]string{
+		"TrackParcel": "Track parcel",
+		"ListSKUs":    "List SKUs",
+		"HTTPPing":    "HTTP ping",
+		"GetOrderURL": "Get order URL",
+		"GetAVideoV2": "Get a video v2",
+		"Search":      "Search",
+	} {
+		if got := ToolTitle(name); got != want {
+			t.Errorf("ToolTitle(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A field and an enum value, which may start in lower case, have a title as a tool has.
+func TestToolTitleOfAField(t *testing.T) {
+	for name, want := range map[string]string{
+		"note":           "Note",
+		"giftWrap":       "Gift wrap",
+		"address_line_2": "Address line 2",
+		"orderIDs":       "Order IDs",
+		"SKUs":           "SKUs",
+		"CashOnDelivery": "Cash on delivery",
+		"x":              "X",
+	} {
+		if got := ToolTitle(name); got != want {
+			t.Errorf("ToolTitle(%q) = %q, want %q", name, got, want)
+		}
 	}
 }
 
@@ -183,6 +255,24 @@ func TestEnumConstNames(t *testing.T) {
 	want := []string{"StatusActive", "StatusActive_2", "StatusOnHold"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("EnumConstNames = %v, want %v", got, want)
+	}
+}
+
+func TestEditDistance(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"mcp", "mcp", 0},
+		{"mcp", "mcpp", 1},
+		{"mmcp", "mcp", 1},
+		{"mcp", "mcq", 1},
+		{"kitten", "sitting", 3},
+		{"", "mcp", 3},
+	} {
+		if d, back := EditDistance(c.a, c.b), EditDistance(c.b, c.a); d != c.want || back != c.want {
+			t.Errorf("EditDistance(%q, %q) = %d and %d back, want %d", c.a, c.b, d, back, c.want)
+		}
 	}
 }
 

@@ -74,7 +74,9 @@ func regeneratedFiles(proj *semantic.Project, protos *protodesign.Set, cfg *conf
 			bodies[f] = true
 			files = append(files, f)
 		}
-		routes[out.routes.sub(s.dir).at(projectRoot, "routes.go")] = true
+		if s.registers() {
+			routes[out.routes.sub(s.dir).at(projectRoot, "routes.go")] = true
+		}
 	}
 	// The umbrella routes.go exists while some route does.
 	if len(routes) > 0 {

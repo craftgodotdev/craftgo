@@ -11,14 +11,19 @@ import (
 )
 
 // groupedSrc is a design whose files each import the standard library, the runtime and the
-// project: a handler and stub naming another package's types, its routes and wiring, and the
-// types, errors and events of a package naming them too.
+// project: a handler and stub naming another package's types, its routes, those of an mcp block and
+// the wiring, and the types, errors and events of a package naming them too.
 var groupedSrc = []string{`package app
 error NotFound Missing { id shared.ID @header("X-Id") }
 event Seen { payload shared.Item }
 service Items {
 	@timeout(5s)
 	post Find /items/{id} { request shared.Item  response shared.Item }
+}
+mcp Desk {
+	@doc("Find an item.")
+	@timeout(5s)
+	tool Look { request shared.Item  response shared.Item }
 }`, `package shared
 scalar ID string @minLength(1)
 type Item { id ID  at datetime }`}
@@ -48,7 +53,7 @@ func TestImportsGroupStdOtherModulesProject(t *testing.T) {
 			cfg := sampleConfig()
 			cfg.Package = module
 			root := t.TempDir()
-			if err := Generate(proj, nil, cfg, root); err != nil {
+			if err := Generate(proj, nil, cfg, root, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := GenerateEventTarget(proj, cfg, root, goEventsOut); err != nil {
@@ -61,6 +66,7 @@ func TestImportsGroupStdOtherModulesProject(t *testing.T) {
 				"internal/transport/items/find.go",
 				"internal/service/items/find.go",
 				"internal/routes/items/routes.go",
+				"internal/routes/desk/routes.go",
 				"internal/routes/routes.go",
 				"internal/wiring/wiring.go",
 				goEventsOut + "/app/events.go",

@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
@@ -15,6 +17,8 @@ func TestLevelName(t *testing.T) {
 		{LvlField, "field"},
 		{LvlMethod, "method"},
 		{LvlEnumValue, "enum value"},
+		{LvlPrompt, "prompt"},
+		{LvlResource, "resource"},
 		{0, "unknown"},
 		{LvlField | LvlScalar, "unknown"}, // multi-bit -> unknown
 	}
@@ -682,6 +686,20 @@ func TestExtendServiceRefusesOperationID(t *testing.T) {
 	expectCodeCount(t, extendBlockSrc(`@operationId("same")`), CodeDuplicateOperation, 0)
 }
 
+// Any decorator of another level on an `extend service` is sent to the primary
+// service, but for a hint on tools, which no service takes.
+func TestExtendServiceSendsOtherDecoratorsToThePrimary(t *testing.T) {
+	for _, dec := range []string{`@prefix("/v1")`, `@contract("x")`} {
+		name, _, _ := strings.Cut(dec, "(")
+		d := expectError(t, extendBlockSrc(dec), CodeExtendDecoratorNotMethod)
+		expectMessage(t, d, "decorator "+name+` on extend service "S" is not valid on a method; move it to the primary service`)
+	}
+	for hint, sites := range map[string]string{"@readOnly": "tool", "@additive": "tool", "@idempotent": "tool", "@closedWorld": "mcp, tool"} {
+		d := expectError(t, extendBlockSrc(hint), CodeDecoratorPlacement)
+		expectMessage(t, d, hint+" is not allowed on extend service S; valid sites: "+sites)
+	}
+}
+
 // An unknown decorator on an extend block is reported once, at the block.
 func TestExtendServiceReportsUnknownDecorator(t *testing.T) {
 	expectCodeCount(t, extendBlockSrc("@bogus"), CodeDecoratorUnknown, 1)
@@ -721,17 +739,21 @@ extend service S {
 	}
 }
 
-// ExtendAllows accepts @group and every decorator a method takes but
-// @operationId.
+// ExtendAllows accepts @group and every decorator a member of the block takes
+// but those that tell it from the others.
 func TestExtendAllows(t *testing.T) {
-	for name, spec := range registry {
-		want := name != "operationId" && (name == "group" || spec.Levels&LvlMethod != 0)
-		if got := ExtendAllows(name); got != want {
-			t.Errorf("ExtendAllows(%q) = %v, want %v", name, got, want)
+	for member, own := range map[Level][]string{
+		LvlMethod: {"operationId"}, LvlTool: {"doc", "summary"}, LvlPrompt: {"doc", "summary"}, LvlResource: {"doc", "summary"}, LvlMCPMember: {"doc", "summary"},
+	} {
+		for name, spec := range registry {
+			want := !slices.Contains(own, name) && (name == "group" || spec.Levels&member != 0)
+			if got := ExtendAllows(name, member); got != want {
+				t.Errorf("ExtendAllows(%q, %s) = %v, want %v", name, member, got, want)
+			}
 		}
-	}
-	if ExtendAllows("bogus") {
-		t.Error("ExtendAllows accepts an unknown decorator")
+		if ExtendAllows("bogus", member) {
+			t.Errorf("ExtendAllows accepts an unknown decorator over a %s", member)
+		}
 	}
 }
 

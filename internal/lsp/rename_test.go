@@ -34,11 +34,11 @@ func TestRenameRewritesEveryUse(t *testing.T) {
 
 // Rename takes a new name only when it lexes as one identifier the
 // declaration may hold: no reserved word, no built-in, no name another
-// declaration holds, and an upper-case one but for a service. A refusal is an
-// InvalidParams error.
+// declaration holds, and an upper-case one but for a service or an mcp block. A
+// refusal is an InvalidParams error.
 func TestRenameAcceptsOnlyANameTheDeclarationMayHold(t *testing.T) {
 	u := uri.New("file:///t.craftgo")
-	src := "package x\n\ntype Greeter { id string }\n\ntype Holder { g Greeter }\n\nmiddleware Auth\n\nservice Api { get A /a {} }\n"
+	src := "package x\n\ntype Greeter { id string }\n\ntype Holder { g Greeter }\n\nmiddleware Auth\n\nservice Api { get A /a {} }\n\nmcp Desk {}\n"
 	s := &server{docs: map[uri.URI]string{u: src}}
 	rename := func(line, char uint32, newName string) error {
 		t.Helper()
@@ -65,6 +65,12 @@ func TestRenameAcceptsOnlyANameTheDeclarationMayHold(t *testing.T) {
 	}
 	if err := rename(8, 8, "api"); err != nil {
 		t.Errorf("a service takes a lower-case name, refused: %v", err)
+	}
+	if err := rename(10, 4, "desk"); err != nil {
+		t.Errorf("an mcp block takes a lower-case name, refused: %v", err)
+	}
+	if err := rename(10, 4, "Api"); err == nil {
+		t.Error("an mcp block renamed to a service's name was accepted")
 	}
 	if err := rename(6, 11, "Greeter"); err == nil {
 		t.Error("a middleware renamed to a type's name was accepted")

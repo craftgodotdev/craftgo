@@ -573,12 +573,14 @@ func (w *%[1]s) to(dst *%[2]s) string {
 }
 
 // jsonTagLiteral is the struct tag carrying JSON key name.
-func jsonTagLiteral(name string) string {
-	tag := "json:" + strconv.Quote(name)
-	if strings.Contains(tag, "`") {
-		return strconv.Quote(tag)
+func jsonTagLiteral(name string) string { return rawString("json:" + strconv.Quote(name)) }
+
+// rawString spells s in Go as a raw string, or as a quoted one when a raw string cannot hold it.
+func rawString(s string) string {
+	if strconv.CanBackquote(s) {
+		return "`" + s + "`"
 	}
-	return "`" + tag + "`"
+	return strconv.Quote(s)
 }
 
 // renderMember returns the wire type of m, a member of s, and the statements copying it into dst.

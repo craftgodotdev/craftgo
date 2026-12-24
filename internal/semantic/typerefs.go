@@ -31,9 +31,9 @@ func walkTypeRefs(d ast.Decl, visit func(n *ast.NamedTypeRef, typeParams []strin
 }
 
 // walkTypeRoots calls visit on each type d spells: the field types and
-// mixins of a type or error body, an event payload, and each method's
-// request and response. typeParams are the type parameters in scope; mx is
-// the mixin t embeds, nil for any other type.
+// mixins of a type or error body, an event payload, and the clauses of each
+// method. typeParams are the type parameters in scope; mx is the mixin t
+// embeds, nil for any other type.
 func walkTypeRoots(d ast.Decl, visit func(t *ast.TypeRef, typeParams []string, mx *ast.Mixin)) {
 	named := func(n *ast.NamedTypeRef, typeParams []string, mx *ast.Mixin) {
 		if n != nil {
@@ -61,9 +61,8 @@ func walkTypeRoots(d ast.Decl, visit func(t *ast.TypeRef, typeParams []string, m
 		}
 	case *ast.ServiceDecl:
 		for _, m := range v.Methods() {
-			named(m.Request, nil, nil)
-			if m.Response != nil {
-				named(m.Response.Type, nil, nil)
+			for _, c := range m.Clauses() {
+				named(c.Type, nil, nil)
 			}
 		}
 	}

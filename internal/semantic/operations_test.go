@@ -107,3 +107,25 @@ extend service S {
 	get GetUserV0 /v0/u {}
 }`)
 }
+
+// A tool is no operation: its name neither gives a method of that name a
+// service prefix nor takes an operationId.
+func TestToolIsNoOperation(t *testing.T) {
+	pkg := mustClean(t, `service S {
+	get List /l {}
+	@operationId("SList")
+	get Other /o {}
+	@operationId("Find")
+	get Search /s {}
+}
+mcp A {
+	@doc("x")
+	tool List {}
+	@doc("x")
+	tool Find {}
+}`)
+	counts := MethodNameCounts(pkg)
+	if got := OperationBaseName("S", pkg.Services["S"].Methods[0], counts); got != "List" || counts["Find"] != 0 {
+		t.Errorf("operation base = %q with counts %v, want List and no tool counted", got, counts)
+	}
+}

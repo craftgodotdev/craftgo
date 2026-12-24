@@ -49,7 +49,7 @@ Add craftgo as a dependency in your project:
 go get github.com/craftgodotdev/craftgo
 ```
 
-Generated code imports from `pkg/server`, `pkg/log` and `pkg/telemetry`, plus `pkg/rpc` for proto services, `pkg/events` for events and `pkg/wire` for a `bytes @format(raw)` field. `pkg/events` and `pkg/wire` are modules of their own, which `go get github.com/craftgodotdev/craftgo` does not fetch; run `go mod tidy` after `craftgo gen` to add every module the generated code imports. You do not import these directly in most cases.
+Generated code imports from `pkg/server`, `pkg/log` and `pkg/telemetry`, plus `pkg/rpc` for proto services, `pkg/mcp` for `mcp` blocks, `pkg/events` for events and `pkg/wire` for a `bytes @format(raw)` field. `pkg/events` and `pkg/wire` are modules of their own, which `go get github.com/craftgodotdev/craftgo` does not fetch; run `go mod tidy` after `craftgo gen` to add every module the generated code imports. You do not import these directly in most cases.
 
 ## Other editors
 

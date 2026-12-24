@@ -29,5 +29,7 @@ func NewLatestService(ctx context.Context, svcCtx *svccontext.ServiceContext) *L
 
 // Latest implements OrdersService.Latest.
 func (l *LatestService) Latest() (*types.RtOrder, error) {
+	l.svcCtx.Lock()
+	defer l.svcCtx.Unlock()
 	return &types.RtOrder{ID: l.svcCtx.OrderID, Total: l.svcCtx.OrderTotal}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -108,6 +109,55 @@ func TestRenamedServiceLeavesNoApplicationHalfBehind(t *testing.T) {
 	genProject(t, dir)
 	if got := treeOf(t, dir); !maps.Equal(got, before) {
 		t.Errorf("a third run must change nothing:\nbefore %v\nafter  %v", slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(got)))
+	}
+}
+
+// deskDesign adds to storeDesign an mcp block with one tool in its own directory and one in the
+// directory of a @group.
+const deskDesign = `package store
+
+type Word {
+	text string @doc("The word.")
+}
+
+mcp Desk {
+	@doc("Say open.")
+	tool Ping {}
+}
+
+@group("v2")
+extend mcp Desk {
+	@doc("Look a word up.")
+	tool LookUp { request Word }
+}
+`
+
+// TestRecutMCPBlockLeavesNoApplicationHalfBehind checks that a project whose mcp block is renamed,
+// regrouped or cut holds the files a new project gets from the same design, its logic stubs aside.
+func TestRecutMCPBlockLeavesNoApplicationHalfBehind(t *testing.T) {
+	for name, recut := range map[string]string{
+		"renamed":            strings.ReplaceAll(deskDesign, "mcp Desk", "mcp Counter"),
+		"tool in new group":  strings.Replace(deskDesign, `"v2"`, `"v3"`, 1),
+		"without first tool": strings.Replace(deskDesign, "\n\t@doc(\"Say open.\")\n\ttool Ping {}\n", "", 1),
+		"gone":               "package store\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, fresh := storeProject(t), storeProject(t)
+			mustWrite(t, dir, "design/desk.craftgo", deskDesign)
+			genProject(t, dir)
+			for _, d := range []string{dir, fresh} {
+				mustWrite(t, d, "design/desk.craftgo", recut)
+				genProject(t, d)
+			}
+
+			got, want := treeOf(t, dir), treeOf(t, fresh)
+			for _, tree := range []map[string]string{got, want} {
+				maps.DeleteFunc(tree, func(path, _ string) bool { return strings.HasPrefix(path, "internal/service/") })
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("got  %v\nwant %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+			}
+		})
 	}
 }
 

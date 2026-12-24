@@ -20,6 +20,7 @@ import (
 	collectionsroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/collections"
 	combineserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/combine_service"
 	cookiesroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/cookies"
+	deskroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/desk"
 	emptylistsroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/empty_lists"
 	headerechoserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/header_echo_service"
 	hiddennotesroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/hidden_notes"
@@ -36,10 +37,12 @@ import (
 	projectserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/project_service"
 	rawmodesserviceRawV1routes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/raw/v1"
 	rawmodesserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/raw_modes_service"
+	refundsroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/refunds"
 	reportroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/report"
 	reportcardroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/report_card"
 	scalarsserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/scalars_service"
 	securedserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/secured_service"
+	shopfloorroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/shop_floor"
 	statuscodesserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/status_codes_service"
 	stringsserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/strings_service"
 	tenantserviceroutes "github.com/craftgodotdev/craftgo/tests/e2e/matrix/internal/routes/tenant_service"
@@ -67,6 +70,7 @@ func RegisterAll(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 	collectionsroutes.RegisterRoutes(srv, svcCtx)
 	combineserviceroutes.RegisterRoutes(srv, svcCtx)
 	cookiesroutes.RegisterRoutes(srv, svcCtx)
+	deskroutes.RegisterRoutes(srv, svcCtx)
 	emptylistsroutes.RegisterRoutes(srv, svcCtx)
 	headerechoserviceroutes.RegisterRoutes(srv, svcCtx)
 	hiddennotesroutes.RegisterRoutes(srv, svcCtx)
@@ -83,10 +87,12 @@ func RegisterAll(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 	projectserviceroutes.RegisterRoutes(srv, svcCtx)
 	rawmodesserviceroutes.RegisterRoutes(srv, svcCtx)
 	rawmodesserviceRawV1routes.RegisterRoutes(srv, svcCtx)
+	refundsroutes.RegisterRoutes(srv, svcCtx)
 	reportroutes.RegisterRoutes(srv, svcCtx)
 	reportcardroutes.RegisterRoutes(srv, svcCtx)
 	scalarsserviceroutes.RegisterRoutes(srv, svcCtx)
 	securedserviceroutes.RegisterRoutes(srv, svcCtx)
+	shopfloorroutes.RegisterRoutes(srv, svcCtx)
 	statuscodesserviceroutes.RegisterRoutes(srv, svcCtx)
 	stringsserviceroutes.RegisterRoutes(srv, svcCtx)
 	tenantserviceroutes.RegisterRoutes(srv, svcCtx)
