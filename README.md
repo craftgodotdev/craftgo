@@ -124,6 +124,7 @@ Kafka transports ship in `pkg/events/nats` and `pkg/events/kafka`.
 - **Editor support.** A language server with completion, hover, go-to-definition, diagnostics and formatting, plus a VS Code extension.
 - **gRPC from protobuf.** A `.proto` in the design folder is a gRPC design: craftgo runs the protoc plugins for the pb code and generates the same structure around it - server layer, logic stubs, wiring, config, main - on the same runtime.
 - **Tools, prompts and resources for AI clients.** An `mcp` block declares them as a service declares methods, and the same server serves them over the Model Context Protocol. A tool can ask the user in the middle of a call.
+- **Guards from the design.** With `security.enforce` in the manifest, the server checks each `@security` and `@roles` before your code runs. You write what makes a credential good and what a role allows; `example/auth` is a whole project.
 - **Safe to regenerate.** Your logic lives in stubs the CLI writes once and never overwrites.
 
 ## What gets generated

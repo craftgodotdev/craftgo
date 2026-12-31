@@ -101,6 +101,8 @@
     "vitepress",
     "subscriptions",
     "modelcontextprotocol",
-    "streamable"
+    "streamable",
+    "regen",
+    "reqs"
   ]
 }

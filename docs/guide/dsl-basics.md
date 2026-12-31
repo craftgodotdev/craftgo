@@ -129,7 +129,7 @@ type CreateUserReq {
 }
 ```
 
-57 decorators, grouped by purpose: validators, bindings, metadata, service-level. Full reference at [Decorators](/guide/decorators).
+58 decorators, grouped by purpose: validators, bindings, metadata, service-level. Full reference at [Decorators](/guide/decorators).
 
 A decorator on a line of its own decorates what is below it: the next field, enum value, method or declaration, across blank lines and comments, as in Java, TypeScript or Python. A field, an enum value or a scalar also takes the decorators after it on its line, and those that follow them on the line where a multi-line argument list closes:
 
@@ -240,17 +240,17 @@ extend service Users {
 }
 ```
 
-The extend block's `@middlewares` / `@security` decorators apply to every method inside as if they were written directly on the method. Each method can still add its own decorators on top - those append.
+The extend block's `@middlewares` / `@security` decorators apply to every method inside as if they were written directly on the method. Each method can still add its own decorators on top - those append. Where the server [checks `@security`](/guide/security#the-service-the-extend-block-and-the-method), a request must pass the block's and the method's.
 
 **Rules** (enforced at gen time with a diagnostic, not silently):
 
 - The primary `service` block declares `@prefix` (the URL prefix is whole-service).
-- `extend service` blocks may carry **method-level-applicable** decorators (any decorator a method takes, such as `@middlewares`, `@security`, `@tags` or `@timeout`, which every method of the block inherits) plus `@group` (which moves that block's own methods into the group's directory). `@prefix` on an extend raises `service/extend-decorator-not-method`, as does `@operationId`, which names a single operation.
+- `extend service` blocks may carry **method-level-applicable** decorators (any decorator a method takes, such as `@middlewares`, `@security`, `@roles`, `@tags` or `@timeout`, which every method of the block inherits) plus `@group` (which moves that block's own methods into the group's directory). `@prefix` on an extend raises `service/extend-decorator-not-method`, as does `@operationId`, which names a single operation.
 - The extended service must be declared in the **same package** - a file declaring the same `package` name, in any folder, before or after the extend block; an extend whose primary lives in another package raises `service/extend-orphan`.
 - Multiple `extend` blocks for the same service are allowed (one per file is the typical pattern). Each block contributes its own decorators only to its own methods.
 - `extend mcp` adds members to an [`mcp` block](/guide/mcp) by the same rules, except that `@doc` and `@summary` go on each member.
 
-The extended methods inherit every service-level decorator from the primary AND every decorator on the extend block. Method-level decorators of the same kind (`@middlewares`, `@security`, `@tags`) append; use `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags` to drop the inherited chain for one specific method, or on the extend block to drop the primary's chain for every method of the block.
+The extended methods inherit every service-level decorator from the primary AND every decorator on the extend block. Method-level decorators of the same kind (`@middlewares`, `@security`, `@roles`, `@tags`) append; use `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags` to drop the inherited chain for one specific method, or on the extend block to drop the primary's chain for every method of the block. `@ignoreSecurity` drops `@security` and `@roles`.
 
 See [Decorators - Service-level decorators and inheritance](/guide/decorators#service-level-decorators-and-inheritance) for the full combine semantics and combinations cheatsheet.
 

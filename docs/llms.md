@@ -223,7 +223,7 @@ Method form: `<verb> <Name> [<path>] { request <Type>  response <Type> }`. `requ
 
 ### `extend service`
 
-Add methods to an existing service from a different file. The extend block takes `@group` and every method decorator except `@operationId` (`@middlewares`, `@security`, `@tags`, `@errors`, `@deprecated`, `@doc`, `@summary`, `@status`, `@timeout`, `@maxBodySize`, the raw modes, the `@ignore*` flags); each method of the block inherits all of them but `@group`. `@middlewares`, `@security`, `@tags` and `@errors` append to the method's own; a method that repeats any other one is `decorator/duplicate`:
+Add methods to an existing service from a different file. The extend block takes `@group` and every method decorator except `@operationId` (`@middlewares`, `@security`, `@roles`, `@tags`, `@errors`, `@deprecated`, `@doc`, `@summary`, `@status`, `@timeout`, `@maxBodySize`, the raw modes, the `@ignore*` flags); each method of the block inherits all of them but `@group`. `@middlewares`, `@security`, `@roles`, `@tags` and `@errors` add to the method's own, and a method may write an `@ignore*` its block has; a method that repeats any other one is `decorator/duplicate`:
 
 ```craftgo
 service Users {
@@ -243,7 +243,7 @@ extend service Users {
 
 ### Inheritance and opt-outs
 
-Service-level decorators (and decorators on an `extend service` block) apply to every method inside. Method-level decorators of the same kind **append** to the inherited chain. Use `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags` at method level to drop the inherited chain entirely (then any method-level `@X(...)` decorators start from empty - the "clear-then-append" reset pattern). On an `extend service` block they apply to each method of the block: the primary service's chain is dropped and the block's own `@X(...)` start afresh.
+Service-level decorators (and decorators on an `extend service` block) apply to every method inside. Method-level decorators of the same kind **append** to the inherited chain. Use `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags` at method level to drop the inherited chain entirely (then any method-level `@X(...)` decorators start from empty - the "clear-then-append" reset pattern). `@ignoreSecurity` drops the inherited `@security` and `@roles`. On an `extend service` block they apply to each method of the block: the primary service's chain is dropped and the block's own `@X(...)` start afresh; a method of the block may write its own, which drops the block's too. Two of one kind at one place are `decorator/duplicate`.
 
 ## Middleware
 
@@ -262,6 +262,63 @@ Wire each field once at startup in `main.go`, then attach via `@middlewares(Name
 ```go
 svc.AuthRequired = middleware.NewAuthRequiredMiddleware()
 ```
+
+## Security
+
+`security.enforce: true` in the manifest makes the generated server check each `@security` and `@roles` before the handler, through `pkg/auth`. Without it `@security` only documents, and `@roles` is an error. `security.roles: account.Role` names the enum whose members an `@roles` lists; a name the design has no enum of is an error.
+
+```craftgo
+@security(bearer)
+service Orders {
+    get Mine /orders/mine { response OrderList }             // any signed-in caller
+
+    @roles(Admin, Seller)
+    post Refund /orders/{id}/refund { request OrderRef  response Order }
+
+    @security(bearer, opsToken)                              // both credentials
+    delete Purge /orders/{id} { request OrderRef }
+
+    @ignoreSecurity                                          // drops the service's @security and @roles
+    @security(bearer)                                        // several at one place: either one
+    @security(partnerKey)
+    post Create /orders { request CreateOrderReq  response Order }
+
+    @ignoreSecurity                                          // public
+    get Track /orders/{id}/track { request OrderRef  response Order }
+}
+```
+
+- The service, the `extend` block and the method are three places, and a request must pass each that has an `@security`, and each that has an `@roles`. A method adds to its service and never widens it: to let in more, write `@ignoreSecurity` and the whole rule again. Two schemes that both read `Authorization` cannot both be required, so gen refuses a method that no alternative lets a request call; under `@security(user)` and `@security(staff)`, both `bearer`, a method's `@security(staff)` passes, for a staff token.
+- `openapi.securitySchemes` says where the credential rides: `http` `bearer`, `oauth2` and `openIdConnect` are `Authorization: Bearer`, `http` `basic` is `Authorization: Basic`, `apiKey` a header, query parameter or cookie. `bearerFormat: JWT` has `pkg/auth` verify the token with the key of the `auth:` block in `config.yaml`.
+- Order: `srv.Use` middlewares, `@security`, the caller on the context, `@roles`, `@middlewares`, handler. No or bad credential: 401 `{"message":"unauthorized"}` with `WWW-Authenticate`. Refused role: 403 `{"message":"forbidden"}`. `auth.SetHandleFailure(fn)` replaces the answer.
+- Regenerated: `auth.Require(...)` in `routes.go`, the `Security` struct in `svccontext/middlewares.go`, the boot check in `wiring.go`. Gen-once, in `internal/security/`: `<scheme>_security.go` with `New<Scheme>Security()`, `principal.go` with `Principal` and `From(ctx)`, `roles.go` with `NewRoles()`. A new `main.go` assigns `svc.Security.<Scheme>` and `svc.Security.Roles`; in an existing one add the lines, as the boot fails naming each that is missing.
+- **Before it serves anyone:** set `auth.secret` (32 bytes or more) or a PEM key, without which the server does not start, and write the scaffolds, which let no request in until then (a scheme 501, the role function 403).
+
+```go
+// internal/security/bearer_security.go - the claims of a verified token become the caller
+func NewBearerSecurity(jwt *auth.JWT) auth.Verifier {
+	return auth.JWTVerifier(jwt, func(r *http.Request, c *auth.Claims) (*Principal, error) {
+		role, _ := c.Extra["role"].(string)
+		return &Principal{ID: c.Subject, Role: account.Role(role)}, nil
+	})
+}
+
+// internal/security/roles.go - what a list of roles means is the project's
+func NewRoles() auth.Roles[account.Role] {
+	return auth.RoleCheck(func(r *http.Request, p *Principal, roles []account.Role) error {
+		if slices.Contains(roles, p.Role) {
+			return nil
+		}
+		return auth.ErrForbidden
+	})
+}
+
+// a sign-in method signs the token; any logic reads the caller
+token, expiresAt, err := l.svcCtx.JWT.Sign(auth.Claims{Subject: user.ID, Extra: map[string]any{"role": user.Role}})
+p, ok := security.From(l.ctx)
+```
+
+An API key is looked up by `auth.HashKey(key)`; `auth.StaticKey(token)` and `auth.StaticBasic(username, password)` accept one fixed credential and name no caller, so an `@roles` behind one alone always answers 403. A verifier returns `auth.ErrInvalid` for a wrong credential; any error without a status is a logged 500. `@security` and `@roles` are refused on an `mcp` block and its members; use a middleware there.
 
 ## Events
 
@@ -550,9 +607,10 @@ A field with no binding decorator whose name matches a `{name}` in the route (or
 | `@group("name")`            | service, mcp    | `(string)`                             |
 | `@middlewares(A, B, ...)`   | service, method, mcp, tool, prompt, resource | idents (or array literal) |
 | `@tags(a, b, ...)`          | service, method | idents/strings (or array literal)      |
-| `@security(A, B, ...)`      | service, method | variadic scheme idents (AND within one decorator, OR across multiple) |
+| `@security(A, B, ...)`      | service, method | variadic scheme idents (AND within one decorator, OR across multiple at one place); checked with `security.enforce`, see [Security](#security) |
+| `@roles(A, B, ...)`         | service, method | variadic members of the `security.roles` enum; one per place, needs `security.enforce` and an `@security` |
 | `@ignoreMiddleware`         | method          | `()` - clear inherited middleware chain |
-| `@ignoreSecurity`           | method          | `()` - clear inherited security chain   |
+| `@ignoreSecurity`           | method          | `()` - clear inherited `@security` and `@roles` |
 | `@ignoreTags`               | method          | `()` - clear inherited tags             |
 | `@hidden`                   | service, method, tool, prompt, resource | none (flag) - leave out of OpenAPI, or out of the lists of an `mcp` block; the route or member is still served |
 | `@summary("...")`           | method, tool, prompt, resource | `(string)`              |
@@ -631,6 +689,7 @@ output:
   routes: ./internal/routes # directory
   service: ./internal/service # directory
   middleware: ./internal/middleware # directory
+  security: ./internal/security # directory; written with security.enforce
   wiring: ./internal/wiring # directory; Register (HTTP) and, with protos, RegisterGRPC
   svccontext: ./svccontext/svccontext.go # FILE PATH (single file)
   openapi: ./docs/openapi.yaml # FILE PATH (single file)
@@ -661,9 +720,13 @@ openapi:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+security: # optional; without it @security only documents
+  enforce: true # the server checks each @security and @roles
+  roles: account.Role # the enum whose members an @roles lists; needs enforce
 ```
 
-All `output.*` paths resolve against the **project root** (the design folder's parent, or `-c`; the module path comes from the nearest `go.mod` at or above it) and must stay inside it; a backslash reads as a slash on every OS. Override any of them to relocate the corresponding artifact. `"-"` turns off `output.main`, `output.openapi` and `output.pb` (and an event target's `out`); on any other key it is an error: `craftgo: output.types cannot be "-" - other generated code imports this package, so there is nothing to disable; "-" is for output.main, output.openapi, output.pb and the event targets`. Quote it, as a bare `-` is YAML's list marker. Setting `main: "-"` also skips `config/` and `svccontext/svccontext.go`, which gen notes is yours to write; the middleware scaffolds and `svccontext/middlewares.go` are still generated.
+All `output.*` paths resolve against the **project root** (the design folder's parent, or `-c`; the module path comes from the nearest `go.mod` at or above it) and must stay inside it; a backslash reads as a slash on every OS. Override any of them to relocate the corresponding artifact. `"-"` turns off `output.main`, `output.openapi` and `output.pb` (and an event target's `out`); on any other key it is an error: `craftgo: output.types cannot be "-" - other generated code imports this package, so there is nothing to disable; "-" is for output.main, output.openapi, output.pb and the event targets`. Quote it, as a bare `-` is YAML's list marker. Setting `main: "-"` also skips `config/` and `svccontext/svccontext.go`, which gen notes is yours to write; the middleware and security scaffolds and `svccontext/middlewares.go` are still generated.
 
 The Go module path is **not** in this file. craftgo reads it from `go.mod` at gen time.
 
@@ -676,7 +739,7 @@ A key the manifest does not declare is ignored: `craftgo gen` names it on stderr
 A generated header - `// Code generated by craftgo. DO NOT EDIT.` in Go, `# Generated by craftgo. DO NOT EDIT.` in the YAML documents - is the whole record. At the end of a run craftgo walks the output directories the manifest names, deletes every file carrying that header the run did not write, and removes the directories that leaves empty. It covers transport, routes, wiring, `svccontext/middlewares.go`, the event packages, the `output.types` folder of a DSL package the design drops, the OpenAPI document, `output.grpc`, and the pb code of the design's protos under `output.pb` (unless it is `"-"`): a file where the plugins write the code of the proto its header names as the source, no `proto.includes` root holding it, in a directory a design proto writes into - or, in one none writes into any more, a file whose header names craftgo as the compiler (`protoc v0.0.0-craftgo`), so protoc and buf output stays. A design with no proto sweeps nothing under `output.pb`. The OpenAPI document, `wiring.go`/`grpc.go` and `middlewares.go` are swept as those files alone, never another file beside or below them. The sweep follows a link to a directory that stays inside the project root, never one leading out of it, and on a file system that folds case it never takes a file the run wrote for a stale one under another spelling. A Go event target turned off (`"-"`, `targets: []`) or moved leaves no library in its default directory (`./internal/events`, `./gen/events`): a craftgo-headed `<package>/events.go` there importing this design's `output.types` is swept. Nothing is stored on the side.
 
 - An output directory belongs to **exactly one design**. Two different designs writing into one directory delete each other's output; share contracts through an `output.kind: contracts` project the deployables import. (Two manifests generating the *same* design into one directory is fine - they write the same files.)
-- Gen-once territory is never walked: `output.service`, `output.middleware`, `output.config` and `main.go` are written only when missing, and neither those directories nor the project root is swept.
+- Gen-once territory is never walked: `output.service`, `output.middleware`, `output.security`, `output.config` and `main.go` are written only when missing, and neither those directories nor the project root is swept.
 - Strip the header and the sweep stops seeing the file - it survives when the design stops producing it, but the next run still overwrites it if the design names that path.
 
 ### `openapi.basePath`
@@ -707,7 +770,7 @@ Each key is the name referenced via `@security(<key>)`. Supported `type` values:
 - `oauth2`: a `flows` object (e.g. `authorizationCode` with `authorizationUrl`, `tokenUrl`, and a `scopes` map); a run that writes the document stops on an oauth2 scheme with no flow, or a flow missing a URL its grant needs (`securityScheme "oauth2": flow authorizationCode has no tokenUrl: ...`)
 - `openIdConnect`: `openIdConnectUrl`
 
-No other scheme type is checked: the entry is copied into the document as written. When the map declares any scheme, the semantic analyzer checks every `@security(<key>)` reference against it - unknown keys fail at gen time; with no scheme declared, any name passes and is documented as an `http` bearer JWT scheme.
+No other scheme type is checked: the entry is copied into the document as written. When the map declares any scheme, the semantic analyzer checks every `@security(<key>)` reference against it - unknown keys fail at gen time; with no scheme declared, any name passes and is documented as an `http` bearer JWT scheme. With `security.enforce: true` every scheme an `@security` names must be declared, and `mutualTLS` and an `http` scheme other than `bearer` and `basic` are refused.
 
 ## `config/config.yaml` (runtime config)
 
@@ -724,6 +787,12 @@ server:
     enabled: false
     minSize: 0
     level: 0
+
+auth: # only when security.enforce guards a route with a bearerFormat: JWT scheme
+  secret: "" # HS256, 32 bytes or more; or privateKey / publicKey in PEM. Without a key the server does not start
+  issuer: my-app
+  audience: ""
+  ttl: 15m
 
 logging:
   level: info # debug | info | warn | error
@@ -773,7 +842,11 @@ project/
 │   ├── routes/routes.go                          GEN every run (umbrella)
 │   ├── routes/<svc>/routes.go                    GEN every run
 │   ├── wiring/wiring.go                          GEN every run
-│   └── middleware/<name>_middleware.go           GEN ONCE per declared middleware
+│   ├── middleware/<name>_middleware.go           GEN ONCE per declared middleware
+│   └── security/                                 GEN ONCE with security.enforce
+│       ├── <scheme>_security.go
+│       ├── principal.go
+│       └── roles.go                              (when a method has an @roles)
 ├── svccontext/
 │   ├── svccontext.go                             GEN ONCE
 │   └── middlewares.go                            GEN every run
@@ -906,7 +979,7 @@ The default `server.WriteError`:
 - Plain (non-`StatusError`) errors: `{"message":"internal server error"}` - the raw `err.Error()` text is logged with trace context but **never** written to the response (it routinely carries DSNs / file paths). Status 500.
 - Context errors are the exception: an error wrapping `context.DeadlineExceeded`, or any context error after the request's own deadline passed, answers 504 `{"message":"gateway timeout"}`, unlogged (a dependency's deadline on a live request is logged at Warn, `dependency deadline exceeded`); once the client has gone, a context error writes nothing and logs nothing; a `context.Canceled` on a live request is an ordinary logged 500.
 
-Every error the framework writes - `WriteError`, `WriteValidationError` (400, or 413 `{"message":"request entity too large"}` past the body cap), `RequireJSONBody` and a form route's parser (415 `{"message":"unsupported media type"}`), a body the connection fails to deliver (408 `{"message":"request timeout"}` past the read timeout, else 400 `{"message":"bad request"}`, the detail logged at Warn), the mux's 404 `{"message":"not found"}` and 405 `{"message":"method not allowed"}`, and a panic `Recovery` catches (500 `{"message":"internal server error"}`) - is `application/json; charset=utf-8` with `X-Content-Type-Options: nosniff`. The deprecated `server.Timeout` middleware answers a plain-text 503, and the route of an `mcp` block a plain-text 400 or 415 to a request that is no message of its protocol. None of these framework-written errors is in the OpenAPI document, which lists each operation's success response and its `@errors` only.
+Every error the framework writes - `WriteError`, `WriteValidationError` (400, or 413 `{"message":"request entity too large"}` past the body cap), `RequireJSONBody` and a form route's parser (415 `{"message":"unsupported media type"}`), a body the connection fails to deliver (408 `{"message":"request timeout"}` past the read timeout, else 400 `{"message":"bad request"}`, the detail logged at Warn), the mux's 404 `{"message":"not found"}` and 405 `{"message":"method not allowed"}`, and a panic `Recovery` catches (500 `{"message":"internal server error"}`) - is `application/json; charset=utf-8` with `X-Content-Type-Options: nosniff`. The deprecated `server.Timeout` middleware answers a plain-text 503, and the route of an `mcp` block a plain-text 400 or 415 to a request that is no message of its protocol. None of these framework-written errors is in the OpenAPI document, which lists each operation's success response, its `@errors` and, with `security.enforce`, the 401 and 403 of its guard.
 
 To customise the envelope: `server.SetHandleUnknownError(fn)` overrides the 500 for untyped errors (it never sees a deadline or a gone client's context error), and `server.SetDefaultValidationFailed(fn)` overrides the 400 (default `{"message": <err text>}`); a body read past its cap answers 413 without calling it. `server.WriteError(w, r, err)` / `server.WriteValidationError(w, r, err)` are the entry points the generated handlers call.
 
@@ -1157,7 +1230,8 @@ Runtime `pkg/mcp`: the generated `routes.go` passes `mcp.Handler(srv, mcp.Info{.
 - MCP progress messages, resource subscriptions or OAuth
 - Service discovery (etcd, k8s)
 - Database model generation
-- Runtime middleware library (auth, ratelimit, breaker) - use any `func(http.Handler) http.Handler` (or a gRPC interceptor)
+- Runtime middleware library (ratelimit, breaker) - use any `func(http.Handler) http.Handler` (or a gRPC interceptor)
+- Sessions, refresh tokens, JWKS, OpenID Connect discovery, or a check of `mutualTLS`; `@security` guards the methods of a service, not gRPC or an `mcp` block
 - Multi-language client gen - emit OpenAPI and run a generator over it; Go is craftgo's only source-code target
 - Broker adapters in the core module - `pkg/events` defines the transport interfaces and depends on nothing; the Kafka and NATS adapters ship as their own modules under `pkg/events/`, and anything else (RabbitMQ, SQS) is an external `Publisher` / `Subscriber`
 - Custom routers - uses Go 1.22+ stdlib `*http.ServeMux`
@@ -1165,7 +1239,7 @@ Runtime `pkg/mcp`: the generated `routes.go` passes `mcp.Handler(srv, mcp.Info{.
 
 ## Things craftgo guarantees
 
-- Generated code compiles, and the server starts, for a design Go and `net/http` can carry out. A few designs `craftgo gen` accepts are the design's to fix: a type holding itself by value, directly or through another type, a mixin or a generic argument (make one link optional, a list or a map); a name Go keeps for itself, as a package, service or `@group` named `internal`, a proto directory named `error` or `nil`, or a `.proto` file whose name ends in a GOOS or GOARCH suffix (`push_ios.proto`); and a `HEAD` route overlapping a `GET` one, which ServeMux refuses at startup
+- Generated code compiles, and the server starts, for a design Go and `net/http` can carry out; one with an enforced JWT scheme starts once `auth:` in `config.yaml` has a key. A few designs `craftgo gen` accepts are the design's to fix: a type holding itself by value, directly or through another type, a mixin or a generic argument (make one link optional, a list or a map); a name Go keeps for itself, as a package, service or `@group` named `internal`, a proto directory named `error` or `nil`, or a `.proto` file whose name ends in a GOOS or GOARCH suffix (`push_ios.proto`); and a `HEAD` route overlapping a `GET` one, which ServeMux refuses at startup
 - `craftgo gen` is deterministic (same input -> same output)
 - Logic stubs (`internal/service/...`) are never touched after first creation
 - The generated OpenAPI is structurally valid OAS 3.1 and renders cleanly in Swagger UI, ReDoc, and openapi-generator (Spectral / Redocly may flag nullable-union representations under their default 3.1 rulesets), given security schemes that carry the fields their type requires: only an oauth2 scheme's flows are checked, and the other types are copied as written. Two paths that differ only in a variable's name, as `/items/{id}` beside `/items/{itemId}`, are written as designed, though OAS 3.1 forbids them: give the variable one name

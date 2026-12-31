@@ -116,12 +116,13 @@ See [Types & Scalars](/guide/types-and-scalars) for how binding interacts with f
 | `@group("admin/ops")` | `(string)` | **Replaces** the service-name segment on disk, so handlers, service stubs and `routes.go` land under `<output>/<group>/` instead of `<output>/<service>/`, and adds its value as an OpenAPI tag. Does not affect the route or OpenAPI path. Services may share a group: they merge into one folder with a single `routes.go`. Contributors from different DSL packages raise `group/package-straddle`; two contributors declaring the same method name raise `group/method-collision`. On an `extend service` block it groups only that block's methods. |
 | `@middlewares(A, B)` | variadic idents / array | Apply named middlewares (also valid at method level - see below). |
 | `@tags(a, b)` | variadic idents/strings / array | OpenAPI tags (also method level). |
-| `@security(scheme)` | variadic idents / array | Security-scheme requirements (also method level). Within one decorator schemes AND-combine; multiple `@security(...)` OR-combine. |
+| `@security(scheme)` | variadic idents / array | Security-scheme requirements (also method level). Within one decorator schemes AND-combine; multiple `@security(...)` at one place OR-combine. With [`security.enforce: true`](/guide/security) the server checks them, and a request must pass every place that has one; without it they only document. |
+| `@roles(Admin, Seller)` | variadic idents / array | Members of the enum `security.roles` names, which a function of the project checks the caller against (also method level). One per place, and a request must pass each. Needs `security.enforce: true` and an `@security` that applies to the method. |
 | `@hidden` | - | Leave the methods out of the OpenAPI document, with each schema and security scheme only hidden methods use; the routes are still served. Also method level; on an `extend service` block, for each of its methods. |
 
 ## Method level
 
-Method-level `@middlewares` / `@tags` / `@security` **append** to the service-level chain. The `@ignore*` decorators below clear the inherited chain so the method starts fresh.
+Method-level `@middlewares` / `@tags` / `@security` / `@roles` **add** to those of the service. The `@ignore*` decorators below clear the inherited chain so the method starts fresh; one may stand on an `extend service` block and on a method of it too, where the method's clears what the block adds as well.
 
 | Decorator | Args | Effect |
 |---|---|---|
@@ -135,7 +136,7 @@ Method-level `@middlewares` / `@tags` / `@security` **append** to the service-le
 | `@rawRequest` | - | Logic reads the raw `*http.Request`; the response is still JSON-encoded. A `request` block is a docs-only contract. Stub: `(r *http.Request) (*types.Resp, error)` (flag form). |
 | `@passthrough` | - | Both sides raw - exactly `@rawRequest @rawResponse`. Stub: `(w, r) error`. Optional blocks document the contract (flag form). |
 | `@ignoreMiddleware` | - | Clear the inherited `@middlewares` chain on this method - the method's own decorator then starts from empty instead of appending to the service-level chain. On an `extend service` block, each of its methods drops the primary's chain. |
-| `@ignoreSecurity` | - | Clear the inherited `@security` chain (e.g. a public endpoint in an authed service); on an `extend service` block, for each of its methods. |
+| `@ignoreSecurity` | - | Clear the inherited `@security` and `@roles` (e.g. a public endpoint in an authed service); on an `extend service` block, for each of its methods. |
 | `@ignoreTags` | - | Clear the inherited `@tags` list; on an `extend service` block, for each of its methods. |
 
 ## Event level
@@ -198,7 +199,7 @@ An `extend mcp` block takes `@group` and, for each of its members, what a member
 ## Argument forms
 
 - **Flag** (`@positive`, `@uniqueItems`, `@nullable`, `@sensitive`, `@hidden`, `@passthrough`, `@rawRequest`, `@rawResponse`, `@ignore*`, `@readOnly`, `@additive`, `@idempotent`, `@closedWorld`) take no parentheses. Writing empty `()` raises `decorator/flag-empty-parens`.
-- **Variadic** decorators (`@middlewares`, `@tags`, `@security`, `@errors`, `@mimeTypes`, `@requiresOneOf`, `@mutuallyExclusive`) accept either a comma list `(A, B, C)` or a single array literal. The array's elements follow each decorator's kind: `@middlewares`, `@security` and `@errors` take identifiers (`([A, B, C])`), `@tags`, `@requiresOneOf` and `@mutuallyExclusive` identifiers or strings, and `@mimeTypes` strings.
+- **Variadic** decorators (`@middlewares`, `@tags`, `@security`, `@roles`, `@errors`, `@mimeTypes`, `@requiresOneOf`, `@mutuallyExclusive`) accept either a comma list `(A, B, C)` or a single array literal. The array's elements follow each decorator's kind: `@middlewares`, `@security` and `@errors` take identifiers (`([A, B, C])`), `@tags`, `@requiresOneOf` and `@mutuallyExclusive` identifiers or strings, and `@mimeTypes` strings.
 - **Durations** (`@timeout`) take one number with one unit - `ns`, `us`/`µs` (the micro sign or the Greek mu), `ms`, `s`, `m` or `h`, a fraction allowed (`1.5h`), up to `2562047h` - or a bare integer read as seconds. `1h30m` is a parse error; write `90m`. So is a duration past `2562047h` (`duration ... is out of range`).
 - **Strings** are `"..."`, with the escapes `\n`, `\t`, `\r`, `\"`, `\\` and `\u{HEX}`, or raw `` `...` `` literals, whose line ends, `\r\n` or a lone `\r` included, read as `\n`. No string holds a control character other than tab, line feed and carriage return, a byte order mark or a noncharacter (`U+FFFE`, `U+FFFF`, ...), escaped or written as is: either is a parse error at the string.
 - **Sizes** (`@maxSize`, `@maxBodySize`) take `B` / `KB` / `MB` / `GB` suffixes, a fraction allowed (`1.5MB`), or bare bytes.

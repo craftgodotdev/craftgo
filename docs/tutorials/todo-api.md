@@ -293,7 +293,7 @@ npx @redocly/cli build-docs docs/openapi.yaml
 
 ## Next steps
 
-- Add auth with [Middleware](/guide/middleware) and `@middlewares` / `@security`.
+- Guard the API with `@security` and `@roles`: see [Security](/guide/security).
 - Model failure with typed [Errors](/guide/errors) and `@errors(...)`.
 - Split shared types into a `package shared` and reference them cross-package - see [Types & Scalars](/guide/types-and-scalars).
 - Browse the full [Decorator Registry](/reference/decorator-registry).

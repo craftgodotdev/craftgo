@@ -139,6 +139,7 @@ export default defineConfig({
           text: "Application",
           items: [
             { text: "Middleware", link: "/guide/middleware" },
+            { text: "Security", link: "/guide/security" },
             { text: "Events", link: "/guide/events" },
             { text: "gRPC", link: "/guide/grpc" },
             { text: "MCP", link: "/guide/mcp" },

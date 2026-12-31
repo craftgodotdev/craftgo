@@ -65,6 +65,8 @@ Inside `@timeout(...)` or `@maxBodySize(...)`, common values appear as presets. 
 //        ^ shows: 10ns, 10us, 10µs, 10ms, 10s, 10m, 10h
 ```
 
+Inside `@roles(...)`, the members of the enum `security.roles` names in the manifest are suggested, but those the list has already.
+
 Inside an `mcp` block, `tool`, `prompt` and `resource` are offered where a member starts, after the `response` of a prompt only scalars over `string`, and in the path of a resource, after `/{`, the fields of its request. Inside a tool, `request`, `ask` and `response` are offered where a clause starts, and after `ask` only the types a [form](/guide/mcp#what-a-form-can-hold) can be.
 
 ### Hover
@@ -74,7 +76,7 @@ Hover over an identifier to see its declaration and doc comment. Works on:
 - Decorators (`@length`, `@format`, `@default`, ...) - shows purpose, allowed sites, argument shape
 - Type references inside fields - shows the declaration's header line (`type Contact`, `enum Status`) and its `//` doc comment
 - Members of an `mcp` block - shows what an AI client is told: the name it asks for, or the URI of a resource, and the `@doc`
-- HTTP verbs, built-in primitives, error categories, field names, and middleware and error names inside `@middlewares(...)` / `@errors(...)`
+- HTTP verbs, built-in primitives, error categories, field names, middleware and error names inside `@middlewares(...)` / `@errors(...)`, and role names inside `@roles(...)`
 
 ### Diagnostics
 
@@ -103,15 +105,17 @@ Errors appear inline as you type:
 - `resource/response` - a resource has no `response`, or one with a bound field
 - `resource/scheme` - the name of a block with resources gives their URIs the scheme `file`, `http` or `https`, which a client takes for a file or a web page, or one that does not start with a letter
 
-A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at the top of the manifest, naming the key, and an edit that stops the manifest from loading shows the error there.
+A key of `craftgo.design.yaml` that craftgo does not read shows as a warning at the top of the manifest, naming the key, and an edit that stops the manifest from loading shows the error there. So does a `security.roles` that names no enum of the design.
 
 ### Go-to-definition
 
-`Cmd+click` (or `gd` in vim-mode) on a type reference jumps to its declaration. Works across files in the same package and across packages (a `shared.Type` reference jumps to the `shared` package's declaration). On a value inside `@default(...)` or `@example(...)` of an enum-typed field it jumps to that enum value; on a name inside `@middlewares(...)` or `@errors(...)`, to that middleware or error.
+`Cmd+click` (or `gd` in vim-mode) on a type reference jumps to its declaration. Works across files in the same package and across packages (a `shared.Type` reference jumps to the `shared` package's declaration). On a value inside `@default(...)` or `@example(...)` of an enum-typed field it jumps to that enum value; on a name inside `@middlewares(...)`, `@errors(...)` or `@roles(...)`, to that middleware, error or member of the roles enum.
 
 ### Rename
 
 Rename a type, enum, scalar, error, middleware, event, service or `mcp` block from its name or any reference to it; every reference in the project follows. A new name the declaration cannot hold is refused: a reserved word, a built-in type such as `string`, a name another declaration already has, or one starting in lower case for anything but a service or an `mcp` block. So is `File`, `Http` or `Https` for an `mcp` block with resources.
+
+A member of the enum `security.roles` names is renamed from the enum or from any `@roles`: each `@roles` that lists it follows, and so does each `@default` and `@example` that is that member. A name another member has is refused. Finding the references of the member lists the same places.
 
 ### Format
 

@@ -1,6 +1,6 @@
 ---
 title: What changed
-description: What upgrading from craftgo 1.10 asks of an existing project and what it will see, then the same for upgrading to 1.10, then what changed from 1.7.1 to 1.9.
+description: What upgrading from craftgo 1.12 asks of an existing project and what it will see, then the same for upgrading to 1.11 and to 1.10, then what changed from 1.7.1 to 1.9.
 ---
 
 # What changed
@@ -8,9 +8,31 @@ description: What upgrading from craftgo 1.10 asks of an existing project and wh
 Grouped by where it lands, from the
 [changelog](https://github.com/craftgodotdev/craftgo/blob/main/CHANGELOG.md).
 
-## Upgrading from 1.10
+## Upgrading from 1.12
 
-This release removes the DSL `import` statement and `FillEmpty`, and changes what some designs mean and what the server answers. A regenerated project picks up everything below. The files craftgo writes once - `main.go`, `config/`, `svccontext.go`, the logic stubs and the middleware scaffolds - keep what they were written with, so the edits they need are listed here.
+A design that does not set `security.enforce` generates what it did, and nothing in it has to change.
+
+### Security
+
+`security.enforce: true` in the manifest turns `@security` from a line in `openapi.yaml` into a check: the generated server reads the credential each scheme describes and asks a function of your project whether it is good, before the handler runs. The new `@roles` lists who may call, as members of the enum `security.roles` names, and `pkg/auth` signs and verifies JWTs. [Security](/guide/security) is the guide.
+
+An existing project that sets the switch:
+
+- **Reads its design first.** An `@security` on a method and one on its service, which the document listed as alternatives, are both required. A method that is public through `@ignoreMiddleware` needs `@ignoreSecurity` as well.
+- **Adds the lines the written-once files lack** to `main.go`, `config.go`, `config.yaml` and `svccontext.go`: [the list](/guide/security#the-files-written-once). With a JWT scheme the server does not start until `auth.secret` or a PEM key is set, and it names each `svc.Security` line that is missing.
+- **Writes the scaffolds** in `internal/security/`, which let no request in until then.
+
+### Designs `craftgo gen` accepts
+
+A method in an `extend` block may write an `@ignoreMiddleware`, `@ignoreSecurity` or `@ignoreTags` that its block has too, to drop what the block adds as well. It was a `decorator/duplicate` error, with or without `security.enforce`. Two at one place still are.
+
+### Names
+
+`@roles` is a decorator, and `security` a key of the manifest, which 1.12 ignored with a warning.
+
+## Upgrading to 1.11
+
+1.11 removes the DSL `import` statement and `FillEmpty`, and changes what some designs mean and what the server answers. A regenerated project picks up everything below. The files craftgo writes once - `main.go`, `config/`, `svccontext.go`, the logic stubs and the middleware scaffolds - keep what they were written with, so the edits they need are listed here.
 
 ### Decorators on their own line
 

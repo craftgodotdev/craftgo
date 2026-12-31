@@ -237,12 +237,12 @@ func (l *GetUserService) GetUser(req *types.GetUserReq) (*types.User, error) {
 }
 ```
 
-`trace_id` and `span_id` flow into every log line automatically while tracing is on, which the generated `config.yaml` does by default (`otel.exporter: none` keeps the spans in-process); the response carries the matching `traceparent` header. `log.SetContextFields(fn)` adds fields of your own from the request context the same way - a tenant or user id a middleware stored there reaches every line, the framework's and your logic's alike:
+`trace_id` and `span_id` flow into every log line automatically while tracing is on, which the generated `config.yaml` does by default (`otel.exporter: none` keeps the spans in-process); the response carries the matching `traceparent` header. `log.SetContextFields(fn)` adds fields of your own from the request context the same way - a tenant or user id a middleware stored there reaches every line, the framework's and your logic's alike. The caller an [enforced `@security`](/guide/security) accepted reaches the lines written behind that check, those of your logic among them:
 
 ```go
 log.SetContextFields(func(ctx context.Context) []log.Field {
-    if u, ok := auth.UserFrom(ctx); ok {
-        return []log.Field{log.String("user_id", u.ID)}
+    if p, ok := security.From(ctx); ok {
+        return []log.Field{log.String("user_id", p.ID)}
     }
     return nil
 })

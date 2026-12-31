@@ -34,6 +34,7 @@ output:
   routes:     ./internal/routes
   service:    ./internal/service
   middleware: ./internal/middleware
+  security:   ./internal/security    # written with security.enforce
   wiring:     ./internal/wiring
   svccontext: ./svccontext/svccontext.go
   openapi:    ./docs/openapi.yaml
@@ -62,6 +63,10 @@ openapi:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+security:
+  enforce: true
+  roles:   account.Role
 ```
 
 A key the manifest does not declare - a misspelling, say - is ignored, and `craftgo gen` names it in a warning on stderr (`craftgo: warning: output.typs is not a manifest key and is ignored`); the editor shows the same warning on `craftgo.design.yaml`. A removed key - `design`, `output.services`, `output.consumeMiddleware`, `events.asyncapi` or `events.targets[].layout` - is an error that names what replaced it. The manifest is the file's first YAML document: a second one, after a `---` line, is ignored with a warning.
@@ -78,6 +83,7 @@ All paths are relative to the **project root** (the parent of the design folder,
 | `routes`     | `./internal/routes`                  | directory           | Per-service `routes.go` plus an umbrella `routes.go` |
 | `service`    | `./internal/service`                 | directory           | One subfolder per service; `<method>.go` per method (gen-once) |
 | `middleware` | `./internal/middleware`              | directory           | One file per declared `middleware Name` (gen-once) |
+| `security`   | `./internal/security`                | directory           | With [`security.enforce`](#security-block): one file per scheme that guards a route, `principal.go` and `roles.go` (gen-once) |
 | `wiring`     | `./internal/wiring`                  | directory           | The generated `wiring.Register` package `main.go` calls; `grpc.go` with `RegisterGRPC` lands beside it while a proto declares a service |
 | `pb`         | `./internal/pb`                      | directory           | Where `protoc-gen-go` + `protoc-gen-go-grpc` write the pb code of every `.proto` under the design folder, mirroring the proto's directory. `"-"` runs no plugin (your own buf/protoc pipeline; every proto then needs `option go_package`) |
 | `grpc`       | `./internal/grpc`                    | directory           | One subfolder per proto service: `server.go` plus `<rpc>.go` per RPC, delegating to the logic under `service` |
@@ -135,8 +141,9 @@ Read only when the design folder holds `.proto` files - see [gRPC](/guide/grpc).
 ### File and directory naming (`output.fileCase`)
 
 The names craftgo derives from your DSL identifiers - the per-method `<method>.go`
-handler and service files, the per-service directory, and each middleware file -
-follow the case set by `output.fileCase`:
+handler and service files, the per-service directory, and each middleware file
+and security scheme's, as `bearer_security.go` - follow the case set by
+`output.fileCase`:
 
 | `fileCase`        | method / RPC file | service directory | middleware file      |
 | ----------------- | ----------------- | ----------------- | -------------------- |
@@ -155,8 +162,8 @@ and the `types/<package>/` layout - named after the DSL package - is untouched.
 A `@group` directory keeps the exact group string you wrote. Changing it in a
 project that has generated before scaffolds the gen-once stubs anew under the
 new names; gen names each `output.service` directory still holding the old
-ones, with the service it belongs to, and each middleware scaffold left under
-its old name, for you to move your code from.
+ones, with the service it belongs to, and each middleware and security scheme
+scaffold left under its old name, for you to move your code from.
 
 ### Customizing paths
 
@@ -184,7 +191,7 @@ output:
   main: "-"          # do not generate main.go
 ```
 
-When `main: "-"` is set, craftgo also skips `config/` and the `svccontext.go` scaffold, since those exist to support `main.go` - the container type is then yours to write, and `svccontext/middlewares.go` and the middleware scaffolds are still generated against it. Useful for projects that import the generated types as a library and run their own server.
+When `main: "-"` is set, craftgo also skips `config/` and the `svccontext.go` scaffold, since those exist to support `main.go` - the container type is then yours to write, and `svccontext/middlewares.go` and the middleware and security scaffolds are still generated against it. Useful for projects that import the generated types as a library and run their own server.
 
 ### Module path is auto-resolved
 
@@ -194,9 +201,9 @@ If `go.mod` is missing, `craftgo gen` fails with a clear error. Run `go mod init
 
 ### A contract library or a whole application (`output.kind`)
 
-`application` - the default - generates both halves of the design: the contract half (payload types, the event library, the documents) and the application around it (transport handlers, routes, service stubs, middleware, wiring, config, `svccontext` and `main.go`).
+`application` - the default - generates both halves of the design: the contract half (payload types, the event library, the documents) and the application around it (transport handlers, routes, service stubs, middleware, security, wiring, config, `svccontext` and `main.go`).
 
-`contracts` generates only the half **other projects import** - the payload types, the event library, the pb code of any proto, and the documents - and stops there. Nothing under `output.transport`, `output.routes`, `output.service`, `output.middleware`, `output.wiring`, `output.grpc`, `output.config`, `output.svccontext` or `output.main` is written.
+`contracts` generates only the half **other projects import** - the payload types, the event library, the pb code of any proto, and the documents - and stops there. Nothing under `output.transport`, `output.routes`, `output.service`, `output.middleware`, `output.security`, `output.wiring`, `output.grpc`, `output.config`, `output.svccontext` or `output.main` is written.
 
 Its two defaults move out of `internal/`, because Go forbids importing that path across modules and being imported is the whole point of the project:
 
@@ -237,7 +244,7 @@ Under `output.pb` a plugin's header is not enough, since your own protoc output 
 Three rules follow, and all three are load-bearing:
 
 - **An output directory belongs to exactly one design.** Point a second design's manifest at a directory the first one writes into and the first run to finish deletes the other's output. Give each design its own `output.*` paths - or, when several deployables share contracts, generate those from one contracts project and import them (see [`output.kind`](#a-contract-library-or-a-whole-application-output-kind)). Two manifests generating the *same* design into one directory stay fine: they write the same files, so neither sweep finds anything to delete.
-- **Gen-once territory is never walked.** `output.service`, `output.middleware`, `output.config` and `main.go` are written only when missing, so the sweep never enters those directories and your own code in them is never a question it has to answer. The project root is never swept either, whatever else the repository keeps there.
+- **Gen-once territory is never walked.** `output.service`, `output.middleware`, `output.security`, `output.config` and `main.go` are written only when missing, so the sweep never enters those directories and your own code in them is never a question it has to answer. The project root is never swept either, whatever else the repository keeps there.
 - **The header is the only thing the sweep reads.** Strip it from a generated file and the sweep stops seeing that file, so it survives a design that does not produce it - but it is not protected: if the design still names that path, the next run rewrites the file, header and all.
 
 
@@ -299,11 +306,22 @@ Supported `type` values: `http`, `apiKey`, `oauth2`, `openIdConnect`, `mutualTLS
 
 When `openapi.securitySchemes` declares any scheme, the semantic analyzer checks every `@security(<name>)` against it, and an unknown name fails at gen time, not at deploy. With no scheme declared, any name passes and is documented as an HTTP bearer (JWT) scheme.
 
+With [`security.enforce: true`](#security-block) the server reads the same entries to find the credential, so every scheme an `@security` names must be declared, and of a type it can check: `http` with `bearer` or `basic`, `apiKey`, `oauth2` or `openIdConnect`. See [Security](/guide/security#schemes) for what each becomes.
+
+### `security.*` block
+
+Whether the generated server checks the `@security` and `@roles` of the design. See [Security](/guide/security).
+
+| Key       | Type   | Effect                                                         |
+| --------- | ------ | -------------------------------------------------------------- |
+| `enforce` | bool   | `true` checks each `@security` and `@roles` before the handler runs. `false`, the default: `@security` only documents, and `@roles` is an error. |
+| `roles`   | string | The enum whose members an `@roles` lists, as `package.Enum`, such as `account.Role`. The design must declare it. Needs `enforce: true`. |
+
 ## Runtime config (`config/config.yaml`)
 
 Generated by `craftgo gen` on first run alongside `config.go`. Read by `main.go` via `config.Load()`. Default content:
 
-The blocks a project gets follow its design: `server:` and `docs:` are absent from a project whose design declares gRPC services and no HTTP route, and `grpc:` is present only when a proto declares a service.
+The blocks a project gets follow its design: `server:` and `docs:` are absent from a project whose design declares gRPC services and no HTTP route, `grpc:` is present only when a proto declares a service, and `auth:` only when [`security.enforce`](#security-block) guards a route with a JWT scheme.
 
 ```yaml
 server:                # absent when the design's only services are gRPC ones
@@ -321,6 +339,12 @@ grpc:                  # present when a proto declares a service
   addr: ":9000"
   handlerTimeout: 0s
   reflection: true
+
+auth:                  # present when an enforced scheme takes a JWT
+  secret: ""           # set one, or the server does not start
+  issuer: my-app
+  audience: ""
+  ttl: 15m
 
 logging:
   level: info
@@ -348,7 +372,7 @@ docs:                  # absent when the design's only services are gRPC ones
 
 A key left out of `config.yaml` takes a default. `config.go`'s `defaults` sets `server.readTimeout` (`30s`) and `server.maxBodySize` (10 MiB) before the file is read, so a value in the file wins, a zero included; its `applyDefaults` fills `server.addr` (`":8080"`), `grpc.addr` (`":9000"`) and `serviceName` (the last segment of the project's import path). Every other key falls to the runtime: the switches (`otel.enabled`, `metrics.enabled`, `docs.enabled`, `strictJSON`, `compression.enabled`, `grpc.reflection`) are off; an empty `otel.exporter` keeps spans in process; an empty `metrics.exporter` serves the Prometheus scrape, with no listener unless `adminAddr` is set; the scrape path is `/metrics`; the docs use `redoc` at `/docs` and `/openapi.yaml`; logging is `info`.
 
-`config.Load` skips a key `Config` has no field for, logging a warning with yaml's `line N: field K not found in type T`, so a misspelt key leaves its setting at the default and says so. A value the runtime cannot use stops `main.go` at boot with an error naming it: an enabled signal's `otel.exporter` or `metrics.exporter` other than those below, a `metrics.path` that does not start with `/`, a `server.compression.level` outside -2 to 9, and a `docs.path` or `docs.specPath` that does not start with `/` or that the other, a health probe or a design route already serves.
+`config.Load` skips a key `Config` has no field for, logging a warning with yaml's `line N: field K not found in type T`, so a misspelt key leaves its setting at the default and says so. A value the runtime cannot use stops `main.go` at boot with an error naming it: an enabled signal's `otel.exporter` or `metrics.exporter` other than those below, a `metrics.path` that does not start with `/`, a `server.compression.level` outside -2 to 9, an `auth` block without a key or with a weak one, and a `docs.path` or `docs.specPath` that does not start with `/` or that the other, a health probe or a design route already serves.
 
 ### `server`
 
@@ -381,6 +405,23 @@ Present when a proto declares a service; see [gRPC](/guide/grpc).
 | `addr`           | string   | Listen address of the gRPC server. `":9000"`, `"127.0.0.1:9000"`, etc.   |
 | `handlerTimeout` | duration | Default deadline for unary RPCs, carried on the handler context; a shorter client deadline still wins. Streams are not bounded. `0s` = no default. |
 | `reflection`     | bool     | Serve `grpc.reflection` so `grpcurl` / `grpcui` work without the `.proto` files. Leave it off on a public listener. |
+
+### `auth`
+
+Present when [`security.enforce`](#security-block) guards a route with a scheme of `bearerFormat: JWT`. `main.go` builds the `auth.JWT` that signs and verifies tokens from it, and **a new project does not start until it has a key**: `auth: none of secret, privateKey and publicKey is set`.
+
+| Key          | Type     | Effect                                                              |
+| ------------ | -------- | ------------------------------------------------------------------- |
+| `secret`     | string   | Signs and verifies with HS256; 32 bytes or more, 48 for `HS384` and 64 for `HS512`. Not beside a PEM key. |
+| `privateKey` | string   | PEM key that signs: RSA of 2048 bits or more, ECDSA or Ed25519.     |
+| `publicKey`  | string   | PEM key that verifies. Empty: the public half of `privateKey`. Alone: tokens are verified and never signed. |
+| `algorithm`  | string   | The only algorithm a token may have. Empty: `HS256` for a secret, `RS256`, `ES256` / `ES384` / `ES512` by its curve, or `EdDSA` for a PEM key. |
+| `issuer`     | string   | Written into every token and required of every token; empty does neither. |
+| `audience`   | string   | The same, for whom a token is meant.                                |
+| `ttl`        | duration | Life of a token whose logic sets no expiry. `15m` when left out.    |
+| `leeway`     | duration | Clock difference allowed between the signer and the verifier.       |
+
+A key that is too short, or that the algorithm cannot use, stops the server at boot. See [Security](/guide/security#a-jwt).
 
 ### `logging`
 
@@ -470,7 +511,7 @@ type Config struct {
 }
 ```
 
-A project with proto services also has `GRPC GRPCConfig`, and a gRPC-only one has no `Server` or `Docs`.
+A project with proto services also has `GRPC GRPCConfig`, one with an enforced JWT scheme `Auth auth.JWTConfig`, and a gRPC-only one has no `Server` or `Docs`.
 
 Then add the matching block to `config.yaml`:
 

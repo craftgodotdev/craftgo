@@ -15,7 +15,9 @@ This page is the **HTTP** side. Event consumers have their own middleware - a di
 
 Use **runtime middleware** for cross-cutting concerns that apply globally regardless of the API contract: access log, compression, request-wide guards of your own. Tracing and metrics go in with `server.WithTelemetry` at `server.New`, and Recovery is built into the server.
 
-Use **declared middleware** when the DSL needs to know about it: what opts in, which order, how it surfaces in OpenAPI's security section.
+Use **declared middleware** when the DSL needs to know about it: what opts in, and in which order.
+
+To check who calls, declare `@security` rather than a middleware: with `security.enforce: true` the server reads the credential and refuses the request itself, and the document says the same. See [Security](/guide/security). The auth middlewares on this page are for a project without that switch, and for an `mcp` block.
 
 The rest of this page covers each in detail.
 
@@ -45,7 +47,7 @@ middleware CORS
 middleware RequestID
 ```
 
-A middleware name is global to the whole design: any package references it by its bare name (or qualified, `shared.AuthRequired`), and declaring one name in two packages is a `middleware/collision` error. `Config` and `Middlewares` name fields `ServiceContext` declares itself, so neither is a middleware name (`decl/go-name-collision`), and two names whose scaffolds write one file, as `APIKey` and `ApiKey` both write `api_key_middleware.go`, are `middleware/collision`. Declarations do not live inside a service body.
+A middleware name is global to the whole design: any package references it by its bare name (or qualified, `shared.AuthRequired`), and declaring one name in two packages is a `middleware/collision` error. `Config` and `Middlewares` name fields `ServiceContext` declares itself, so neither is a middleware name (`decl/go-name-collision`), nor is `Security` with `security.enforce: true` (`middleware/collision`), and two names whose scaffolds write one file, as `APIKey` and `ApiKey` both write `api_key_middleware.go`, are `middleware/collision`. Declarations do not live inside a service body.
 
 Codegen produces:
 
@@ -219,7 +221,7 @@ service Secured {
 
 The combine semantic is **clear-then-append**: `@ignoreMiddleware` clears the inherited chain, then any method-level `@middlewares(...)` decorators append to the now-empty chain.
 
-`@ignoreMiddleware` takes no arguments. Pair it with `@ignoreSecurity` / `@ignoreTags` to drop those inherited chains too. On an `extend service` block it applies to every method of the block, as if each method wrote it: the primary service's chain is dropped, and the block's own `@middlewares(...)` start the chain afresh.
+`@ignoreMiddleware` takes no arguments. Pair it with `@ignoreSecurity` / `@ignoreTags` to drop those inherited chains too: `@ignoreMiddleware` leaves the check of an enforced `@security` in place. On an `extend service` block it applies to every method of the block: the primary service's chain is dropped, and the block's own `@middlewares(...)` start the chain afresh. A method of such a block may write its own, which drops the block's chain too; two at one place are `decorator/duplicate`.
 
 ## Middleware order at runtime
 
@@ -231,8 +233,9 @@ For a request to a method like `DeleteUser` above, the chain executes outermost-
 [runtime] CORS, when srv.SetCORS is set - it answers a preflight here
 [runtime] srv.Use middleware in declaration order
 [runtime] @timeout / @maxBodySize (server.WithLimits), else the server's default handler timeout and body cap
-[DSL]     service-level @middlewares in declaration order  } the per-route mws routes.go
-[DSL]     method-level @middlewares appended                } passes to srv.Handle
+[DSL]     @security, then @roles, with security.enforce     } the per-route mws routes.go
+[DSL]     service-level @middlewares in declaration order  } passes to srv.Handle
+[DSL]     method-level @middlewares appended                }
 [handler] decode body, validate, call logic, encode response
 ```
 
@@ -261,7 +264,7 @@ func (l *GetUserService) GetUser(req *types.GetUserReq) (*types.User, error) {
 }
 ```
 
-Use a typed key (`type ctxKey int`) to avoid stringly-typed lookups.
+Use a typed key (`type ctxKey int`) to avoid stringly-typed lookups. The caller an enforced `@security` accepted is there already, for a middleware and the logic alike: [`security.From(ctx)`](/guide/security#reading-the-caller).
 
 ## What declared middleware is not
 

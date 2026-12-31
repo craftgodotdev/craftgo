@@ -78,12 +78,15 @@ pb code with the plugins' own header), and `openapi.yaml` with
 
 The generated code is written against two packages you import, `pkg/server`
 and `pkg/events`; the scaffolds also use `pkg/log` and `pkg/telemetry`, the
-routes of an `mcp` block `pkg/mcp`, and the gRPC half `pkg/rpc`.
+routes of an `mcp` block `pkg/mcp`, those with an enforced `@security`
+`pkg/auth`, and the gRPC half `pkg/rpc`.
 
 - **`pkg/server`** wraps `*http.ServeMux`. Routes register with Go 1.22 pattern
   syntax, middleware is plain `func(http.Handler) http.Handler`, and the
   built-ins (access log, recovery, CORS, compression, timeouts) are ordinary
   middleware. See [Runtime](/guide/runtime).
+- **`pkg/auth`** refuses a request that fails the `@security` or the `@roles` of
+  its route, and signs and verifies JWTs. See [Security](/guide/security).
 - **`pkg/mcp`** answers AI clients on the route of an `mcp` block, and runs
   the generated handler of the tool, prompt or resource a client asks for. See [MCP](/guide/mcp).
 - **`pkg/events`** is the event runtime: the `Bus`, the descriptors generated
@@ -105,7 +108,7 @@ Generated files split into two kinds, and the split is the whole workflow.
 | `internal/routes/routes.go`, `internal/routes/<svc>/routes.go` | `svccontext/svccontext.go` |
 | `internal/events/<pkg>/events.go` | `config/config.go`, `config.yaml`, `example.config.yaml` |
 | `internal/wiring/wiring.go`, `internal/wiring/grpc.go` | `main.go` |
-| `internal/grpc/<svc>/*.go`, `internal/pb/<dir>/*.go` | |
+| `internal/grpc/<svc>/*.go`, `internal/pb/<dir>/*.go` | `internal/security/*.go` |
 | `svccontext/middlewares.go` | |
 | `docs/openapi.yaml` | |
 

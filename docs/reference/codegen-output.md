@@ -42,13 +42,17 @@ internal/
 │   └── <svc>/routes.go          REGEN - per-service RegisterRoutes
 ├── middleware/
 │   └── <name>_middleware.go     GEN-ONCE - one per declared middleware
+├── security/                    GEN-ONCE - with security.enforce
+│   ├── <scheme>_security.go     one per scheme that guards a route
+│   ├── principal.go             the caller, and From to read it
+│   └── roles.go                 decides on @roles, present while a method has one
 └── wiring/
     ├── wiring.go                REGEN - the single Register call main.go makes
     └── grpc.go                  REGEN - RegisterGRPC, present while a proto declares a service
 
 svccontext/
 ├── svccontext.go                GEN-ONCE - your dependency container
-└── middlewares.go               REGEN - typed middleware fields
+└── middlewares.go               REGEN - typed middleware fields, and the Security struct
 
 config/                          GEN-ONCE - runtime config loader
 ├── config.go
@@ -142,7 +146,7 @@ The code `protoc-gen-go` and `protoc-gen-go-grpc` write for every `.proto` under
 
 ### `routes/` (regen)
 
-`routes/<svc>/routes.go` registers each method on the mux via `srv.Handle("VERB /path", transport.X(svcCtx), mws...)`, applying declared middleware. `routes/routes.go` is the umbrella that calls every per-service `RegisterRoutes`.
+`routes/<svc>/routes.go` registers each method on the mux via `srv.Handle("VERB /path", transport.X(svcCtx), mws...)`, applying declared middleware. With `security.enforce` a guarded method has `auth.Require(...)` ahead of its middlewares, with the schemes and roles of its [`@security` and `@roles`](/guide/security#what-is-generated). `routes/routes.go` is the umbrella that calls every per-service `RegisterRoutes`.
 
 The `routes.go` of an `mcp` block registers its one route, `srv.Handle("POST /path", mcp.Handler(srv, info, members...), mws...)`, with an `mcp.Tool`, `mcp.Prompt` or `mcp.Resource` for every member of the block, those of its `extend mcp` blocks included. A tool has the JSON Schema of its arguments as `InputSchema` and, with an `ask`, that of its form as `FormSchema`; a prompt has its `Arguments`, and a resource its `URI` and its `MIMEType`, `text/plain` or `application/json` - see [MCP](/guide/mcp#what-is-generated).
 
@@ -155,7 +159,8 @@ func Register(ctx context.Context, srv *server.Server, svcCtx *svccontext.Servic
 ```
 
 It registers every service's routes and fails at startup for every middleware
-the design applies that `svcCtx` leaves nil, naming the line that would assign it -
+the design applies that `svcCtx` leaves nil, and every field of `svcCtx.Security`
+a guard needs, naming the line that would assign it -
 a nil middleware is skipped by the chain rather than called, so without the
 check the guarantee the design makes is silently missing. The returned shutdown
 runs beside `srv.Stop`. The body changes with the design; the signature does
@@ -174,7 +179,13 @@ It registers every proto service's `Server` on `srv`.
 
 ### `svccontext/` (gen-once + regen)
 
-`svccontext.go` is your dependency container - add DB handles, clients, config here. `middlewares.go` (regen) declares the typed middleware fields so `@middlewares(Auth)` has a `svcCtx.Auth` to resolve against.
+`svccontext.go` is your dependency container - add DB handles, clients, config here. `middlewares.go` (regen) declares the typed middleware fields so `@middlewares(Auth)` has a `svcCtx.Auth` to resolve against. With `security.enforce` it also declares `Security`, a struct with a field per scheme that guards a route and `Roles` while a method has an `@roles`; a design with a JWT scheme gets a `JWT *auth.JWT` in `svccontext.go`, for the method that signs tokens.
+
+### `security/` (gen-once)
+
+Written with [`security.enforce: true`](/guide/configuration#security-block). `<scheme>_security.go` holds `New<Scheme>Security()`, which returns the `auth.Verifier` that checks the credential of the scheme, or an `auth.BasicVerifier` for HTTP basic; for a JWT scheme it takes the `*auth.JWT` and turns claims into the caller. `principal.go` declares `Principal`, that caller, and `From(ctx)`, which reads it. `roles.go` holds `NewRoles()`, which decides whether the caller may call a method with an `@roles`.
+
+Each lets no request in until you write it: a scheme answers 501, `NewRoles` 403. A scaffold whose scheme is gone stays, as a middleware's does. See [Security](/guide/security).
 
 ### `docs/openapi.yaml` (regen)
 
@@ -182,7 +193,7 @@ The OpenAPI 3.1 document - paths, component schemas, parameters, request bodies,
 
 ### `main.go` (gen-once)
 
-Wires the `ServiceContext`, the `server.Server`, route registration, middleware, logging/metrics/otel, and the listener. With a proto service it also builds the `rpc.Server`, its interceptors and `wiring.RegisterGRPC`; a design of protos alone boots the gRPC listener only. Each listener binds before it logs the address it holds, the real port of a `:0` included; one that cannot bind, or stops serving, shuts the rest down as a signal does, and the process exits 1. On SIGINT or SIGTERM every listener stops at once and drains within one 5s budget, a drain the budget cuts short is logged, and the telemetry flush comes last. Yours to customize - add a flag, change the listen address, register an extra middleware.
+Wires the `ServiceContext`, the `server.Server`, route registration, middleware, logging/metrics/otel, and the listener. With a proto service it also builds the `rpc.Server`, its interceptors and `wiring.RegisterGRPC`; a design of protos alone boots the gRPC listener only. Each listener binds before it logs the address it holds, the real port of a `:0` included; one that cannot bind, or stops serving, shuts the rest down as a signal does, and the process exits 1. On SIGINT or SIGTERM every listener stops at once and drains within one 5s budget, a drain the budget cuts short is logged, and the telemetry flush comes last. With `security.enforce` it assigns each field of `svc.Security` from its scaffold, and for a JWT scheme builds the `auth.JWT` from the `auth:` block of `config.yaml`, exiting while that has no key. Yours to customize - add a flag, change the listen address, register an extra middleware.
 
 ### `events/<pkg>/events.go` (regen)
 

@@ -302,7 +302,8 @@ The errors the framework writes itself - 400 for a request that fails decoding,
 binding or validation, 404, 405, 413 for a body over its cap, 500 for a panic or
 an untyped error, 504 for a deadline - are JSON `{"message": "..."}` at their
 status and are not in the document, which lists each operation's success
-response and its `@errors` only.
+response, its `@errors` and the refusals of an [enforced `@security`](#security-schemes)
+only.
 
 ## Response headers
 
@@ -358,7 +359,38 @@ service Users {
 }
 ```
 
-The spec carries the security requirement; runtime enforcement is your middleware's job.
+Without `security.enforce` in the manifest that is all: the document carries the requirement, and checking the credential is a middleware's job.
+
+With `security.enforce: true` the [server checks it](/guide/security), and the document says exactly what it checks:
+
+- An operation whose service and method each have an `@security` lists **one requirement with the schemes of both**, as a request must pass both places. Without the switch it lists them apart, as alternatives.
+- A requirement no request can meet, as two of its schemes ride in the same header, query parameter or cookie, is left out. Of a service with `@security(user)` and `@security(staff)`, both `http` `bearer`, and a method with `@security(staff)`, the operation lists `staff` alone.
+- The names of an `@roles` are in the requirement, as the values that go over the wire. A scheme of type `oauth2` or `openIdConnect` has scopes there, so an operation with one lists the roles under `x-roles`. The document has one list for the operation, with the names of every place's `@roles`, although a request must pass each.
+- A guarded operation has a 401 response, and one with an `@roles` a 403, unless its `@errors` describes that status already.
+
+```craftgo
+@security(bearer)
+service Orders {
+    @security(opsToken)
+    @roles(Admin)
+    delete Purge /orders/{id} { request OrderRef }
+}
+```
+
+```yaml
+responses:
+  "204":
+    description: No Content
+  "401":
+    description: Unauthorized
+  "403":
+    description: Forbidden
+security:
+- bearer:
+  - admin
+  opsToken:
+  - admin
+```
 
 ## Hidden endpoints
 

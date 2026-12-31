@@ -10,6 +10,7 @@ A craftgo project keeps the contract under `design/` and the generated code unde
 | Codegen config             | `design/craftgo.design.yaml`                            |
 | Business logic             | `internal/service/<service>/<method>.go`            |
 | Middleware implementations | `internal/middleware/<name>_middleware.go`              |
+| Credential and role checks | `internal/security/*.go`                                |
 | Custom config fields       | `config/config.go`                                      |
 | Runtime values             | `config/config.yaml`                                    |
 
@@ -25,6 +26,7 @@ A craftgo project keeps the contract under `design/` and the generated code unde
 | `docs/openapi.yaml`        | yes                   |
 | `internal/service/`          | gen-once              |
 | `internal/middleware/`     | gen-once              |
+| `internal/security/`       | gen-once              |
 | `svccontext/svccontext.go` | gen-once              |
 | `config/`                  | gen-once              |
 | `main.go`                  | gen-once              |
@@ -66,12 +68,16 @@ my-app/
 │   ├── wiring/
 │   │   ├── wiring.go                    the single Register call main.go makes
 │   │   └── grpc.go                      RegisterGRPC, while a proto declares a service
-│   └── middleware/
-│       └── auth_required_middleware.go  gen-once stub per declared middleware
+│   ├── middleware/
+│   │   └── auth_required_middleware.go  gen-once stub per declared middleware
+│   └── security/                        gen-once, with security.enforce
+│       ├── bearer_security.go           checks the credential of a scheme - YOU FILL
+│       ├── principal.go                 the caller, for your logic to read
+│       └── roles.go                     decides on @roles - YOU FILL
 │
 ├── svccontext/
 │   ├── svccontext.go                    gen-once dependency container
-│   └── middlewares.go                   generated middleware fields
+│   └── middlewares.go                   generated middleware and security fields
 │
 ├── config/                              gen-once
 │   ├── config.go                        Go struct + loader
@@ -86,7 +92,7 @@ my-app/
 └── go.sum
 ```
 
-A package's `types/` folder holds `enums.go` only when it declares an enum and `errors.go` only when it declares an error; `events/`, `pb/`, `grpc/` and `middleware/` appear when the design declares events, protos and middlewares.
+A package's `types/` folder holds `enums.go` only when it declares an enum and `errors.go` only when it declares an error; `events/`, `pb/`, `grpc/` and `middleware/` appear when the design declares events, protos and middlewares, and `security/` when [`security.enforce`](/guide/security) guards a route.
 
 An `mcp` block takes the folders a service takes, with one file per tool, prompt or resource; its `routes.go` registers the one route that serves them all.
 
@@ -123,6 +129,7 @@ These files are written when missing and never touched again:
 
 - `internal/service/<svc>/<method>.go` - business logic stub
 - `internal/middleware/<name>_middleware.go` - middleware stub
+- `internal/security/<scheme>_security.go`, `principal.go` and `roles.go` - what checks a credential, the caller, and what decides on `@roles`
 - `svccontext/svccontext.go` - dependency container
 - `config/config.go` - config struct + loader
 - `config/config.yaml` - local config values
@@ -130,6 +137,8 @@ These files are written when missing and never touched again:
 - `main.go` - entry point
 
 You own these. The framework leaves them alone.
+
+With `security.enforce: true` and a JWT scheme, the server does not start until `auth.secret` or a PEM key is set in `config.yaml`, and the scaffolds in `internal/security/` let no request in until you write them: a scheme answers 501, the role function 403. See [Security](/guide/security#what-is-generated).
 
 ## Events layout
 
@@ -173,6 +182,7 @@ output:
   routes:     ./internal/routes
   service:      ./internal/service
   middleware: ./internal/middleware
+  security:   ./internal/security
   svccontext: ./svccontext/svccontext.go
   openapi:    ./docs/openapi.yaml
   config:     ./config
@@ -195,7 +205,7 @@ rm -rf internal/types internal/transport internal/routes docs/openapi.yaml
 craftgo gen design
 ```
 
-Gen-once files (`internal/service/`, `internal/middleware/`, `svccontext/`, `config/`, `main.go`) survive `rm`-and-regen because craftgo only writes them when missing.
+Gen-once files (`internal/service/`, `internal/middleware/`, `internal/security/`, `svccontext/`, `config/`, `main.go`) survive `rm`-and-regen because craftgo only writes them when missing.
 
 ## Multiple packages
 

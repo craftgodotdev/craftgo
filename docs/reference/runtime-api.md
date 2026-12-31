@@ -941,6 +941,65 @@ The [`http access`](#built-in-middleware) line of the route has these fields mor
 | `resource`, `resource_status` | The same for a resource that ran. |
 | `mcp_error` | The code of the protocol's error, for a message that got one. |
 
+## Auth runtime
+
+`github.com/craftgodotdev/craftgo/pkg/auth` checks the `@security` and `@roles` of a design with [`security.enforce: true`](/guide/security). The generated `routes.go` puts `Require` on each guarded route; the scaffolds in `internal/security/` hold the verifiers and the role function. A design without the switch, or the route of an `mcp` block, can use the package in a middleware of its own.
+
+```go
+func Require(reqs ...Requirement) server.Middleware
+func Any(reqs ...Requirement) Requirement
+func All(reqs ...Requirement) Requirement
+```
+
+`Require` lets a request through when it meets every requirement, asked in the order given; the generated code has the schemes first, then the roles. `Any` is met by the first of its requirements that passes, `All` by all of them. These are the requirements:
+
+| Requirement | Met by |
+|---|---|
+| `Bearer(v Verifier)` | A token in `Authorization: Bearer` that `v` accepts. |
+| `Basic(v BasicVerifier)` | A username and a password in `Authorization: Basic`. |
+| `Header(name, v)`, `Query(name, v)`, `Cookie(name, v)` | A key in the header, query parameter or cookie `name`. |
+| `Roles[R].Of(roles ...R)` | A caller for whom the role function returns nil. |
+
+```go
+type Verifier      func(r *http.Request, credential string) (any, error)
+type BasicVerifier func(r *http.Request, username, password string) (any, error)
+type Roles[R any]  func(r *http.Request, roles []R) error
+```
+
+A verifier returns the caller, nil when the credential names none, or an error that refuses the request. It is not called for a request without its credential. The caller of the request is the first one a verifier named. A nil `Verifier`, `BasicVerifier` or `Roles` refuses every request.
+
+| Function | Description |
+|---|---|
+| `JWTVerifier[P](j *JWT, fn func(r *http.Request, c *Claims) (P, error)) Verifier` | Verifies the token with `j`, then has `fn` turn its claims into the caller. |
+| `StaticKey(key string) Verifier` | Accepts that one key, compared in constant time, and names no caller. An empty `key` accepts nothing. |
+| `StaticBasic(username, password string) BasicVerifier` | The same for one username and password; either may be empty, but not both. |
+| `HashKey(key string) string` | The SHA-256 of a key in hex, to store and look a key up by. For keys made at random, not for passwords. |
+| `Equal(a, b string) bool` | Compares in constant time. Two empty strings are equal, so refuse an unset secret before the call. |
+| `RoleCheck[P, R](fn func(r *http.Request, p P, roles []R) error) Roles[R]` | Asks `fn` about the caller; without a caller of type `P` the answer is `ErrForbidden`. |
+| `PrincipalFrom[T](ctx context.Context) (p T, ok bool)` | The caller, when it is a `T`. The generated `security.From` calls it. |
+| `WithPrincipal(ctx context.Context, p any) context.Context` | A context with the caller `p`, for a test or a guard of your own. |
+
+### JWT
+
+```go
+func NewJWT(cfg JWTConfig) (*JWT, error)
+func (j *JWT) Sign(c Claims) (token string, expiresAt time.Time, err error)
+func (j *JWT) Verify(token string) (*Claims, error)
+```
+
+`JWTConfig` is the [`auth:` block](/guide/configuration#auth) of `config.yaml`, and `NewJWT` fails on a key that is missing, too weak or no match for the algorithm. `Claims` has `Subject`, `ID`, `IssuedAt`, `ExpiresAt` and `Extra`, a map for the claims of your own; the registered ones (`iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`) are refused in it. A number in `Extra` comes back as a `float64`. `Sign` sets `IssuedAt`, and `ExpiresAt` from the `ttl` when the claims have none. `Verify` takes the one algorithm of the config and requires an expiry, and the issuer and the audience when the config has them.
+
+### Refusals
+
+| Error | Answer |
+|---|---|
+| `ErrMissing`, `ErrInvalid`, `ErrExpired` | 401 `{"message":"unauthorized"}` |
+| `ErrForbidden` | 403 `{"message":"forbidden"}` |
+| Another error with an `HTTPStatus()`, such as one of the design | Its own status and body |
+| Any other | 500 `{"message":"internal server error"}`, logged |
+
+An error that wraps one of the four is answered as it is, and its text stays off the wire. A 401 carries the `WWW-Authenticate` of the schemes that failed. `SetHandleFailure(func(w http.ResponseWriter, r *http.Request, err error))` replaces, for the whole process, what writes the answer; nil restores the default, `server.WriteError`.
+
 ## Related packages
 
 - `pkg/log` - the structured `Logger` interface and default zap-backed implementation. `log.SetLevel(level)` / `log.GetLevel()` retune the process-wide level (shared by the server and generated logic); `log.SetDefault` / `log.Default` swap or read the package-level logger. `log.Follow()` returns a logger that writes each line - and each line of the loggers its `With` and `WithContext` return - through the `log.Default()` of that moment. `log.SetDefault` given a `Follow` logger installs the logger it writes through at that call, its `With` fields and context included; a logger that writes through one, as a wrapper around it does, cannot be the default, since its lines would come back to it.

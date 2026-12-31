@@ -4,7 +4,7 @@ Decorators attach metadata to declarations and fields. Every decorator starts wi
 
 ## At a glance
 
-57 decorators, grouped by where they apply. Each decorator declares one or more **sites** (file, type, field, service, method, ...) and an **argument shape** (none, string, number, ident, list, ...). Using a decorator at the wrong site or with the wrong arguments fires a diagnostic with the line and column. A decorator is never another decorator's argument: `@doc(@minLength(1))` is a parse error (`a decorator cannot be an argument of @doc`).
+58 decorators, grouped by where they apply. Each decorator declares one or more **sites** (file, type, field, service, method, ...) and an **argument shape** (none, string, number, ident, list, ...). Using a decorator at the wrong site or with the wrong arguments fires a diagnostic with the line and column. A decorator is never another decorator's argument: `@doc(@minLength(1))` is a parse error (`a decorator cannot be an argument of @doc`).
 
 ```craftgo
 @version("1.0.0")              // file
@@ -596,15 +596,35 @@ Within a single decorator the idents are AND-combined (the operation requires ev
 ```craftgo
 @security(bearer)
 service UserService {
-    @security(oauth2)
+    @security(opsToken)
     post CreateUser /users { ... }
 }
 ```
 
 > [!IMPORTANT]
-> **`@security` is OpenAPI metadata only - it does NOT enforce anything at runtime.** The decorator drives the `security` block in the generated OpenAPI spec so SDKs and Swagger UI know what the operation expects; no middleware is auto-attached, no header is auto-checked. Pair `@security(Bearer)` with an `AuthRequired` (or equivalent) middleware to actually verify the credential.
+> **`@security` stops nobody unless the manifest says `security.enforce: true`.** Without that switch it only drives the `security` block of the generated OpenAPI document, so SDKs and Swagger UI know what the operation expects; no header is checked. With it, the generated server checks each scheme before the handler runs, through a verifier your project writes. See [Security](/guide/security).
 
-`@ignoreSecurity` on a method clears the inherited service-level `@security` chain - useful for a single public endpoint (liveness probe, etc.) inside an otherwise-protected service.
+With the switch, a request must pass the `@security` of the service **and** that of the `extend` block and the method, each place that has one. Without it, the document lists those of different places as alternatives, as it does several at one place.
+
+`@ignoreSecurity` on a method clears the inherited `@security` and `@roles` - useful for a single public endpoint (liveness probe, etc.) inside an otherwise-protected service.
+
+### `@roles(A, B, ...)`
+
+The roles a caller of the method may have, by the names of their members in the enum that `security.roles` in the manifest names. The server hands the list and the caller to a function of your project, which decides whether the request goes on; a refusal is a 403.
+
+| Sites | service, method |
+| -------- | -------- |
+| Args  | variadic ident list (one or more members of the roles enum) |
+
+```craftgo
+@security(bearer)
+service Orders {
+    @roles(Admin, Seller)
+    post Refund /orders/{id}/refund { ... }
+}
+```
+
+A place takes one `@roles`, and the function is asked about the list of each place on its own, the service's first. It needs `security.enforce: true` and an `@security` on the same method or above it. The document puts the roles in the operation's [security requirement](/guide/openapi#security-schemes). See [Security](/guide/security#roles).
 
 ### `@hidden`
 
@@ -650,7 +670,7 @@ On a member of an `mcp` block, or on an `extend mcp` block for each member of it
 
 ### Service-level decorators and inheritance
 
-Service-level decorators (`@prefix`, `@group`, `@tags`, `@security`, service-level `@middlewares`) declared on the primary `service { ... }` block apply to every method inside. Method-level decorators of the same kind **append** to the inherited chain:
+Service-level decorators (`@prefix`, `@group`, `@tags`, `@security`, `@roles`, service-level `@middlewares`) declared on the primary `service { ... }` block apply to every method inside. Method-level decorators of the same kind **append** to the inherited chain:
 
 ```craftgo
 @prefix("/v1")
@@ -669,7 +689,7 @@ service UserService {
 
 `GetUser` runs `[AuthRequired]` with tags `["users"]`. `PurgeUser` runs `[AuthRequired, AdminOnly]` with tags `["users", "admin"]` - the method-level decorators append, not replace.
 
-Appending means a name stated at two levels would otherwise appear twice. Middlewares, tags, and security requirements are each **deduplicated**, keeping the first (outermost) occurrence: re-stating `@middlewares(AuthRequired)` on an `extend` block of an already-`AuthRequired` service leaves the chain `[AuthRequired]`, not `[AuthRequired, AuthRequired]`, so the middleware still runs exactly once per request.
+Appending means a name stated at two levels would otherwise appear twice. Middlewares, tags, and security requirements are each **deduplicated**, keeping the first (outermost) occurrence: re-stating `@middlewares(AuthRequired)` on an `extend` block of an already-`AuthRequired` service leaves the chain `[AuthRequired]`, not `[AuthRequired, AuthRequired]`, so the middleware still runs exactly once per request. The `@roles` lists of the places are never merged: a request must pass each.
 
 #### `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags`
 
@@ -698,7 +718,7 @@ The combine semantic is **clear-then-append**:
 
 So `@ignoreMiddleware` + `@middlewares(Audit)` = method chain is exactly `[Audit]` (no inherited Auth). This is the **reset-and-replace** pattern - useful when one endpoint needs a completely different chain instead of the default.
 
-The `@ignore*` decorators take no arguments. Repeating them is a `decorator/duplicate` error. On an `extend service` block they apply to every method of the block, as if each method wrote them: the primary service's chain is dropped, and the block's own `@X(...)` decorators start the chain afresh.
+The `@ignore*` decorators take no arguments. `@ignoreSecurity` drops the inherited `@security` and `@roles`. On an `extend service` block they apply to every method of the block: the primary service's chain is dropped, and the block's own `@X(...)` decorators start the chain afresh. A method of such a block may write one as well, which drops the block's chain too; two of one kind at one place are a `decorator/duplicate` error.
 
 When the service is split across an `extend service` block, `@ignore*` clears the **combined** inherited chain - both decorators on the primary `service { ... }` declaration AND decorators on the `extend service` block. A method that opts out walks back to an empty chain regardless of which side of the split introduced the inheritance.
 
@@ -731,7 +751,7 @@ Methods inside an `extend` block inherit the **block's own** decorators in addit
 
 #### Rules for `extend service` decorators
 
-- Only **method-level-applicable** decorators are valid on an `extend service` block - any decorator a method takes, such as `@middlewares`, `@security`, `@tags`, `@timeout` or `@errors`, which every method of the block inherits (the repeatable `@middlewares`, `@security`, `@tags` and `@errors` append to a method's own; a method that restates another one is `decorator/duplicate`) - plus `@group`, which groups that block's own methods on disk. `@prefix` is primary-only and `@operationId` names a single operation, so either produces `service/extend-decorator-not-method` if put on extend.
+- Only **method-level-applicable** decorators are valid on an `extend service` block - any decorator a method takes, such as `@middlewares`, `@security`, `@tags`, `@timeout` or `@errors`, which every method of the block inherits (`@middlewares`, `@security`, `@roles`, `@tags` and `@errors` add to a method's own, and a method may write an `@ignore*` its block has; a method that restates another one is `decorator/duplicate`) - plus `@group`, which groups that block's own methods on disk. `@prefix` is primary-only and `@operationId` names a single operation, so either produces `service/extend-decorator-not-method` if put on extend.
 - The primary service declaration must exist in the same package. A cross-package extend produces `service/extend-orphan`, related to the primary's declaration; with no primary anywhere the error is `extend service "<Name>" has no primary declaration`. To extend a service from another package, move the extend file into the primary's folder or rename the extend block to a new service.
 - `extend mcp` follows the same rules with the decorators a member in it takes, but for `@doc` and `@summary`, which would give every member of the block the same text. A member gets those its kind takes, so `@errors` on a block that holds a tool and a prompt is for the tool. Extending a `service` as `mcp`, or the reverse, is `service/extend-orphan` too.
 
@@ -739,7 +759,7 @@ Methods inside an `extend` block inherit the **block's own** decorators in addit
 
 | Setup                                                | Result | Notes                                                 |
 | ---------------------------------------------------- | ------ | ----------------------------------------------------- |
-| `@middlewares` / `@security` / `@tags` on extend     | yes    | Method-level-applicable decorators on extend OK       |
+| `@middlewares` / `@security` / `@roles` / `@tags` on extend | yes | Method-level-applicable decorators on extend OK       |
 | `@prefix` on extend                                  | no     | `service/extend-decorator-not-method` - move to primary |
 | `@operationId` on extend                             | no     | `service/extend-decorator-not-method` - put it on each method |
 | `@group` on extend                                   | yes    | groups that block's methods under their own folder |
@@ -747,13 +767,14 @@ Methods inside an `extend` block inherit the **block's own** decorators in addit
 | Multiple extend blocks targeting the same service    | yes    | Each block's decorators apply only to its own methods  |
 | `@ignoreMiddleware` on a method inside extend        | yes    | Clears extend-block + primary middleware chain        |
 | `@ignoreMiddleware` on an extend block               | yes    | Clears the primary chain for each method of the block |
+| `@ignoreMiddleware` on an extend block and its method | yes   | The method's clears the block's chain as well         |
 | `@hidden` on an extend block                         | yes    | Leaves each method of the block out of OpenAPI        |
 
 ## Method decorators
 
 ### `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags`
 
-Opt the current method out of the inherited service-level chain for the matching decorator. Useful for public endpoints (probes, sign-up, login) inside an otherwise-authenticated service, or for an admin method that needs a completely different middleware chain than the service default.
+Opt the current method out of the inherited service-level chain for the matching decorator, `@ignoreSecurity` out of `@roles` too. Useful for public endpoints (probes, sign-up, login) inside an otherwise-authenticated service, or for an admin method that needs a completely different middleware chain than the service default.
 
 | Sites | method |
 | -------- | -------- |
@@ -1037,6 +1058,7 @@ Wrong-site placement (`@prefix` on a field, `@length` on a number) fires `decora
 - [Decorator Registry](/reference/decorator-registry) - the full lookup table (levels, args, effect)
 - [Validators](/guide/validators) for runtime semantics
 - [Middleware](/guide/middleware) for `@middlewares` and middleware declaration
+- [Security](/guide/security) for `@security` and `@roles` checked by the server
 - [Errors](/guide/errors) for `@errors` and the category-to-status mapping
 - [MCP](/guide/mcp) for the decorators of tools, prompts and resources at work
 - [llms.md](/llms) for a single-page consolidated dump

@@ -7,6 +7,42 @@ breaking change to the DSL or the generated layout bumps the major version.
 
 ## [Unreleased]
 
+### Added
+
+- **The server checks `@security` and `@roles`.** `security.enforce: true` in
+  the manifest puts a guard on each route whose method, `extend` block or
+  service has an `@security`: it reads the credential where
+  `openapi.securitySchemes` says it rides, answers 401 without a good one,
+  and gives the logic the caller. The names of one `@security` are all
+  required, several at one place are alternatives, and a request must pass
+  every place that has one; `@ignoreSecurity` drops what a method inherits.
+  The new `@roles(Admin, Seller)` lists members of the enum `security.roles`
+  names, and a function of the project decides on the list, 403 when it
+  refuses. `craftgo gen` writes a gen-once scaffold per scheme, one for the
+  roles and the `Principal` under `output.security`
+  (`./internal/security`), each letting no request in until it is written,
+  and `wiring.Register` fails naming a scheme `main.go` does not assign. The
+  document lists the schemes of all places as one requirement, with the names
+  of the roles, leaves out a requirement no request can meet, and has the 401
+  and 403. A method that no request could call, and a `security.roles` that
+  names no enum of the design, are errors. The editor completes, shows, finds
+  and renames the names in an `@roles`. Without the switch `@security`
+  documents a route as before, and `@roles` is an error. See the Security
+  guide and `example/auth`.
+- **`pkg/auth`**, the runtime of that guard: `Require` with `Bearer`, `Basic`,
+  `Header`, `Query` and `Cookie`, combined by `Any` and `All`; `NewJWT`, which
+  signs and verifies tokens with the key of the new `auth:` block of
+  `config.yaml`; `StaticKey`, `StaticBasic` and `HashKey` for fixed
+  credentials and API keys; `SetHandleFailure` to render a refusal.
+
+### Changed
+
+- **A method may repeat an `@ignore*` of its `extend` block.**
+  `@ignoreMiddleware`, `@ignoreSecurity` or `@ignoreTags` on both was
+  `decorator/duplicate`, in a design without `security.enforce` too; the
+  method's now drops what the block adds, as the block's drops what the
+  service has. Two at one place are still a duplicate.
+
 ## [1.12.0] - 2026-12-24 [UTC+7]
 
 ### Added
