@@ -62,7 +62,7 @@ func main() {
 	// or a secret too short for its algorithm, stops the boot.
 	jwt, err := auth.NewJWT(cfg.Auth)
 	if err != nil {
-		log.Default().Error("auth", log.Err(err))
+		log.Default().Error("read the JWT key from the auth: block of the config file", log.Err(err))
 		os.Exit(1)
 	}
 	svc.JWT = jwt

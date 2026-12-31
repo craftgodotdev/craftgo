@@ -15,6 +15,7 @@ func NewProviderSecurity() auth.BasicVerifier {
 	return func(r *http.Request, username, password string) (any, error) {
 		// TODO: return the *Principal the credential names, nil for none; an error, such as
 		// auth.ErrInvalid, refuses the request.
+		// For one fixed credential, return auth.StaticBasic(...) instead of this function.
 		return nil, server.ErrNotImplemented
 	}
 }

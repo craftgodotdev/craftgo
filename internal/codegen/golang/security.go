@@ -136,6 +136,14 @@ func (sc securityScheme) Verifier() string {
 	return "Verifier"
 }
 
+// Static is the function of pkg/auth that checks sc's credential against one fixed value.
+func (sc securityScheme) Static() string {
+	if sc.Kind() == semantic.SchemeBasic {
+		return "StaticBasic"
+	}
+	return "StaticKey"
+}
+
 // Summary describes sc as openapi.securitySchemes declares it: `http bearer`, `apiKey in header
 // X-Ops-Token`.
 func (sc securityScheme) Summary() string {

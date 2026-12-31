@@ -15,6 +15,7 @@ func NewPartnerKeySecurity() auth.Verifier {
 	return func(r *http.Request, key string) (any, error) {
 		// TODO: return the *Principal the credential names, nil for none; an error, such as
 		// auth.ErrInvalid, refuses the request.
+		// For one fixed credential, return auth.StaticKey(...) instead of this function.
 		return nil, server.ErrNotImplemented
 	}
 }
