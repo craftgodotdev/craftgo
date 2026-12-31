@@ -150,6 +150,27 @@ func TestBasePathDiagnosticsShowOnTheManifest(t *testing.T) {
 	}
 }
 
+// A security.roles that names no enum shows on the manifest while no @roles
+// uses it, and clears once the design declares the enum.
+func TestRolesEnumDiagnosticShowsOnTheManifest(t *testing.T) {
+	path := manifestProject(t, rolesManifest, "package account\n")
+	manifest := filepath.Join(filepath.Dir(path), "craftgo.design.yaml")
+	conn := &recordingConn{}
+	s := &server{docs: map[uri.URI]string{}, conn: conn}
+	s.publishDiagnostics(context.Background(), uri.File(path), readFileT(t, path))
+	got, _ := conn.lastPublished(uri.File(manifest))
+	if len(got) != 1 || got[0].Severity != protocol.DiagnosticSeverityError || !strings.Contains(got[0].Message, `security.roles names "account.Role"`) {
+		t.Errorf("manifest diagnostics = %+v, want the one security.roles error", got)
+	}
+	if got, _ := conn.lastPublished(uri.File(path)); len(got) != 0 {
+		t.Errorf("design file diagnostics = %+v, want none", got)
+	}
+	s.publishDiagnostics(context.Background(), uri.File(path), "package account\nenum Role { Admin }\n")
+	if got, _ := conn.lastPublished(uri.File(manifest)); got == nil || len(got) != 0 {
+		t.Errorf("manifest diagnostics with the enum = %+v, want an empty list", got)
+	}
+}
+
 // A manifest edited so it no longer loads shows the error in place of its
 // warnings, and one fixed while no design file is open is cleared.
 func TestManifestDiagnosticsFollowTheManifest(t *testing.T) {

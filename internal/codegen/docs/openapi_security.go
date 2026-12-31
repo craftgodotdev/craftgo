@@ -48,17 +48,19 @@ func usedSecuritySchemes(pkg *semantic.Package) map[string]bool {
 }
 
 // guardDocs documents the guards of a design under security.enforce, from its
-// manifest and the enum of security.roles, nil without one.
+// manifest, what the guard reads of each scheme declared there and the enum of
+// security.roles, nil without one.
 type guardDocs struct {
-	cfg   *config.Config
-	roles *ast.EnumDecl
+	cfg     *config.Config
+	schemes map[string]semantic.SecurityScheme
+	roles   *ast.EnumDecl
 }
 
 // document writes on op what places, those that guard its method, ask of a
-// request: their combined requirements, any one of which is enough, each
-// scheme with the names of the roles, and the 401 and 403 that refuse it. The
-// names an oauth2 or openIdConnect scheme lists are scopes in OpenAPI, so an
-// operation with one has its roles in `x-roles`.
+// request: their combined requirements that one can pass, any of which is
+// enough, each scheme with the names of the roles, and the 401 and 403 that
+// refuse it. The names an oauth2 or openIdConnect scheme lists are scopes in
+// OpenAPI, so an operation with one has its roles in `x-roles`.
 func (g guardDocs) document(op *openapi3.Operation, places []semantic.GuardPlace) {
 	roles := g.roleNames(places)
 	if len(roles) > 0 {
@@ -71,6 +73,9 @@ func (g guardDocs) document(op *openapi3.Operation, places []semantic.GuardPlace
 	addGuardResponse(op, http.StatusUnauthorized)
 	op.Security = openapi3.NewSecurityRequirements()
 	for _, schemes := range requirements {
+		if !semantic.Passable(schemes, g.schemes) {
+			continue
+		}
 		req := openapi3.NewSecurityRequirement()
 		for _, scheme := range schemes {
 			switch securitySchemeFor(scheme.Value, g.cfg).Type {

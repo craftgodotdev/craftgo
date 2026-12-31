@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
@@ -22,6 +23,22 @@ func (a *analyzer) checkGuards() {
 		a.checkUnguardedRoles(name, svc)
 		a.checkCredentialClashes(name, svc)
 	}
+}
+
+// checkRolesEnum reports ref, [Options.RolesEnum], on the manifest when it is
+// set and names no enum of the design, whether or not an @roles uses it.
+func (c *projectChecks) checkRolesEnum(ref string) {
+	if ref == "" {
+		return
+	}
+	if _, ed := c.proj.RolesEnum(ref); ed == nil {
+		c.diag(c.manifest, lexer.SeverityError, CodeRefUnknownSymbol, "%s", unknownRolesEnum(ref))
+	}
+}
+
+// unknownRolesEnum says that ref, [Options.RolesEnum], names no enum.
+func unknownRolesEnum(ref string) string {
+	return fmt.Sprintf("security.roles names %q, which is no enum of the design - declare it, or set `security.roles` to the enum of the roles as `package.Enum`", ref)
 }
 
 // checkUnguardedRoles reports each @roles that applies to methods of svc no
@@ -52,32 +69,27 @@ func (a *analyzer) checkUnguardedRoles(svcName string, svc *ServiceInfo) {
 	}
 }
 
-// checkCredentialClashes reports the schemes a method of svc requires together
-// that read one [CredentialPlace], at the inner one and once per name written;
-// a request carries one credential there.
+// checkCredentialClashes reports each method of svc no request can pass, as
+// every one of its requirements asks for two schemes that read one
+// [CredentialPlace]: at the inner scheme of each such two, once per name
+// written.
 func (a *analyzer) checkCredentialClashes(svcName string, svc *ServiceInfo) {
 	reported := map[lexer.Position]bool{}
 	for _, m := range svc.Methods {
-		for _, req := range SecurityRequirements(svc.GuardPlaces(m)) {
-			held := map[CredentialPlace]ast.ArgName{}
-			for _, scheme := range req {
-				place, ok := a.opts.Schemes[scheme.Value].Credential()
-				if !ok {
+		reqs := SecurityRequirements(svc.GuardPlaces(m))
+		if slices.ContainsFunc(reqs, func(req []ast.ArgName) bool { return Passable(req, a.opts.Schemes) }) {
+			continue
+		}
+		for _, req := range reqs {
+			for _, clash := range credentialClashes(req, a.opts.Schemes) {
+				if reported[clash.second.Pos] {
 					continue
 				}
-				first, taken := held[place]
-				if !taken {
-					held[place] = scheme
-					continue
-				}
-				if reported[scheme.Pos] {
-					continue
-				}
-				reported[scheme.Pos] = true
-				d := a.diag(scheme.Pos, scheme.Pos, lexer.SeverityError, CodeDecoratorRef,
+				reported[clash.second.Pos] = true
+				d := a.diag(clash.second.Pos, clash.second.Pos, lexer.SeverityError, CodeDecoratorRef,
 					"@security: %s.%s requires both %q and %q, and a request carries only one credential in %s, so none can pass - drop one; write each in its own @security at one place to accept either; or put @ignoreSecurity on the method to drop what it inherits",
-					svcName, m.Name, first.Value, scheme.Value, place)
-				d.Related = related(first.Pos, "also required here")
+					svcName, m.Name, clash.first.Value, clash.second.Value, clash.place)
+				d.Related = related(clash.first.Pos, "also required here")
 			}
 		}
 	}

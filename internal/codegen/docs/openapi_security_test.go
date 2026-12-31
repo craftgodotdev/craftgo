@@ -129,6 +129,47 @@ service Open { get Nothing /nothing {} }`}
 	}
 }
 
+// A requirement of two schemes that read one place of a request is left out: no
+// request can meet it, and one of the others lets it in.
+func TestRequirementNoRequestCanMeetIsLeftOut(t *testing.T) {
+	src := map[string]string{"account/account.craftgo": accountRoles, "app/app.craftgo": `package app
+@security(bearer)
+@security(sso)
+@security(ops)
+service S {
+    @security(sso)
+    @roles(Admin)
+    get Narrows /narrows {}
+    @security(bearer)
+    @roles(Admin)
+    get Bearer /bearer {}
+    get Any /any {}
+}`}
+	type reqs = openapi3.SecurityRequirements
+	ops := guardedOperations(t, src, guardConfig(true))
+	for id, want := range map[string]struct {
+		security reqs
+		roles    any // x-roles
+	}{
+		"Narrows": {reqs{{"sso": {}}, {"ops": {"admin"}, "sso": {}}}, []string{"admin"}},
+		"Bearer":  {reqs{{"bearer": {"admin"}}, {"ops": {"admin"}, "bearer": {"admin"}}}, nil},
+		"Any":     {reqs{{"bearer": {}}, {"sso": {}}, {"ops": {}}}, nil},
+	} {
+		if got := requirementsOf(ops[id]); !reflect.DeepEqual(got, want.security) {
+			t.Errorf("%s: security = %v, want %v", id, got, want.security)
+		}
+		if got := ops[id].Extensions["x-roles"]; !reflect.DeepEqual(got, want.roles) {
+			t.Errorf("%s: x-roles = %v, want %v", id, got, want.roles)
+		}
+	}
+	documented := guardedOperations(t, map[string]string{"app/app.craftgo": `package app
+@security(bearer, sso)
+service S { get A /a {} }`}, guardConfig(false))
+	if got, want := requirementsOf(documented["A"]), (reqs{{"bearer": {}, "sso": {}}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("not enforced: security = %v, want %v", got, want)
+	}
+}
+
 // Every scheme of every requirement lists the wire values of the roles of the
 // places that guard the method, the outermost place's first, each once.
 func TestRolesAreListedByEveryScheme(t *testing.T) {

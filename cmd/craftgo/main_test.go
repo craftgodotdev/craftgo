@@ -424,6 +424,32 @@ func TestRunGenPrintsSemanticWarnings(t *testing.T) {
 	}
 }
 
+// A security.roles that names no enum stops gen, naming the manifest, the key
+// and the value once and writing nothing, though no @roles uses it, whatever
+// the output kind and in a design of protos alone.
+func TestRunGenChecksTheRolesEnum(t *testing.T) {
+	const enforce = "security:\n  enforce: true\n  roles: accounts.Role\n"
+	for _, c := range []struct{ manifest, file, src string }{
+		{enforce, "api.craftgo", minimalDesignDSL},
+		{"output:\n  kind: contracts\n" + enforce, "api.craftgo", minimalDesignDSL},
+		{enforce, "greet/greet.proto", greetProto},
+	} {
+		dir := t.TempDir()
+		mustWrite(t, dir, "go.mod", "module github.com/test/app\n\ngo 1.24\n")
+		mustWrite(t, dir, "design/craftgo.design.yaml", c.manifest)
+		mustWrite(t, dir, "design/"+c.file, c.src)
+		var err error
+		captureOutput(t, func() { err = runGen([]string{"-f", filepath.Join(dir, "design"), "-c", dir}) })
+		want := "semantic errors:\n  " + filepath.Join(dir, "design", "craftgo.design.yaml") + `: security.roles names "accounts.Role", which is no enum of the design`
+		if err == nil || !strings.HasPrefix(err.Error(), want) || strings.Contains(strings.TrimPrefix(err.Error(), want), "\n") {
+			t.Errorf("%s under %q: err = %v, want one starting %q", c.file, c.manifest, err, want)
+		}
+		if exists(t, dir, "internal") {
+			t.Errorf("%s under %q: gen wrote output beside the error", c.file, c.manifest)
+		}
+	}
+}
+
 // TestGenNotesAMainWithoutTheDocsEmbed checks that a run after `--target go`
 // names the gen-once main.go that does not embed the OpenAPI document now on
 // disk, and that a main.go written beside the document, or serving one another

@@ -68,6 +68,9 @@ func AnalyzeProject(files []*ast.File, opts Options) (*Project, []Diagnostic) {
 	c.checkToolTexts()
 	c.checkPackageCycles()
 	c.checkInstantiationCycles()
+	if opts.EnforceSecurity {
+		c.checkRolesEnum(opts.RolesEnum)
+	}
 	sortDiagnostics(c.diags)
 	return proj, c.diags
 }

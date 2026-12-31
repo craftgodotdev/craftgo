@@ -196,7 +196,7 @@ func (a *analyzer) checkRolesRef(d *ast.Decorator) {
 	case a.opts.RolesEnum == "":
 		problem = config.Filename + " does not say which enum its names are members of - set `security.roles` to that enum as `package.Enum`"
 	case ed == nil:
-		problem = fmt.Sprintf("security.roles names %q, which is no enum of the design - declare it, or set `security.roles` to the enum of the roles as `package.Enum`", a.opts.RolesEnum)
+		problem = unknownRolesEnum(a.opts.RolesEnum)
 	}
 	if problem != "" {
 		a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeDecoratorRef, "@roles: %s", problem)

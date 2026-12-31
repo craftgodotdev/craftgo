@@ -187,7 +187,8 @@ const (
 	CodePackageName = "package/name"
 	// CodeRefUnknownPackage fires when a qualified reference names an undeclared package.
 	CodeRefUnknownPackage = "ref/unknown-package"
-	// CodeRefUnknownSymbol fires when a type reference names nothing usable as a type.
+	// CodeRefUnknownSymbol fires when a type reference names nothing usable as a type, or
+	// [Options.RolesEnum] no enum.
 	CodeRefUnknownSymbol = "ref/unknown-symbol"
 	// CodeRefPackageCycle fires when the type and error declarations of packages reference each other in a cycle.
 	CodeRefPackageCycle = "ref/package-cycle"

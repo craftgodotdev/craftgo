@@ -17,6 +17,7 @@ import (
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/config"
+	"github.com/craftgodotdev/craftgo/internal/designopts"
 	"github.com/craftgodotdev/craftgo/internal/genfile"
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
@@ -106,7 +107,7 @@ func buildOpenAPIDoc(pkg *semantic.Package, members []operation, cfg *config.Con
 	registry.resolver = semantic.PackageResolver(pkg)
 	names := &schemaNames{}
 	addSchemas(doc, pkg, registry, names)
-	ops, uses, shared := addPaths(doc, pkg, registry, names, guardDocs{cfg, roles})
+	ops, uses, shared := addPaths(doc, pkg, registry, names, guardDocs{cfg, designopts.SecuritySchemes(cfg), roles})
 	uses.hidden = append(uses.hidden, members...)
 	if base := serverPath(cfg.OpenAPI.BasePath); base != "" {
 		doc.Servers = openapi3.Servers{basePathServer(base, ops, registry.resolver)}

@@ -159,6 +159,40 @@ func SecurityRequirements(places []GuardPlace) [][]ast.ArgName {
 	return out
 }
 
+// Passable reports whether a request can pass req, one of the
+// [SecurityRequirements] of a method, the scheme of each name being that of
+// schemes: a request carries one credential in a [CredentialPlace], so no two
+// schemes of req may read the same one.
+func Passable(req []ast.ArgName, schemes map[string]SecurityScheme) bool {
+	return len(credentialClashes(req, schemes)) == 0
+}
+
+// credentialClash is two schemes of one requirement that read one place.
+type credentialClash struct {
+	first, second ast.ArgName
+	place         CredentialPlace
+}
+
+// credentialClashes returns, in the order of req, each scheme that reads the
+// [CredentialPlace] of an earlier one, with the first that does. A scheme the
+// guard cannot read clashes with none.
+func credentialClashes(req []ast.ArgName, schemes map[string]SecurityScheme) []credentialClash {
+	var out []credentialClash
+	held := map[CredentialPlace]ast.ArgName{}
+	for _, scheme := range req {
+		place, ok := schemes[scheme.Value].Credential()
+		if !ok {
+			continue
+		}
+		if first, taken := held[place]; taken {
+			out = append(out, credentialClash{first, scheme, place})
+			continue
+		}
+		held[place] = scheme
+	}
+	return out
+}
+
 // addNames returns names followed by each of more it does not hold yet.
 func addNames(names, more []ast.ArgName) []ast.ArgName {
 	out := slices.Clip(names)

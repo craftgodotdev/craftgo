@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -78,18 +79,54 @@ service S {
 	unknown.RolesEnum = "accounts.Role"
 	notEnum.RolesEnum = "app.Thing"
 	for _, c := range []struct {
-		opts Options
-		want string
+		opts     Options
+		want     string
+		manifest []string // what the manifest itself gets
 	}{
-		{Options{}, "decorator/ref @roles: nothing checks it ... set `security.enforce: true`"},
-		{off, "decorator/ref @roles: nothing checks it ... set `security.enforce: true`"},
-		{unset, "decorator/ref @roles: craftgo.design.yaml does not say which enum ... set `security.roles`"},
-		{unknown, `decorator/ref @roles: security.roles names "accounts.Role", which is no enum of the design`},
-		{notEnum, `decorator/ref @roles: security.roles names "app.Thing", which is no enum of the design`},
+		{Options{}, "decorator/ref @roles: nothing checks it ... set `security.enforce: true`", nil},
+		{off, "decorator/ref @roles: nothing checks it ... set `security.enforce: true`", nil},
+		{unset, "decorator/ref @roles: craftgo.design.yaml does not say which enum ... set `security.roles`", nil},
+		{unknown, `decorator/ref @roles: security.roles names "accounts.Role", which is no enum of the design`, []string{`security.roles names "accounts.Role"`}},
+		{notEnum, `decorator/ref @roles: security.roles names "app.Thing", which is no enum of the design`, []string{`security.roles names "app.Thing"`}},
 	} {
-		expectReport(t, src, securityReport(t, c.opts, src+"\ntype Thing { id string }"), "2 "+c.want, "4 "+c.want)
+		expectReport(t, src, securityReport(t, c.opts, src+"\ntype Thing { id string }"), append(c.manifest, "2 "+c.want, "4 "+c.want)...)
 	}
 	expectReport(t, src, securityReport(t, enforced(), src), `4 decorator/ref @roles: "Nobody" is not a member`)
+}
+
+// A security.roles that names no enum is reported once, on the manifest, in a
+// design without an @roles too, and one without a declaration.
+func TestRolesEnumIsCheckedOnTheManifest(t *testing.T) {
+	root := t.TempDir()
+	const guarded = "package app\n@security(bearer)\nservice S { get A /a {} }\ntype Thing { id string }"
+	for _, c := range []struct {
+		ref     string
+		enforce bool
+		files   []string
+		want    int
+	}{
+		{"accounts.Role", true, []string{guarded, rolesDecl}, 1},
+		{"account.Roles", true, []string{guarded, rolesDecl}, 1},
+		{"app.Thing", true, []string{guarded, rolesDecl}, 1},
+		{"account.Role", true, nil, 1},
+		{"account.Role", true, []string{guarded, rolesDecl}, 0},
+		{"", true, []string{guarded, rolesDecl}, 0},
+		{"accounts.Role", false, []string{guarded, rolesDecl}, 0},
+	} {
+		opts := enforced()
+		opts.EnforceSecurity, opts.RolesEnum, opts.DesignRoot = c.enforce, c.ref, root
+		_, diags := AnalyzeProject(parseFiles(t, c.files...), opts)
+		if len(diags) != c.want {
+			t.Errorf("security.roles %q, enforce %v: reported %v, want %d", c.ref, c.enforce, diags, c.want)
+			continue
+		}
+		for _, d := range diags {
+			if d.Pos.Filename != filepath.Join(root, "craftgo.design.yaml") || d.Pos.Line != 0 || d.Code != CodeRefUnknownSymbol || !d.IsError() ||
+				!strings.Contains(d.Msg, fmt.Sprintf("security.roles names %q, which is no enum of the design", c.ref)) {
+				t.Errorf("security.roles %q: got %s: %s %s, want an error on the manifest naming it", c.ref, d.Pos, d.Code, d.Msg)
+			}
+		}
+	}
 }
 
 func TestRolesRefIsAMemberOfTheEnum(t *testing.T) {
@@ -211,8 +248,9 @@ func TestEnforcedSchemeIsDeclaredAndReadable(t *testing.T) {
 		`1 decorator/ref @security: scheme "bearer" is not declared ... declare it in openapi.securitySchemes`)
 }
 
-// Two schemes required together may not read one place of the request; as
-// alternatives they may, and one scheme named twice is one credential.
+// Two schemes required together may not read one place of the request, unless
+// another alternative can pass; as alternatives they may, and one scheme named
+// twice is one credential.
 func TestCredentialClash(t *testing.T) {
 	for src, want := range map[string][]string{
 		"service S {\n@security(bearer, basic)\nget A /a {}\n}": {
@@ -221,8 +259,13 @@ func TestCredentialClash(t *testing.T) {
 			`3 decorator/ref @security: S.A requires both "ops" and "opsToo" ... header X-Ops-Token`},
 		"@security(rawAuth)\nservice S {}\n@security(bearer)\nextend service S {\nget A /a {}\nget B /b {}\n}": {
 			`3 decorator/ref @security: S.A requires both "rawAuth" and "bearer"`},
-		"@security(ops)\n@security(bearer)\nservice S {\n@security(oauth2)\nget A /a {}\n}": {
+		"@security(bearer)\n@security(basic)\nservice S {\n@security(oauth2)\nget A /a {}\n}": {
 			`4 decorator/ref @security: S.A requires both "bearer" and "oauth2"`},
+		"@security(bearer)\nservice S {\n@security(oauth2)\n@security(ops, basic)\nget A /a {}\n}": {
+			`3 decorator/ref @security: S.A requires both "bearer" and "oauth2"`,
+			`4 decorator/ref @security: S.A requires both "bearer" and "basic"`},
+		"@security(ops)\n@security(bearer)\nservice S {\n@security(oauth2)\nget A /a {}\n}":                    nil,
+		"@security(bearer)\n@security(oauth2)\nservice S {\n@security(oauth2)\nget A /a {}\n}":                 nil,
 		"service S {\n@security(bearer)\n@security(basic)\nget A /a {}\n}":                                     nil,
 		"@security(bearer)\nservice S {\n@security(ops, queryOp)\nget A /a {}\n}":                              nil,
 		"@security(bearer)\nservice S {\n@security(bearer)\nget A /a {}\n}":                                    nil,
