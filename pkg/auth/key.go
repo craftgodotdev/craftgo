@@ -18,6 +18,19 @@ func StaticKey(key string) Verifier {
 	}
 }
 
+// StaticBasic returns the [BasicVerifier] that accepts username and password alone and names no
+// caller. One of the two may be empty; with both empty it accepts nothing.
+func StaticBasic(username, password string) BasicVerifier {
+	return func(_ *http.Request, u, p string) (any, error) {
+		// Both are compared before either decides, so the time does not tell which was wrong.
+		sameUsername, samePassword := Equal(u, username), Equal(p, password)
+		if username == "" && password == "" || !sameUsername || !samePassword {
+			return nil, ErrInvalid
+		}
+		return nil, nil
+	}
+}
+
 // HashKey returns the SHA-256 of key in hex, the form to store an API key in and to look it up by. It
 // is for keys made at random; a password needs a slow hash.
 func HashKey(key string) string {
