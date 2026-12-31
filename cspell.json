@@ -62,6 +62,7 @@
     "RFCs",
     "PNA",
     "JWT",
+    "JWKS",
     "HMAC",
     "RBAC",
     "GORM",

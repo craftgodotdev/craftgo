@@ -987,7 +987,11 @@ func (j *JWT) Sign(c Claims) (token string, expiresAt time.Time, err error)
 func (j *JWT) Verify(token string) (*Claims, error)
 ```
 
-`JWTConfig` is the [`auth:` block](/guide/configuration#auth) of `config.yaml`, and `NewJWT` fails on a key that is missing, too weak or no match for the algorithm. `Claims` has `Subject`, `ID`, `IssuedAt`, `ExpiresAt` and `Extra`, a map for the claims of your own; the registered ones (`iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`) are refused in it. A number in `Extra` comes back as a `float64`. `Sign` sets `IssuedAt`, and `ExpiresAt` from the `ttl` when the claims have none. `Verify` takes the one algorithm of the config and requires an expiry, and the issuer and the audience when the config has them.
+`JWTConfig` is the [`auth:` block](/guide/configuration#auth) of `config.yaml`, and the one of each scheme in its [`security:` block](/guide/configuration#security). It has one kind of key: `Secret`, `PrivateKey` and `PublicKey` in PEM, or the URL of another issuer's keys, `JWKSURL` or `OpenIDConnectURL`. `NewJWT` fails on a key that is missing, too weak or no match for the algorithm. It reads the keys behind a URL before it returns, and fails when it cannot. `Sign` fails on a JWT with a `PublicKey` alone or with a URL.
+
+`Claims` has `Subject`, `ID`, `IssuedAt`, `ExpiresAt` and `Extra`, a map for the claims of your own; the registered ones (`iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`) are refused in it. A number in `Extra` comes back as a `float64`. `Sign` sets `IssuedAt`, and `ExpiresAt` from the `ttl` when the claims have none. `Verify` takes the one algorithm of the config and requires an expiry, and the issuer and the audience when the config has them.
+
+With the keys of another issuer, `Verify` takes any algorithm that the key of the token can do unless the config has one, and requires the issuer of the document when the config has an `OpenIDConnectURL` and no `Issuer`. It reads the keys [again as they change](/guide/security#the-tokens-of-another-issuer), so a call may wait for the issuer.
 
 ### Refusals
 

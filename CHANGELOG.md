@@ -22,9 +22,12 @@ breaking change to the DSL or the generated layout bumps the major version.
   `craftgo gen` writes a gen-once scaffold per scheme, one for the roles and
   the `Principal` under `output.security` (`./internal/security`), each
   letting no request in until it is written, and `wiring.Register` fails
-  naming a scheme `main.go` does not assign. The document lists the schemes
-  of all places as one requirement, with the names of the roles, leaves out a
-  requirement no request can meet, and has the 401 and 403. A method that no
+  naming a scheme `main.go` does not assign. An `openIdConnect` scheme gets a
+  JWT of its own, which verifies the tokens of its provider: `main.go` builds
+  it from the scheme's block under `security:` in `config.yaml`, which starts
+  with the URL of the manifest. The document lists the schemes of all places
+  as one requirement, with the names of the roles, leaves out a requirement
+  no request can meet, and has the 401 and 403. A method that no
   request could call, and a `security.roles` that names no enum of the design,
   are errors. The editor completes, shows, finds and renames the names in an
   `@roles`. Without the switch `@security` documents a route as before, and
@@ -32,8 +35,11 @@ breaking change to the DSL or the generated layout bumps the major version.
 - **`pkg/auth`**, the runtime of that guard: `Require` with `Bearer`, `Basic`,
   `Header`, `Query` and `Cookie`, combined by `Any` and `All`; `NewJWT`, which
   signs and verifies tokens with the key of the new `auth:` block of
-  `config.yaml`; `StaticKey`, `StaticBasic` and `HashKey` for fixed
-  credentials and API keys; `SetHandleFailure` to render a refusal.
+  `config.yaml`, or verifies those of another issuer with the keys it
+  publishes, at a `jwksUrl` or through the discovery document at an
+  `openIdConnectUrl`, read at boot and again as they change; `StaticKey`,
+  `StaticBasic` and `HashKey` for fixed credentials and API keys;
+  `SetHandleFailure` to render a refusal.
 
 ### Changed
 

@@ -14,12 +14,12 @@ A design that does not set `security.enforce` generates what it did, and nothing
 
 ### Security
 
-`security.enforce: true` in the manifest turns `@security` from a line in `openapi.yaml` into a check: the generated server reads the credential each scheme describes and asks a function of your project whether it is good, before the handler runs. The new `@roles` lists who may call, as members of the enum `security.roles` names, and `pkg/auth` signs and verifies JWTs. [Security](/guide/security) is the guide.
+`security.enforce: true` in the manifest turns `@security` from a line in `openapi.yaml` into a check: the generated server reads the credential each scheme describes and asks a function of your project whether it is good, before the handler runs. The new `@roles` lists who may call, as members of the enum `security.roles` names, and `pkg/auth` signs and verifies JWTs, or verifies those of an identity provider with the keys it publishes. [Security](/guide/security) is the guide.
 
 An existing project that sets the switch:
 
 - **Reads its design first.** An `@security` on a method and one on its service, which the document listed as alternatives, are both required. A method that is public through `@ignoreMiddleware` needs `@ignoreSecurity` as well.
-- **Adds the lines the written-once files lack** to `main.go`, `config.go`, `config.yaml` and `svccontext.go`: [the list](/guide/security#the-files-written-once). With a JWT scheme the server does not start until `auth.secret` or a PEM key is set, and it names each `svc.Security` line that is missing.
+- **Adds the lines the written-once files lack** to `main.go`, `config.go`, `config.yaml` and `svccontext.go`: [the list](/guide/security#the-files-written-once). With a scheme of `bearerFormat: JWT` the server does not start until the `auth:` block has a key, nor with an `openIdConnect` one unless the provider answers, and it names each `svc.Security` line that is missing.
 - **Writes the scaffolds** in `internal/security/`, which let no request in until then.
 
 ### Designs `craftgo gen` accepts

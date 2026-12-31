@@ -138,7 +138,7 @@ These files are written when missing and never touched again:
 
 You own these. The framework leaves them alone.
 
-With `security.enforce: true` and a JWT scheme, the server does not start until `auth.secret` or a PEM key is set in `config.yaml`, and the scaffolds in `internal/security/` let no request in until you write them: a scheme answers 501, the role function 403. See [Security](/guide/security#what-is-generated).
+With `security.enforce: true` and a scheme of `bearerFormat: JWT`, the server does not start until the `auth:` block of `config.yaml` has a key, and with an `openIdConnect` scheme it does not start unless the provider answers. The scaffolds in `internal/security/` let no request in until you write them: a scheme answers 501, the role function 403. See [Security](/guide/security#what-is-generated).
 
 ## Events layout
 

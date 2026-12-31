@@ -97,11 +97,14 @@ Each entry of [`openapi.securitySchemes`](/guide/configuration#openapi-securitys
 |---|---|---|
 | `type: http`, `scheme: bearer`, `bearerFormat: JWT` | `Authorization: Bearer <token>` | The claims, once `pkg/auth` has checked the token |
 | `type: http`, `scheme: bearer` | `Authorization: Bearer <token>` | The token |
-| `type: oauth2` or `type: openIdConnect` | `Authorization: Bearer <token>` | The token |
+| `type: openIdConnect` | `Authorization: Bearer <token>` | The claims, once `pkg/auth` has checked the token with the keys of the provider |
+| `type: oauth2` | `Authorization: Bearer <token>` | The token |
 | `type: http`, `scheme: basic` | `Authorization: Basic <user:password>` | The username and the password |
 | `type: apiKey` | The header, query parameter or cookie, as `in` says, called `name` | Its value |
 
-`craftgo gen` refuses an `@security` that names a `mutualTLS` scheme or an `http` one other than `bearer` and `basic`: the guard cannot read those. An `oauth2` or `openIdConnect` scheme describes the provider to a client of the document. The server never contacts it; checking the token is up to your verifier.
+`craftgo gen` refuses an `@security` that names a `mutualTLS` scheme or an `http` one other than `bearer` and `basic`: the guard cannot read those.
+
+An `oauth2` or `openIdConnect` scheme describes the provider to a client of the document, and it is the client that signs in there. From the provider of an `openIdConnect` scheme the server reads [the keys of its tokens](#the-tokens-of-another-issuer). It never contacts that of an `oauth2` one; checking the token is up to your verifier.
 
 ## The rules
 
@@ -305,13 +308,13 @@ A scheme no route is guarded by any more loses its field, so delete its line in 
 
 ### The key of the JWT
 
-A design with a JWT scheme has an `auth:` block in `config/config.yaml`, from which `main.go` builds the one `auth.JWT` that signs and verifies. The scaffolded block has no key, and **the server does not start until you set one**. Its log says why:
+A design with a scheme of `bearerFormat: JWT` has an `auth:` block in `config/config.yaml`, from which `main.go` builds the one `auth.JWT` that signs and verifies. The scaffolded block has no key, and **the server does not start until you set one**. Its log says why:
 
 ```
-"msg":"read the JWT key from the auth: block of the config file","error":"auth: none of secret, privateKey and publicKey is set"
+"msg":"read the JWT key from the auth: block of the config file","error":"auth: none of secret, privateKey, publicKey, jwksUrl and openIdConnectUrl is set"
 ```
 
-Set `auth.secret` to 32 random bytes or more, such as what `openssl rand -base64 32` prints, or `auth.privateKey` to a PEM key. Keep it out of the repository, as any other secret in `config.yaml`. [Configuration](/guide/configuration#auth) lists the keys of the block.
+Set `auth.secret` to 32 random bytes or more, such as what `openssl rand -base64 32` prints, or `auth.privateKey` to a PEM key. Keep it out of the repository, as any other secret in `config.yaml`. When an identity provider signs the tokens, set the URL of [its keys](#the-tokens-of-another-issuer) instead. The block has one kind of key at a time. [Configuration](/guide/configuration#auth) lists the keys of the block.
 
 ## Writing a verifier
 
@@ -346,7 +349,83 @@ func (l *LoginService) Login(req *types.LoginReq) (*types.Tokens, error) {
 
 `Extra` holds the claims of your own; `Sign` fills in the registered ones from the `auth:` block. A token stays good until it expires, whatever happens to its user. Where that is too long, keep `auth.ttl` short, or load the user in the verifier and return `auth.ErrInvalid` for one who is gone.
 
-To check tokens that another server signs, set its `auth.publicKey` alone, with its `issuer` and `audience`. Such a JWT verifies and cannot sign.
+When another server signs the tokens, the JWT takes [the keys of that server](#the-tokens-of-another-issuer) in place of one of yours.
+
+### The tokens of another issuer
+
+An identity provider signs the tokens it hands out and publishes the keys that verify them. Give the JWT the URL of those keys in place of a key, and it reads them itself:
+
+| Key | The URL of |
+|---|---|
+| `openIdConnectUrl` | The issuer's OpenID Connect discovery document, `https://.../.well-known/openid-configuration`, which names the issuer and the key set |
+| `jwksUrl` | The key set (JWKS) itself, for an issuer without such a document |
+
+Set one of the two. For an issuer that publishes no keys, set `publicKey` to its PEM key, with its `issuer` and `audience`. Each makes a JWT that verifies tokens and signs none. Where the key goes depends on the scheme in the manifest.
+
+**A bearer scheme of `bearerFormat: JWT`** has it in the `auth:` block of `config.yaml`, in place of the secret:
+
+```yaml
+auth:
+  openIdConnectUrl: https://sso.example.com/.well-known/openid-configuration
+  audience: shop-api
+```
+
+Take out the `issuer` that the scaffolded block has, or with `jwksUrl` put that of the provider there. It is the name of the project, and every token of the provider is refused while it stands. Nothing else changes, in the design or in the code, except that `svcCtx.JWT.Sign` returns an error: this design has no sign-in method of its own.
+
+**An `openIdConnect` scheme** has a JWT of its own, so a design can take the tokens of a provider beside those it signs with `auth:`, even as alternatives on one route. The manifest says where the document is:
+
+```yaml
+# design/craftgo.design.yaml
+openapi:
+  securitySchemes:
+    sso:
+      type: openIdConnect
+      openIdConnectUrl: https://sso.example.com/.well-known/openid-configuration
+```
+
+The scaffolded `config.yaml` has that URL under the name of the scheme, with an `audience` for you to set. The server reads it from there, so each environment can have a provider of its own:
+
+```yaml
+# config/config.yaml
+security:
+  sso:
+    openIdConnectUrl: "https://sso.example.com/.well-known/openid-configuration"
+    audience: shop-api
+```
+
+`main.go` builds the JWT from that block and passes it to the scaffold of the scheme, which is that of any JWT. An existing project adds the block and the lines [by hand](#the-files-written-once):
+
+```go
+// internal/security/sso_security.go
+func NewSsoSecurity(jwt *auth.JWT) auth.Verifier {
+	return auth.JWTVerifier(jwt, func(r *http.Request, c *auth.Claims) (*Principal, error) {
+		return &Principal{ID: c.Subject}, nil
+	})
+}
+```
+
+In both, a token passes when these hold, beside its expiry:
+
+- **The issuer.** With `openIdConnectUrl`, the `iss` of a token must be the issuer that the document names. That is `https://sso.example.com` for the URL above; when the document names one of another place, the server does not start until you set `issuer`, and a token must then have that. The boot log has a warning when `issuer` is set and is not the document's. With `jwksUrl`, set `issuer` yourself: without it any `iss` passes.
+- **The audience.** Set `audience` to the name the issuer has for your API, and the `aud` of a token must hold it. **Without it the JWT takes every token the issuer signs**, also one meant for another API. The access tokens of some providers carry no `aud`. Leave `audience` empty for those, and check the claim that names the client in the scaffold:
+
+  ```go
+  if client, _ := c.Extra["client_id"].(string); client != "shop-web" {
+  	return nil, auth.ErrInvalid
+  }
+  ```
+
+- **The signature.** It is by a key of the set, the one that the token names if it names one, and of an algorithm which that key can do. The keys are public ones: RSA of 2048 bits or more, ECDSA on P-256, P-384 or P-521, and Ed25519. `algorithm` pins one algorithm, and a key that cannot do it is passed over.
+
+The keys are read at boot, and **the server does not start without them**: an issuer that does not answer within 5 seconds, or whose set has no key to use, ends the boot with an error in the log. After that a token has the set read again when it needs to, and nothing runs in the background:
+
+- A token that names a key (`kid`) which the set lacks has the set read again, at most once a minute. The read at boot counts, so in its first minute the server refuses such a token without reading again.
+- A set older than an hour is read again at the next token, and a key the issuer has taken out is refused from then on. For an issuer whose tokens carry no `kid`, only this read finds a key it has added.
+- When a read fails, the keys stay as they are and the log has a warning, `auth: key set refresh failed`.
+
+Give the final URL, as a redirect is not followed. Use `https` outside a trusted network, since the keys decide who may sign; a document read over `https` must name a key set of `https`.
+
+Some tokens need a function of your own. An OpenID Connect provider may hand out access tokens that are no JWTs: have `NewSsoSecurity` return an `auth.Verifier` that asks the provider, and take the `auth.NewJWT` of the scheme out of `main.go`. An `oauth2` scheme does not say what its tokens are, as `bearerFormat` is a field of `http` schemes alone, so its scaffold gets the token as it is. Where they are JWTs, build an `auth.NewJWT` with a `jwksUrl` in `main.go`, pass it to the scaffold and return an `auth.JWTVerifier` there.
 
 ### An API key
 
@@ -527,7 +606,7 @@ The editor shows those of the design as you type.
 
 ### The files written once
 
-`craftgo gen` writes the scaffolds in `internal/security/` and regenerates the rest. `main.go`, `config.go` and `svccontext.go` are yours, so add these to them. The first two, and the JWT of the third, are for a design with a JWT scheme:
+`craftgo gen` writes the scaffolds in `internal/security/` and regenerates the rest. `main.go`, `config.go` and `svccontext.go` are yours, so add these to them. The first two, and the JWT of the third, are for a design with a scheme of `bearerFormat: JWT`, and the fourth for one with an `openIdConnect` scheme:
 
 1. In `config/config.go`, a field of `Config`, and in `config.yaml` its block with a key:
 
@@ -562,6 +641,39 @@ The editor shows those of the design as you type.
    svc.Security.Roles = security.NewRoles()
    ```
 
+4. For each `openIdConnect` scheme, here `sso`, [a JWT of its own](#the-tokens-of-another-issuer). In `config/config.go`, a field of `Config` and its type, with a field per scheme:
+
+   ```go
+   Security SecurityConfig `yaml:"security"`
+   ```
+
+   ```go
+   type SecurityConfig struct {
+   	Sso auth.JWTConfig `yaml:"sso"`
+   }
+   ```
+
+   In `config.yaml`, its block:
+
+   ```yaml
+   security:
+     sso:
+       openIdConnectUrl: "https://sso.example.com/.well-known/openid-configuration"
+       audience: shop-api
+   ```
+
+   And in `main.go`, beside the lines of the third step:
+
+   ```go
+   ssoJWT, err := auth.NewJWT(cfg.Security.Sso)
+   if err != nil {
+   	log.Default().Error("read the keys of the sso scheme from security.sso of the config file", log.Err(err))
+   	os.Exit(1)
+   }
+
+   svc.Security.Sso = security.NewSsoSecurity(ssoJWT)
+   ```
+
 Then run `go mod tidy`. The boot names each `svc.Security` line you forgot, one at a time.
 
 The `Security` field is in `middlewares.go`, which every `ServiceContext` embeds. A `ServiceContext` with a `Security` field of its own hides it, and the generated routes do not compile until you rename yours.
@@ -587,7 +699,8 @@ Then move what the middleware does:
 
 - **An `mcp` block** takes neither decorator. Guard it with a [middleware](/guide/mcp#runtime) on the block. In `main.go`, after the `svc.Security` lines, the same verifier makes one: `svc.SignedIn = auth.Require(auth.Bearer(svc.Security.Bearer))`.
 - **gRPC** has no guard either: check the token in an interceptor, with `JWT.Verify`.
-- Keys are those in `config.yaml`: there is no JWKS and no OpenID Connect discovery. `mutualTLS` is not read.
+- The server is not an OpenID Connect provider. It reads the keys of [another issuer](#the-tokens-of-another-issuer) and publishes none: there is no key set and no discovery document of its own. Another server that checks the tokens it signs has the `publicKey` in its config.
+- `mutualTLS` is not read.
 - There are no refresh tokens and no sessions: a token is signed, and is good until it expires.
 
 `pkg/auth` works without the switch as well, in a middleware you write; its API is on the [Runtime API](/reference/runtime-api#auth-runtime) page.

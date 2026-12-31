@@ -289,10 +289,11 @@ service Orders {
 ```
 
 - The service, the `extend` block and the method are three places, and a request must pass each that has an `@security`. Their `@roles` make one list, each name once, which the role function is asked about once: a method's `@roles` adds roles to its service's and cannot narrow them. To replace what a method inherits, write `@ignoreSecurity` and the whole rule again. Two schemes that both read `Authorization` cannot both be required, so gen refuses a method that no alternative lets a request call; under `@security(user)` and `@security(staff)`, both `bearer`, a method's `@security(staff)` passes, for a staff token.
-- `openapi.securitySchemes` says where the credential rides: `http` `bearer`, `oauth2` and `openIdConnect` are `Authorization: Bearer`, `http` `basic` is `Authorization: Basic`, `apiKey` a header, query parameter or cookie. `bearerFormat: JWT` has `pkg/auth` verify the token with the key of the `auth:` block in `config.yaml`.
+- `openapi.securitySchemes` says where the credential rides: `http` `bearer`, `oauth2` and `openIdConnect` are `Authorization: Bearer`, `http` `basic` is `Authorization: Basic`, `apiKey` a header, query parameter or cookie. An `http` `bearer` scheme of `bearerFormat: JWT` has `pkg/auth` verify the token with the key of the `auth:` block in `config.yaml`, and an `openIdConnect` one with the keys of its provider, by the scheme's block under `security:` there. The verifier of another scheme gets the credential as it is.
 - Order: `srv.Use` middlewares, `@security`, the caller on the context, `@roles`, `@middlewares`, handler. No or bad credential: 401 `{"message":"unauthorized"}` with `WWW-Authenticate`. Refused role: 403 `{"message":"forbidden"}`. `auth.SetHandleFailure(fn)` replaces the answer.
 - Regenerated: `auth.Require(...)` in `routes.go`, the `Security` struct in `svccontext/middlewares.go`, the boot check in `wiring.go`. Gen-once, in `internal/security/`: `<scheme>_security.go` with `New<Scheme>Security()`, `principal.go` with `Principal` and `From(ctx)`, `roles.go` with `NewRoles()`. A new `main.go` assigns `svc.Security.<Scheme>` and `svc.Security.Roles`; in an existing one add the lines, as the boot fails naming each that is missing.
-- **Before it serves anyone:** set `auth.secret` (32 bytes or more) or a PEM key, without which the server does not start, and write the scaffolds, which let no request in until then (a scheme 501, the role function 403).
+- **Before it serves anyone:** with a `bearerFormat: JWT` scheme, set `auth.secret` (32 bytes or more), a PEM key or the URL of an issuer's keys, without which the server does not start, and write the scaffolds, which let no request in until then (a scheme 501, the role function 403).
+- **Tokens another issuer signs:** `auth.jwksUrl` (its key set) or `auth.openIdConnectUrl` (its discovery document) in place of the secret; the scaffolded `issuer`, the project's name, gives way to that issuer for the former and is taken out for the latter. Or an `openIdConnect` scheme, which has its own `auth.NewJWT(cfg.Security.<Scheme>)` in `main.go` and `New<Scheme>Security(jwt *auth.JWT)`. Such a JWT cannot sign. Set `audience`: without it every token of the issuer passes, also one for another API. The issuer the document names is required of a token. The keys are read at boot, which fails without them, and again for an unknown `kid` (at most once a minute) and after an hour; redirects are not followed.
 
 ```go
 // internal/security/bearer_security.go - the claims of a verified token become the caller
@@ -770,7 +771,7 @@ Each key is the name referenced via `@security(<key>)`. Supported `type` values:
 - `oauth2`: a `flows` object (e.g. `authorizationCode` with `authorizationUrl`, `tokenUrl`, and a `scopes` map); a run that writes the document stops on an oauth2 scheme with no flow, or a flow missing a URL its grant needs (`securityScheme "oauth2": flow authorizationCode has no tokenUrl: ...`)
 - `openIdConnect`: `openIdConnectUrl`
 
-No other scheme type is checked: the entry is copied into the document as written. When the map declares any scheme, the semantic analyzer checks every `@security(<key>)` reference against it - unknown keys fail at gen time; with no scheme declared, any name passes and is documented as an `http` bearer JWT scheme. With `security.enforce: true` every scheme an `@security` names must be declared, and `mutualTLS` and an `http` scheme other than `bearer` and `basic` are refused.
+`mutualTLS` has none. A run that writes the document stops on a scheme an `@security` names that lacks one of these fields, or has a `type` or an `in` outside these values. When the map declares any scheme, the semantic analyzer checks every `@security(<key>)` reference against it - unknown keys fail at gen time; with no scheme declared, any name passes and is documented as an `http` bearer JWT scheme. With `security.enforce: true` every scheme an `@security` names must be declared, and `mutualTLS` and an `http` scheme other than `bearer` and `basic` are refused.
 
 ## `config/config.yaml` (runtime config)
 
@@ -789,10 +790,15 @@ server:
     level: 0
 
 auth: # only when security.enforce guards a route with a bearerFormat: JWT scheme
-  secret: "" # HS256, 32 bytes or more; or privateKey / publicKey in PEM. Without a key the server does not start
+  secret: "" # HS256, 32 bytes or more; or privateKey / publicKey in PEM, or jwksUrl / openIdConnectUrl of another issuer. Without a key the server does not start
   issuer: my-app
   audience: ""
   ttl: 15m
+
+security: # only when it guards one with an openIdConnect scheme; a block per scheme, with the keys of auth
+  sso:
+    openIdConnectUrl: "https://sso.example.com/.well-known/openid-configuration" # from the manifest
+    audience: ""
 
 logging:
   level: info # debug | info | warn | error
@@ -1231,7 +1237,7 @@ Runtime `pkg/mcp`: the generated `routes.go` passes `mcp.Handler(srv, mcp.Info{.
 - Service discovery (etcd, k8s)
 - Database model generation
 - Runtime middleware library (ratelimit, breaker) - use any `func(http.Handler) http.Handler` (or a gRPC interceptor)
-- Sessions, refresh tokens, JWKS, OpenID Connect discovery, or a check of `mutualTLS`; `@security` guards the methods of a service, not gRPC or an `mcp` block
+- Sessions, refresh tokens, a key set (JWKS) or discovery document of its own, or a check of `mutualTLS`; `@security` guards the methods of a service, not gRPC or an `mcp` block
 - Multi-language client gen - emit OpenAPI and run a generator over it; Go is craftgo's only source-code target
 - Broker adapters in the core module - `pkg/events` defines the transport interfaces and depends on nothing; the Kafka and NATS adapters ship as their own modules under `pkg/events/`, and anything else (RabbitMQ, SQS) is an external `Publisher` / `Subscriber`
 - Custom routers - uses Go 1.22+ stdlib `*http.ServeMux`
@@ -1239,10 +1245,10 @@ Runtime `pkg/mcp`: the generated `routes.go` passes `mcp.Handler(srv, mcp.Info{.
 
 ## Things craftgo guarantees
 
-- Generated code compiles, and the server starts, for a design Go and `net/http` can carry out; one with an enforced JWT scheme starts once `auth:` in `config.yaml` has a key. A few designs `craftgo gen` accepts are the design's to fix: a type holding itself by value, directly or through another type, a mixin or a generic argument (make one link optional, a list or a map); a name Go keeps for itself, as a package, service or `@group` named `internal`, a proto directory named `error` or `nil`, or a `.proto` file whose name ends in a GOOS or GOARCH suffix (`push_ios.proto`); and a `HEAD` route overlapping a `GET` one, which ServeMux refuses at startup
+- Generated code compiles, and the server starts, for a design Go and `net/http` can carry out; one with an enforced `bearerFormat: JWT` scheme starts once `auth:` in `config.yaml` has a key, and one with an `openIdConnect` scheme while its provider answers. A few designs `craftgo gen` accepts are the design's to fix: a type holding itself by value, directly or through another type, a mixin or a generic argument (make one link optional, a list or a map); a name Go keeps for itself, as a package, service or `@group` named `internal`, a proto directory named `error` or `nil`, or a `.proto` file whose name ends in a GOOS or GOARCH suffix (`push_ios.proto`); and a `HEAD` route overlapping a `GET` one, which ServeMux refuses at startup
 - `craftgo gen` is deterministic (same input -> same output)
 - Logic stubs (`internal/service/...`) are never touched after first creation
-- The generated OpenAPI is structurally valid OAS 3.1 and renders cleanly in Swagger UI, ReDoc, and openapi-generator (Spectral / Redocly may flag nullable-union representations under their default 3.1 rulesets), given security schemes that carry the fields their type requires: only an oauth2 scheme's flows are checked, and the other types are copied as written. Two paths that differ only in a variable's name, as `/items/{id}` beside `/items/{itemId}`, are written as designed, though OAS 3.1 forbids them: give the variable one name
+- The generated OpenAPI is structurally valid OAS 3.1 and renders cleanly in Swagger UI, ReDoc, and openapi-generator (Spectral / Redocly may flag nullable-union representations under their default 3.1 rulesets), its security schemes included: a run stops on one that lacks a field its type requires. Two paths that differ only in a variable's name, as `/items/{id}` beside `/items/{itemId}`, are written as designed, though OAS 3.1 forbids them: give the variable one name
 - The runtime is `net/http` only - no fork, no patch, no parallel runtime
 - The DSL is a closed set: unknown decorators fire `decorator/unknown` at gen time, never silently ignored
 - The event model carries no broker or codec concept: transports, codecs, groups and consumer middleware are the application's runtime wiring, never the design's

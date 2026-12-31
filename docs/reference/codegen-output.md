@@ -179,11 +179,11 @@ It registers every proto service's `Server` on `srv`.
 
 ### `svccontext/` (gen-once + regen)
 
-`svccontext.go` is your dependency container - add DB handles, clients, config here. `middlewares.go` (regen) declares the typed middleware fields so `@middlewares(Auth)` has a `svcCtx.Auth` to resolve against. With `security.enforce` it also declares `Security`, a struct with a field per scheme that guards a route and `Roles` while a method has an `@roles`; a design with a JWT scheme gets a `JWT *auth.JWT` in `svccontext.go`, for the method that signs tokens.
+`svccontext.go` is your dependency container - add DB handles, clients, config here. `middlewares.go` (regen) declares the typed middleware fields so `@middlewares(Auth)` has a `svcCtx.Auth` to resolve against. With `security.enforce` it also declares `Security`, a struct with a field per scheme that guards a route and `Roles` while a method has an `@roles`; a design with a scheme of `bearerFormat: JWT` gets a `JWT *auth.JWT` in `svccontext.go`, for the method that signs tokens.
 
 ### `security/` (gen-once)
 
-Written with [`security.enforce: true`](/guide/configuration#security-block). `<scheme>_security.go` holds `New<Scheme>Security()`, which returns the `auth.Verifier` that checks the credential of the scheme, or an `auth.BasicVerifier` for HTTP basic; for a JWT scheme it takes the `*auth.JWT` and turns claims into the caller. `principal.go` declares `Principal`, that caller, and `From(ctx)`, which reads it. `roles.go` holds `NewRoles()`, which decides whether the caller may call a method with an `@roles`.
+Written with [`security.enforce: true`](/guide/configuration#security-block). `<scheme>_security.go` holds `New<Scheme>Security()`, which returns the `auth.Verifier` that checks the credential of the scheme, or an `auth.BasicVerifier` for HTTP basic; for a scheme of `bearerFormat: JWT` or of type `openIdConnect` it takes the `*auth.JWT` and turns claims into the caller. `principal.go` declares `Principal`, that caller, and `From(ctx)`, which reads it. `roles.go` holds `NewRoles()`, which decides whether the caller may call a method with an `@roles`.
 
 Each lets no request in until you write it: a scheme answers 501, `NewRoles` 403. A scaffold whose scheme is gone stays, as a middleware's does. See [Security](/guide/security).
 
@@ -193,7 +193,7 @@ The OpenAPI 3.1 document - paths, component schemas, parameters, request bodies,
 
 ### `main.go` (gen-once)
 
-Wires the `ServiceContext`, the `server.Server`, route registration, middleware, logging/metrics/otel, and the listener. With a proto service it also builds the `rpc.Server`, its interceptors and `wiring.RegisterGRPC`; a design of protos alone boots the gRPC listener only. Each listener binds before it logs the address it holds, the real port of a `:0` included; one that cannot bind, or stops serving, shuts the rest down as a signal does, and the process exits 1. On SIGINT or SIGTERM every listener stops at once and drains within one 5s budget, a drain the budget cuts short is logged, and the telemetry flush comes last. With `security.enforce` it assigns each field of `svc.Security` from its scaffold, and for a JWT scheme builds the `auth.JWT` from the `auth:` block of `config.yaml`, exiting while that has no key. Yours to customize - add a flag, change the listen address, register an extra middleware.
+Wires the `ServiceContext`, the `server.Server`, route registration, middleware, logging/metrics/otel, and the listener. With a proto service it also builds the `rpc.Server`, its interceptors and `wiring.RegisterGRPC`; a design of protos alone boots the gRPC listener only. Each listener binds before it logs the address it holds, the real port of a `:0` included; one that cannot bind, or stops serving, shuts the rest down as a signal does, and the process exits 1. On SIGINT or SIGTERM every listener stops at once and drains within one 5s budget, a drain the budget cuts short is logged, and the telemetry flush comes last. With `security.enforce` it assigns each field of `svc.Security` from its scaffold, and builds the `auth.JWT` of a scheme that takes one: from the `auth:` block of `config.yaml` for `bearerFormat: JWT`, exiting while that has no key, and from `security.<scheme>` for `openIdConnect`, exiting when the provider does not answer. Yours to customize - add a flag, change the listen address, register an extra middleware.
 
 ### `events/<pkg>/events.go` (regen)
 
