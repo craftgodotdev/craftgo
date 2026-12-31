@@ -117,7 +117,7 @@ See [Types & Scalars](/guide/types-and-scalars) for how binding interacts with f
 | `@middlewares(A, B)` | variadic idents / array | Apply named middlewares (also valid at method level - see below). |
 | `@tags(a, b)` | variadic idents/strings / array | OpenAPI tags (also method level). |
 | `@security(scheme)` | variadic idents / array | Security-scheme requirements (also method level). Within one decorator schemes AND-combine; multiple `@security(...)` at one place OR-combine. With [`security.enforce: true`](/guide/security) the server checks them, and a request must pass every place that has one; without it they only document. |
-| `@roles(Admin, Seller)` | variadic idents / array | Members of the enum `security.roles` names, which a function of the project checks the caller against (also method level). One per place, and a request must pass each. Needs `security.enforce: true` and an `@security` that applies to the method. |
+| `@roles(Admin, Seller)` | variadic idents / array | Members of the enum `security.roles` names, which a function of the project checks the caller against (also method level). One per place; those of the service, the `extend` block and the method make one list, which the function is asked about once. Needs `security.enforce: true` and an `@security` that applies to the method. |
 | `@hidden` | - | Leave the methods out of the OpenAPI document, with each schema and security scheme only hidden methods use; the routes are still served. Also method level; on an `extend service` block, for each of its methods. |
 
 ## Method level

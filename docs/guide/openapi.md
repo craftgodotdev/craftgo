@@ -365,7 +365,7 @@ With `security.enforce: true` the [server checks it](/guide/security), and the d
 
 - An operation whose service and method each have an `@security` lists **one requirement with the schemes of both**, as a request must pass both places. Without the switch it lists them apart, as alternatives.
 - A requirement no request can meet, as two of its schemes ride in the same header, query parameter or cookie, is left out. Of a service with `@security(user)` and `@security(staff)`, both `http` `bearer`, and a method with `@security(staff)`, the operation lists `staff` alone.
-- The names of an `@roles` are in the requirement, as the values that go over the wire. A scheme of type `oauth2` or `openIdConnect` has scopes there, so an operation with one lists the roles under `x-roles`. The document has one list for the operation, with the names of every place's `@roles`, although a request must pass each.
+- The names of an `@roles` are in the requirement, as the values that go over the wire. A scheme of type `oauth2` or `openIdConnect` has scopes there, so an operation with one lists the roles under `x-roles`. The list is the one the server asks about: the names of the `@roles` of the service, the `extend` block and the method, each once.
 - A guarded operation has a 401 response, and one with an `@roles` a 403, unless its `@errors` describes that status already.
 
 ```craftgo

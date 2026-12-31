@@ -597,7 +597,7 @@ var registry = map[string]Spec{
 	"roles": {
 		Name:   "roles",
 		Levels: LvlService | LvlMethod,
-		Doc:    "Roles the method is for, by their names in the enum `security.roles` of craftgo.design.yaml names. Args: variadic member idents or a single array literal. A function of the project decides whether the caller may pass, once per place: the service's list, the extend block's and the method's are each asked, after every @security has passed. Needs `security.enforce: true` and an @security that applies to the method.",
+		Doc:    "Roles the method is for, by their names in the enum `security.roles` of craftgo.design.yaml names. Args: variadic member idents or a single array literal. The names listed on the service, the extend block and the method make one list, and a function of the project decides on it whether the caller may pass, after every @security has passed. One on a method adds to those it inherits; @ignoreSecurity drops them. Needs `security.enforce: true` and an @security that applies to the method.",
 		Args:   ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true},
 	},
 	"hidden": {

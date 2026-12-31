@@ -5,8 +5,8 @@ type Sales {
 	items  int @gte(0)
 }
 
-// The @roles of a service is asked for every method. One on a method would be
-// asked too, not instead.
+// The @roles of a service covers every method. One on a method would add to it,
+// not narrow it.
 @doc("What the shop sold, for its admins.")
 @prefix("/reports")
 @tags(reports)

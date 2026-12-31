@@ -207,25 +207,32 @@ enum Role {
 }
 ```
 
-A service, an `extend` block and a method take one `@roles` each, and [your role function](#deciding-on-roles) is asked about each list on its own. So an `@roles` on a method narrows that of its service and does not widen it. To let in someone the service keeps out, drop what the method inherits and state the whole rule again:
+A service, an `extend` block and a method take one `@roles` each. Their names make **one list**, the service's first and each name once, and [your role function](#deciding-on-roles) is asked about it once. So an `@roles` on a method adds to that of its service; it cannot narrow it:
 
 ```craftgo
 @prefix("/reports")
 @security(bearer)
-@roles(Admin)
+@roles(Admin, Seller)
 service Reports {
-	get Sales /sales {
+	get Mine /mine {                // Admin, Seller
 		response Report
 	}
 
-	@ignoreSecurity
+	@roles(Partner)                 // Admin, Seller, Partner
+	get Shared /shared {
+		response Report
+	}
+
+	@ignoreSecurity                 // Admin alone
 	@security(bearer)
-	@roles(Admin, Seller)
-	get Mine /mine {
+	@roles(Admin)
+	get Sales /sales {
 		response Report
 	}
 }
 ```
+
+To let in fewer callers than the service does, drop what the method inherits and state the whole rule again, as `Sales` does. Or let your role function decide: it gets the request.
 
 An `@roles` needs an `@security` on the same method or above it, as there has to be a caller to ask about. That `@security` must also name one: behind a [fixed token](#a-fixed-token) alone, which says nothing of who calls, an `@roles` refuses every request with 403.
 
@@ -234,7 +241,7 @@ An `@roles` needs an `@security` on the same method or above it, as there has to
 1. What `main.go` puts on the server for every request: telemetry, recovery, CORS, the `srv.Use` middlewares. Then the route's `@timeout` and `@maxBodySize`.
 2. Each `@security`: the service's, the `extend` block's, the method's. The first that fails ends the request.
 3. The caller goes on the request's context. When several schemes name one, it is the first of them.
-4. Each `@roles`, in the same order.
+4. The roles: your function is asked once, about the names of every `@roles` that applies.
 5. The route's `@middlewares`.
 6. The handler: binding, validation, your logic.
 
@@ -393,7 +400,7 @@ A verifier of your own for a `basic` scheme gets the two as `username` and `pass
 
 ## Deciding on roles
 
-craftgo does not decide what a list of roles means. It hands each list to the function in `roles.go`, with the caller, and lets the request through when that returns nil. The caller needs **one of** the roles in the version [above](#at-a-glance), which most projects want.
+craftgo does not decide what a list of roles means. It hands the list of the method to the function in `roles.go`, with the request and the caller, and lets the request through when that returns nil. The caller needs **one of** the roles in the version [above](#at-a-glance), which most projects want.
 
 A role above the others, whom no `@roles` has to name:
 
@@ -510,7 +517,7 @@ The editor shows those of the design as you type.
 | `security.roles names "x.Y", which is no enum of the design` | The package or the enum has another name. The error is on the manifest, in a design without an `@roles` too, and on each `@roles`. |
 | `@roles: "X" is not a member of enum account.Role` | A slip, or a wire value: write `Admin` for `Admin = "admin"`. |
 | `@roles: no @security applies to method "M" of service "S"` | There is no caller to ask about. An `@ignoreSecurity` on the method may have dropped the `@security`. |
-| `duplicate decorator @roles on method S.M` | One place has one list. Write the roles in it. |
+| `duplicate decorator @roles on method S.M` | One place takes one `@roles`. Write every name in it. |
 | `@security is not allowed on mcp M`, `@roles is not allowed on ...` | Neither guards an `mcp` block, with or without the switch; see [below](#what-is-not-there). |
 | `middleware "Security" takes the ServiceContext field that security.enforce generates` | Rename the middleware. |
 | `openapi.securitySchemes: "x" makes the Go name Roles`, `"x" and "y" both make the Go name X` | Each scheme has a field in the `Security` struct, beside `Roles`. Rename the scheme. |
@@ -572,7 +579,7 @@ An `@security` that only documented a route starts to refuse requests with the s
 Then move what the middleware does:
 
 1. The check of the credential goes into the scheme's verifier, and what the middleware put on the context into `Principal`.
-2. A middleware such as `AdminOnly` becomes `@roles(Admin)`.
+2. A middleware such as `AdminOnly` becomes `@roles(Admin)`. On a method whose service has an `@roles` too, that adds a role where the middleware kept callers out: write `@ignoreSecurity` and [the whole rule](#roles) there.
 3. Logic that read the context value calls `security.From(l.ctx)`.
 4. Once nothing names the middleware, delete its declaration, its scaffold and its line in `main.go`.
 

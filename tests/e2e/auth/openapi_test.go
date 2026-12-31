@@ -88,6 +88,7 @@ func TestOpenAPI_RequirementsOfEveryPlace(t *testing.T) {
 		"/roles/one":                  {"jwt[reader]"},
 		"/roles/two":                  {"jwt[reader writer admin]"},
 		"/roles/three":                {"apiKey[reader writer admin]+feed_key[reader writer admin]+jwt[reader writer admin]"},
+		"/roles/overlap":              {"jwt[reader admin]"},
 		"/roles/either-scheme":        {"jwt[writer]", "apiKey[writer]"},
 		"/roles/scoped":               {"github"},
 		"/roles/own-block":            {"apiKey[writer]"},

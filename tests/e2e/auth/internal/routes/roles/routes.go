@@ -22,13 +22,14 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 	roles := svcCtx.Security.Roles
 
 	srv.Handle("GET /api/roles/one", transport.One(svcCtx), auth.Require(jwt, roles.Of(auth2.RoleReader)), svcCtx.Trace)
-	srv.Handle("GET /api/roles/two", transport.Two(svcCtx), auth.Require(jwt, roles.Of(auth2.RoleReader), roles.Of(auth2.RoleWriter, auth2.RoleAdmin)), svcCtx.Trace)
+	srv.Handle("GET /api/roles/two", transport.Two(svcCtx), auth.Require(jwt, roles.Of(auth2.RoleReader, auth2.RoleWriter, auth2.RoleAdmin)), svcCtx.Trace)
+	srv.Handle("GET /api/roles/overlap", transport.Overlap(svcCtx), auth.Require(jwt, roles.Of(auth2.RoleReader, auth2.RoleAdmin)), svcCtx.Trace)
 	srv.Handle("GET /api/roles/owned/{owner}", transport.Owned(svcCtx), auth.Require(jwt, roles.Of(auth2.RoleOwner)), svcCtx.Trace)
 	srv.Handle("GET /api/roles/either-scheme", transport.EitherScheme(svcCtx), auth.Require(auth.Any(jwt, apiKey), roles.Of(auth2.RoleWriter)), svcCtx.Trace)
 	srv.Handle("GET /api/roles/no-roles", transport.NoRoles(svcCtx), auth.Require(jwt), svcCtx.Trace)
 	srv.Handle("GET /api/roles/scoped", transport.Scoped(svcCtx), auth.Require(github, roles.Of(auth2.RoleReader)), svcCtx.Trace)
 	srv.Handle("GET /api/roles/no-caller", transport.NoCaller(svcCtx), auth.Require(ops, roles.Of(auth2.RoleReader)), svcCtx.Trace)
-	srv.Handle("GET /api/roles/three", transport.Three(svcCtx), auth.Require(jwt, apiKey, feedKey, roles.Of(auth2.RoleReader), roles.Of(auth2.RoleWriter), roles.Of(auth2.RoleAdmin)), svcCtx.Trace)
+	srv.Handle("GET /api/roles/three", transport.Three(svcCtx), auth.Require(jwt, apiKey, feedKey, roles.Of(auth2.RoleReader, auth2.RoleWriter, auth2.RoleAdmin)), svcCtx.Trace)
 	srv.Handle("GET /api/roles/own-block", transport.OwnBlock(svcCtx), auth.Require(apiKey, roles.Of(auth2.RoleWriter)), svcCtx.Trace)
-	srv.Handle("GET /api/roles/own-block-method", transport.OwnBlockMethod(svcCtx), auth.Require(apiKey, roles.Of(auth2.RoleWriter), roles.Of(auth2.RoleReader)), svcCtx.Trace)
+	srv.Handle("GET /api/roles/own-block-method", transport.OwnBlockMethod(svcCtx), auth.Require(apiKey, roles.Of(auth2.RoleWriter, auth2.RoleReader)), svcCtx.Trace)
 }

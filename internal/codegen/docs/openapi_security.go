@@ -92,17 +92,12 @@ func (g guardDocs) document(op *openapi3.Operation, places []semantic.GuardPlace
 	}
 }
 
-// roleNames returns the wire value of each role an `@roles` of places lists,
-// the outermost place's first, each once.
+// roleNames returns the wire value of each of the [semantic.GuardRoles] of
+// places.
 func (g guardDocs) roleNames(places []semantic.GuardPlace) []string {
 	var out []string
-	for _, p := range places {
-		for _, role := range p.Roles {
-			name := semantic.EnumMemberWireString(semantic.EnumMember(g.roles, role.Value))
-			if !slices.Contains(out, name) {
-				out = append(out, name)
-			}
-		}
+	for _, role := range semantic.GuardRoles(places) {
+		out = append(out, semantic.EnumMemberWireString(semantic.EnumMember(g.roles, role.Value)))
 	}
 	return out
 }

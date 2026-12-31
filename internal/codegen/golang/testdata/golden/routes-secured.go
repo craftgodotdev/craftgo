@@ -34,5 +34,5 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 	srv.Handle("GET /orders/page", transport.Page(svcCtx), auth.Require(session), svcCtx.Audit)
 	srv.Handle("POST /orders/paid", transport.Paid(svcCtx), auth.Require(provider), svcCtx.Audit)
 	srv.Handle("GET /orders/{id}/track", transport.Track(svcCtx), svcCtx.Audit)
-	srv.Handle("GET /orders/export", transport.Export(svcCtx), auth.Require(bearer, opsToken, roles.Of(account.RoleAdmin), roles.Of(account.RoleSeller)), svcCtx.Audit)
+	srv.Handle("GET /orders/export", transport.Export(svcCtx), auth.Require(bearer, opsToken, roles.Of(account.RoleAdmin, account.RoleSeller)), svcCtx.Audit)
 }

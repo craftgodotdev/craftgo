@@ -19,6 +19,12 @@ service Roles {
 		response auth.Caller
 	}
 
+	// The service lists Reader too.
+	@roles(Admin, Reader)
+	get Overlap /overlap {
+		response auth.Caller
+	}
+
 	// The answer depends on the path.
 	@ignoreSecurity
 	@security(jwt)

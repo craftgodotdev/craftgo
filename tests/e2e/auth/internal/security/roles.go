@@ -14,8 +14,8 @@ import (
 // NewRoles returns what answers an @roles: whether the caller p may call a method that lists
 // roles. nil lets the request through; an error refuses it, and is what the client gets.
 //
-// The guard asks once per @roles that applies to the method, the service's first, with the names
-// of that @roles alone.
+// The guard asks once per request, with the roles of every @roles that applies to the method, the
+// service's first, each once.
 //
 // One of the roles is enough. auth2.RoleOwner is not a role the caller has, but being who the path
 // names.

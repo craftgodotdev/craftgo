@@ -624,7 +624,7 @@ service Orders {
 }
 ```
 
-A place takes one `@roles`, and the function is asked about the list of each place on its own, the service's first. It needs `security.enforce: true` and an `@security` on the same method or above it. The document puts the roles in the operation's [security requirement](/guide/openapi#security-schemes). See [Security](/guide/security#roles).
+A place takes one `@roles`. The names of the service, the `extend` block and the method make one list, each name once, and the function is asked about it once. So an `@roles` on a method adds to that of its service and cannot narrow it: to let in fewer callers, write `@ignoreSecurity` and the whole rule again. `@roles` needs `security.enforce: true` and an `@security` on the same method or above it. The document puts the roles in the operation's [security requirement](/guide/openapi#security-schemes). See [Security](/guide/security#roles).
 
 ### `@hidden`
 
@@ -689,7 +689,7 @@ service UserService {
 
 `GetUser` runs `[AuthRequired]` with tags `["users"]`. `PurgeUser` runs `[AuthRequired, AdminOnly]` with tags `["users", "admin"]` - the method-level decorators append, not replace.
 
-Appending means a name stated at two levels would otherwise appear twice. Middlewares, tags, and security requirements are each **deduplicated**, keeping the first (outermost) occurrence: re-stating `@middlewares(AuthRequired)` on an `extend` block of an already-`AuthRequired` service leaves the chain `[AuthRequired]`, not `[AuthRequired, AuthRequired]`, so the middleware still runs exactly once per request. The `@roles` lists of the places are never merged: a request must pass each.
+Appending means a name stated at two levels would otherwise appear twice. Middlewares, tags, roles, and security requirements are each **deduplicated**, keeping the first (outermost) occurrence: re-stating `@middlewares(AuthRequired)` on an `extend` block of an already-`AuthRequired` service leaves the chain `[AuthRequired]`, not `[AuthRequired, AuthRequired]`, so the middleware still runs exactly once per request.
 
 #### `@ignoreMiddleware` / `@ignoreSecurity` / `@ignoreTags`
 

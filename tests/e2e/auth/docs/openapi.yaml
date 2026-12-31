@@ -75,6 +75,8 @@ components:
       $ref: '#/components/schemas/Caller'
     OpenRespBody:
       $ref: '#/components/schemas/Caller'
+    OverlapRespBody:
+      $ref: '#/components/schemas/Caller'
     OwnBlockPublicRespBody:
       $ref: '#/components/schemas/Caller'
     OwnedRespBody:
@@ -568,6 +570,27 @@ paths:
       security:
       - jwt:
         - reader
+      tags:
+      - Roles
+  /roles/overlap:
+    get:
+      description: The service lists Reader too.
+      operationId: Overlap
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverlapRespBody'
+          description: OK
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+      security:
+      - jwt:
+        - reader
+        - admin
       tags:
       - Roles
   /roles/own-block:

@@ -363,8 +363,8 @@ func (g routeGuards) middleware(svc *semantic.ServiceInfo, m *ast.Method) string
 
 // guardArgs renders the arguments of the auth.Require that checks places, the
 // [semantic.ServiceInfo.GuardPlaces] of a method: the @security of every place, whose schemes name
-// the caller, then the @roles of every place, which are asked about it. scheme renders one scheme,
-// and roles what asks about one list.
+// the caller, then the one question about it, on the [semantic.GuardRoles] of places. scheme renders
+// one scheme, and roles what asks about a list.
 func guardArgs(places []semantic.GuardPlace, scheme func(name string) string, roles func(names []ast.ArgName) string) []string {
 	var args []string
 	add := func(arg string) {
@@ -401,10 +401,8 @@ func guardArgs(places []semantic.GuardPlace, scheme func(name string) string, ro
 			add("auth.Any(" + strings.Join(either, ", ") + ")")
 		}
 	}
-	for _, place := range places {
-		if place.Roles != nil {
-			args = append(args, roles(place.Roles))
-		}
+	if names := semantic.GuardRoles(places); names != nil {
+		args = append(args, roles(names))
 	}
 	return args
 }

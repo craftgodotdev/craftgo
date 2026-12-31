@@ -98,19 +98,21 @@ func (s SecurityScheme) Credential() (place CredentialPlace, ok bool) {
 }
 
 // GuardPlace is one place that guards a method: its primary service, its
-// extend block or the method itself. A request passes the place when it
-// passes one of the Alternatives and the project's logic accepts the Roles.
+// extend block or the method itself.
 type GuardPlace struct {
 	// Alternatives holds the schemes of each `@security` of the place, all of
 	// which that `@security` requires; none when the place has no `@security`.
+	// A request passes the place with any one of them.
 	Alternatives [][]ast.ArgName
 	// Roles are the names the place's `@roles` lists, nil without one.
+	// [GuardRoles] merges those of every place.
 	Roles []ast.ArgName
 }
 
 // GuardPlaces returns the places that guard m, a method of svc, outermost
 // first, leaving out one with neither `@security` nor `@roles` and those an
-// `@ignoreSecurity` drops. With security.enforce a request must pass every one.
+// `@ignoreSecurity` drops. With security.enforce a request must pass the
+// `@security` of every one, then the [GuardRoles] of them all.
 func (svc *ServiceInfo) GuardPlaces(m *ast.Method) []GuardPlace {
 	security, _ := svc.chain(m, "security")
 	roles, _ := svc.chain(m, "roles")
@@ -126,6 +128,18 @@ func (svc *ServiceInfo) GuardPlaces(m *ast.Method) []GuardPlace {
 		if p.Alternatives != nil || p.Roles != nil {
 			out = append(out, p)
 		}
+	}
+	return out
+}
+
+// GuardRoles returns the names of the `@roles` of places, the
+// [ServiceInfo.GuardPlaces] of a method, as the one list the project's logic is
+// asked about: the outermost place's first, each once. It is nil when no place
+// has an `@roles`.
+func GuardRoles(places []GuardPlace) []ast.ArgName {
+	var out []ast.ArgName
+	for _, p := range places {
+		out = addNames(out, p.Roles)
 	}
 	return out
 }

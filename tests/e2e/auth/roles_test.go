@@ -8,10 +8,10 @@ import (
 	designauth "github.com/craftgodotdev/craftgo/tests/e2e/auth/internal/types/auth"
 )
 
-// The project's role function is asked once per @roles, the service's first, with the names of that
-// @roles, until one refuses.
-func TestRolesOfEachPlace(t *testing.T) {
-	const reader, writer, admin = designauth.RoleReader, designauth.RoleWriter, designauth.RoleAdmin
+// The project's role function is asked once per request, with the names of every @roles that applies,
+// the service's first, each once. One of them is enough there, so a method's @roles lets in more.
+func TestRolesOfEveryPlaceAreAskedOnce(t *testing.T) {
+	const reader, writer, admin, owner = designauth.RoleReader, designauth.RoleWriter, designauth.RoleAdmin, designauth.RoleOwner
 	type roles = []designauth.Role
 	f := boot(t)
 	three := []credential{apiKey, feedKey}
@@ -26,15 +26,21 @@ func TestRolesOfEachPlace(t *testing.T) {
 		{"one place, another role", "one", roles{writer}, nil, false, []roles{{reader}}},
 		{"one place, no role", "one", nil, nil, false, []roles{{reader}}},
 
-		{"two places", "two", roles{reader, admin}, nil, true, []roles{{reader}, {writer, admin}}},
-		{"two places, the service's alone", "two", roles{reader}, nil, false, []roles{{reader}, {writer, admin}}},
-		{"two places, the method's alone", "two", roles{writer, admin}, nil, false, []roles{{reader}}},
+		{"two places, the service's role", "two", roles{reader}, nil, true, []roles{{reader, writer, admin}}},
+		{"two places, a role the method adds", "two", roles{admin}, nil, true, []roles{{reader, writer, admin}}},
+		{"two places, another role", "two", roles{owner}, nil, false, []roles{{reader, writer, admin}}},
+		{"two places, no role", "two", nil, nil, false, []roles{{reader, writer, admin}}},
 
-		{"three places", "three", roles{reader, writer, admin}, three, true, []roles{{reader}, {writer}, {admin}}},
-		{"three places, not the method's", "three", roles{reader, writer}, three, false, []roles{{reader}, {writer}, {admin}}},
-		{"three places, not the block's", "three", roles{reader, admin}, three, false, []roles{{reader}, {writer}}},
+		{"three places, the service's role", "three", roles{reader}, three, true, []roles{{reader, writer, admin}}},
+		{"three places, the block's", "three", roles{writer}, three, true, []roles{{reader, writer, admin}}},
+		{"three places, the method's", "three", roles{admin}, three, true, []roles{{reader, writer, admin}}},
+		{"three places, another role", "three", roles{owner}, three, false, []roles{{reader, writer, admin}}},
+
+		{"a role at both places", "overlap", roles{reader}, nil, true, []roles{{reader, admin}}},
 
 		{"@ignoreSecurity drops the service's", "no-roles", nil, nil, true, nil},
+		{"@ignoreSecurity leaves the method's own", "either-scheme", roles{writer}, nil, true, []roles{{writer}}},
+		{"@ignoreSecurity, the service's role", "either-scheme", roles{reader}, nil, false, []roles{{writer}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f.log.Take()
@@ -58,9 +64,9 @@ func TestRolesOfABlockThatIgnoresTheService(t *testing.T) {
 	if _, asked := f.log.Take(); fmt.Sprint(asked) != "[[writer]]" {
 		t.Errorf("asked about %v, want the block's [writer]", asked)
 	}
-	wantRefusal(t, f.get(t, "/roles/own-block-method", apiKey), http.StatusForbidden, forbidden)
-	if _, asked := f.log.Take(); fmt.Sprint(asked) != "[[writer] [reader]]" {
-		t.Errorf("asked about %v, want the block's [writer], then the method's [reader]", asked)
+	wantCaller(t, f.get(t, "/roles/own-block-method", apiKey), "apiKey:ann")
+	if _, asked := f.log.Take(); fmt.Sprint(asked) != "[[writer reader]]" {
+		t.Errorf("asked about %v, want the block's writer and the method's reader", asked)
 	}
 }
 

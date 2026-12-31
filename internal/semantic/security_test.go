@@ -190,6 +190,73 @@ service S { get A /a {} }`)
 	}
 }
 
+// The @roles of every place that guards a method make one list, the outermost
+// place's names first, each once.
+func TestGuardRoles(t *testing.T) {
+	pkg, _ := analyzeWith(parseFiles(t, `package app
+@security(bearer)
+service Open {
+    get NoRoles /1 {}
+
+    @roles(Admin, Seller)
+    get Own /2 {}
+}
+@security(bearer)
+@roles(Seller, Admin)
+service S {
+    get Inherits /3 {}
+
+    @roles(Partner, Admin, Owner)
+    get Adds /4 {}
+
+    @roles(Admin)
+    get Repeats /5 {}
+
+    @ignoreSecurity
+    get Public /6 {}
+
+    @ignoreSecurity
+    @security(bearer)
+    @roles(Partner)
+    get Replaces /7 {}
+}
+@roles(Partner, Seller)
+extend service S {
+    get Block /8 {}
+
+    @roles(Owner, Partner, Admin)
+    get ThreePlaces /9 {}
+}`), Options{})
+	want := map[string]string{
+		"NoRoles":     "",
+		"Own":         "Admin+Seller",
+		"Inherits":    "Seller+Admin",
+		"Adds":        "Seller+Admin+Partner+Owner",
+		"Repeats":     "Seller+Admin",
+		"Public":      "",
+		"Replaces":    "Partner",
+		"Block":       "Seller+Admin+Partner",
+		"ThreePlaces": "Seller+Admin+Partner+Owner",
+	}
+	seen := 0
+	for _, name := range pkg.ServiceNames() {
+		svc := pkg.Services[name]
+		for _, m := range svc.Methods {
+			seen++
+			got := GuardRoles(svc.GuardPlaces(m))
+			if names(got) != want[m.Name] {
+				t.Errorf("%s: %q, want %q", m.Name, names(got), want[m.Name])
+			}
+			if (got == nil) != (want[m.Name] == "") {
+				t.Errorf("%s: nil = %v", m.Name, got == nil)
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("saw %d methods, want %d", seen, len(want))
+	}
+}
+
 func TestRolesEnum(t *testing.T) {
 	proj, diags := AnalyzeProject(parseFiles(t,
 		"package account\nenum Role { Admin = \"admin\" }\ntype Profile { role Role }",

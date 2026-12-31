@@ -169,8 +169,8 @@ func TestGuardsArePinned(t *testing.T) {
 	}
 }
 
-// guardArgs keeps the order the guard asks in, the schemes of every place ahead of every role list,
-// and drops a scheme argument an earlier one repeats.
+// guardArgs keeps the order the guard asks in, the schemes of every place ahead of the one question
+// about the roles, and drops a scheme argument an earlier one repeats.
 func TestGuardArgs(t *testing.T) {
 	names := func(list string) []ast.ArgName {
 		var out []ast.ArgName
@@ -203,9 +203,9 @@ func TestGuardArgs(t *testing.T) {
 		{"alternatives repeated", []semantic.GuardPlace{place("", "a", "b"), place("", "a", "b")}, "auth.Any(a, b)"},
 		{"a scheme and then a choice", []semantic.GuardPlace{place("", "a"), place("", "a", "b")}, "a, auth.Any(a, b)"},
 		{"roles", []semantic.GuardPlace{place("X Y", "a")}, "a, Of(X Y)"},
-		{"roles go last", []semantic.GuardPlace{place("X", "a"), place("Y", "b")}, "a, b, Of(X), Of(Y)"},
+		{"roles go last", []semantic.GuardPlace{place("X", "a"), place("Y", "b")}, "a, b, Of(X Y)"},
 		{"roles of a place without a scheme", []semantic.GuardPlace{place("", "a"), place("X")}, "a, Of(X)"},
-		{"roles repeated are asked again", []semantic.GuardPlace{place("X", "a"), place("X")}, "a, Of(X), Of(X)"},
+		{"a role repeated", []semantic.GuardPlace{place("X Y", "a"), place("Z X")}, "a, Of(X Y Z)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := guardArgs(c.places, func(scheme string) string { return scheme }, func(roles []ast.ArgName) string {
