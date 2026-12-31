@@ -3,11 +3,20 @@
 package security
 
 import (
+	"net/http"
+
 	"github.com/craftgodotdev/craftgo/pkg/auth"
 )
 
 // NewSsoSecurity returns what checks the credential of the `sso` scheme:
 // the token of an Authorization: Bearer header.
-func NewSsoSecurity(log *Log) auth.Verifier {
-	return accept(log, "sso", "sso-token")
+//
+// jwt verifies the tokens of the scheme's issuer: auth.NewJWT with its OpenIDConnectURL.
+// auth.JWTVerifier has checked the signature, the algorithm, the expiry, the issuer and the
+// audience before the function below gets the claims.
+func NewSsoSecurity(jwt *auth.JWT, log *Log) auth.Verifier {
+	return auth.JWTVerifier(jwt, func(r *http.Request, c *auth.Claims) (*Principal, error) {
+		log.check("sso")
+		return &Principal{ID: c.Subject, Via: "sso"}, nil
+	})
 }

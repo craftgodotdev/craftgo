@@ -33,22 +33,29 @@ const (
 	opsToken    = "ops-token"
 )
 
-// fixture is the design's server, the key its tokens are signed with and the log of its checks.
+// fixture is the design's server, the key its tokens are signed with, the issuer of the sso ones and
+// the log of its checks.
 type fixture struct {
 	handler http.Handler
 	ts      *httptest.Server
 	jwt     *auth.JWT
+	sso     *issuer
 	log     *security.Log
 }
 
 // wiredContext returns a service context with every check the design needs assigned, as
-// wiring.Register requires, and what they are made of.
-func wiredContext(t *testing.T) (*svccontext.ServiceContext, *auth.JWT, *security.Log) {
+// wiring.Register requires, and a fixture of what they are made of, which serves nothing yet.
+func wiredContext(t *testing.T) (*svccontext.ServiceContext, *fixture) {
 	t.Helper()
-	jwt, err := auth.NewJWT(auth.JWTConfig{Secret: strings.Repeat("s", 32), Issuer: "e2e"})
-	if err != nil {
-		t.Fatal(err)
+	sso := newIssuer(t)
+	newJWT := func(cfg auth.JWTConfig) *auth.JWT {
+		jwt, err := auth.NewJWT(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jwt
 	}
+	jwt := newJWT(auth.JWTConfig{Secret: strings.Repeat("s", 32), Issuer: "e2e"})
 	log := &security.Log{}
 	svc := &svccontext.ServiceContext{}
 	svc.Trace = middleware.NewTraceMiddleware()
@@ -61,21 +68,21 @@ func wiredContext(t *testing.T) (*svccontext.ServiceContext, *auth.JWT, *securit
 		Opaque:  security.NewOpaqueSecurity(log),
 		Ops:     security.NewOpsSecurity(opsToken),
 		Session: security.NewSessionSecurity(log),
-		Sso:     security.NewSsoSecurity(log),
+		Sso:     security.NewSsoSecurity(newJWT(auth.JWTConfig{OpenIDConnectURL: sso.url + discoveryPath, Audience: ssoAudience}), log),
 		Roles:   security.NewRoles(log),
 	}
-	return svc, jwt, log
+	return svc, &fixture{jwt: jwt, sso: sso, log: log}
 }
 
 // boot serves the generated wiring.
 func boot(t *testing.T) *fixture {
 	t.Helper()
-	svc, jwt, log := wiredContext(t)
+	svc, f := wiredContext(t)
 	srv := server.New(svc)
 	if _, err := wiring.Register(context.Background(), srv, svc); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{handler: srv.Handler(), jwt: jwt, log: log}
+	f.handler = srv.Handler()
 	f.ts = httptest.NewServer(f.handler)
 	t.Cleanup(f.ts.Close)
 	return f
@@ -108,7 +115,7 @@ func cookie(name, value string) credential {
 	return func(r *http.Request) { r.AddCookie(&http.Cookie{Name: name, Value: value}) }
 }
 
-// The credential each scheme but jwt accepts.
+// The credential each scheme whose tokens are no JWT accepts.
 var (
 	apiKey    = header("X-Api-Key", "api-key")
 	badAPIKey = header("X-Api-Key", "guess")

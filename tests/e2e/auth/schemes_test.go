@@ -24,7 +24,7 @@ func TestEachSchemeGuardsItsRoute(t *testing.T) {
 		{"jwt", f.token(t), "jwt:ann", bad, []string{askBearer}, []string{badBearer}},
 		{"opaque", bearer("opaque-token"), "opaque:ann", bad, []string{askBearer}, []string{badBearer}},
 		{"github", bearer("github-token"), "github:ann", bad, []string{askBearer}, []string{badBearer}},
-		{"sso", bearer("sso-token"), "sso:ann", bad, []string{askBearer}, []string{badBearer}},
+		{"sso", f.sso.token(t, nil), "sso:ann", bad, []string{askBearer}, []string{badBearer}},
 		{"basic", password, "basic:ann", basic("ann", "guess"), []string{askBasic}, []string{askBasic}},
 		{"header", apiKey, "apiKey:ann", badAPIKey, nil, nil},
 		{"query", feedKey, "feed_key:ann", query("key", "guess"), nil, nil},

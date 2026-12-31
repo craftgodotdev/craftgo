@@ -29,7 +29,7 @@ func TestWiringRegisterRefusesAnUnassignedCheck(t *testing.T) {
 		{func(s *svccontext.Security) { s.Sso = nil }, []string{"Schemes.Sso has `@security(sso)`", "`svc.Security.Sso = security.NewSsoSecurity("}},
 		{func(s *svccontext.Security) { s.Roles = nil }, []string{"Roles.One has `@roles(Reader)`", "svcCtx.Security.Roles is nil", "`svc.Security.Roles = security.NewRoles("}},
 	} {
-		svc, _, _ := wiredContext(t)
+		svc, _ := wiredContext(t)
 		c.clear(&svc.Security)
 		_, err := wiring.Register(context.Background(), server.New(svc), svc)
 		if err == nil {
