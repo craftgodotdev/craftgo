@@ -368,6 +368,8 @@ auth:
   secret: s
   privateKey: private
   publicKey: public
+  jwksUrl: keys
+  openIdConnectUrl: document
   issuer: shop
   audience: web
   ttl: 15m
@@ -376,7 +378,7 @@ auth:
 	if err := yaml.Unmarshal([]byte(text), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if want := (JWTConfig{"HS256", "s", "private", "public", "shop", "web", 15 * time.Minute, 30 * time.Second}); cfg.Auth != want {
+	if want := (JWTConfig{"HS256", "s", "private", "public", "keys", "document", "shop", "web", 15 * time.Minute, 30 * time.Second}); cfg.Auth != want {
 		t.Errorf("got %+v, want %+v", cfg.Auth, want)
 	}
 }

@@ -1,6 +1,7 @@
 // Package auth guards HTTP routes. A [Scheme] reads a credential off a request and has a [Verifier]
 // check it, a [Roles] decides what the caller may do, and [Require] makes a middleware of them.
-// [JWT] signs and verifies the tokens a [Bearer] scheme may carry.
+// [JWT] signs the tokens a [Bearer] scheme may carry and verifies them, its own or those of another
+// issuer.
 package auth
 
 import (
