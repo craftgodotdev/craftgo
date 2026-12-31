@@ -23,6 +23,9 @@ import (
 func For(designRoot string, cfg *config.Config) semantic.Options {
 	return semantic.Options{
 		SecuritySchemes: securitySchemeNames(cfg),
+		EnforceSecurity: security(cfg).Enforce,
+		Schemes:         SecuritySchemes(cfg),
+		RolesEnum:       security(cfg).Roles,
 		BasePath:        basePath(cfg),
 		DesignRoot:      designRoot,
 		FileCase:        fileCase(cfg),
@@ -36,6 +39,26 @@ func securitySchemeNames(cfg *config.Config) []string {
 		return nil
 	}
 	return slices.Sorted(maps.Keys(cfg.OpenAPI.SecuritySchemes))
+}
+
+// SecuritySchemes returns what the guard of an `@security` reads of each
+// scheme the manifest declares, by name, or nil when it declares none.
+func SecuritySchemes(cfg *config.Config) map[string]semantic.SecurityScheme {
+	if cfg == nil || len(cfg.OpenAPI.SecuritySchemes) == 0 {
+		return nil
+	}
+	out := make(map[string]semantic.SecurityScheme, len(cfg.OpenAPI.SecuritySchemes))
+	for name, sc := range cfg.OpenAPI.SecuritySchemes {
+		out[name] = semantic.SecurityScheme{Type: sc.Type, Scheme: sc.Scheme, BearerFormat: sc.BearerFormat, In: sc.In, Name: sc.Name}
+	}
+	return out
+}
+
+func security(cfg *config.Config) config.Security {
+	if cfg == nil {
+		return config.Security{}
+	}
+	return cfg.Security
 }
 
 func basePath(cfg *config.Config) string {

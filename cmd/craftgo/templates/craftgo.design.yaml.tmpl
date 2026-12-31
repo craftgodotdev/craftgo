@@ -57,6 +57,10 @@ output:
                                     # skips config/ and svccontext/, useful
                                     # for test fixtures that ship their own
                                     # boot wiring)
+  # security: ./internal/security   # one file per security scheme, and the
+                                    # role logic, once `security:` below
+                                    # enforces @security: written once and
+                                    # never overwritten.
   # pb:       ./internal/pb         # where protoc-gen-go + protoc-gen-go-grpc
                                     # write the pb code of every .proto under
                                     # the design folder (see the `proto:` block
@@ -133,3 +137,15 @@ openapi:
   #     in: header        # one of: header, query, cookie
   #     name: X-API-Key
 
+# Uncomment to have the generated server check `@security`. Without this
+# block `@security` only documents a route in openapi.yaml and stops nobody.
+# With it a request must pass the `@security` of the service, of its `extend`
+# block and of the method, each of them, and every scheme a design names
+# needs an entry in `securitySchemes` above.
+# security:
+#   enforce: true
+#   roles: account.Role             # the enum, as `package.Enum`, whose
+#                                   # members `@roles(...)` may list. Your
+#                                   # own function decides what a list of
+#                                   # them asks of the caller. Leave it out
+#                                   # when no method has an @roles.

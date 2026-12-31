@@ -167,7 +167,7 @@ func resolveEnumMember(r *Resolver, enumName, member string) (any, bool) {
 	if ed == nil {
 		return nil, false
 	}
-	if ev := enumMember(ed, member); ev != nil {
+	if ev := EnumMember(ed, member); ev != nil {
 		return EnumMemberWire(ev), true
 	}
 	return nil, false

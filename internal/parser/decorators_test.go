@@ -93,6 +93,7 @@ error NotFound MyErr {
 @group("admin")
 @tags("v1")
 @security(Bearer)
+@roles(Admin)
 @deprecated
 @doc("svc doc")
 service S {

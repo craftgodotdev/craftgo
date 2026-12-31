@@ -9,6 +9,7 @@ import (
 var chainIgnores = map[string]string{
 	"middlewares": "ignoreMiddleware",
 	"security":    "ignoreSecurity",
+	"roles":       "ignoreSecurity",
 	"tags":        "ignoreTags",
 }
 
@@ -44,7 +45,7 @@ func inheritedFrom(e *ast.ServiceDecl, m *ast.Method) []*ast.Decorator {
 
 // Decorators returns the decorators that apply to m, a method of svc: those
 // its extend block gives every method it declares, then m's own. The
-// @middlewares, @security and @tags chains combine through
+// @middlewares, @security, @roles and @tags chains combine through
 // [ServiceInfo.InheritedDecorators].
 func (svc *ServiceInfo) Decorators(m *ast.Method) []*ast.Decorator {
 	return BlockMethodDecorators(svc.blockOf(m), m)
@@ -84,23 +85,31 @@ func blockInherited(b *ast.ServiceDecl, m *ast.Method) []*ast.Decorator {
 	return inheritedFrom(b, m)
 }
 
-// InheritedDecorators returns the @middlewares, @security or @tags
+// InheritedDecorators returns the @middlewares, @security, @roles or @tags
 // decorators, as name says, that apply to m, outermost first: service holds
 // the primary service's, member those of m's extend block, then m's own. The
 // method's own @ignoreMiddleware, @ignoreSecurity or @ignoreTags drops the
 // inherited ones and its extend block's drops the primary service's; either
 // sets ignored.
 func (svc *ServiceInfo) InheritedDecorators(m *ast.Method, name string) (service, member []*ast.Decorator, ignored bool) {
+	places, ignored := svc.chain(m, name)
+	return places[0], append(places[1], places[2]...), ignored
+}
+
+// chain is [ServiceInfo.InheritedDecorators] with the decorators of each place
+// apart: the primary service's, those of m's extend block, m's own.
+func (svc *ServiceInfo) chain(m *ast.Method, name string) (places [3][]*ast.Decorator, ignored bool) {
 	inherited := blockInherited(svc.blockOf(m), m)
 	ownIgnored := ast.HasDecorator(m.Decorators, chainIgnores[name])
 	ignored = ownIgnored || ast.HasDecorator(inherited, chainIgnores[name])
 	if !ignored && svc.Primary != nil {
-		service = DecoratorsNamed(svc.Primary.Decorators, name)
+		places[0] = DecoratorsNamed(svc.Primary.Decorators, name)
 	}
 	if !ownIgnored {
-		member = DecoratorsNamed(inherited, name)
+		places[1] = DecoratorsNamed(inherited, name)
 	}
-	return service, append(member, DecoratorsNamed(m.Decorators, name)...), ignored
+	places[2] = DecoratorsNamed(m.Decorators, name)
+	return places, ignored
 }
 
 // DecoratorsNamed returns the decorators of ds called name, in order.

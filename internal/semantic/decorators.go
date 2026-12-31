@@ -590,9 +590,15 @@ var registry = map[string]Spec{
 	"security": {
 		Name:       "security",
 		Levels:     LvlService | LvlMethod,
-		Doc:        "Security scheme requirements (OpenAPI metadata). Args: variadic scheme idents or a single array literal. Within one decorator the schemes AND-combine; multiple `@security(...)` decorators OR-combine.",
+		Doc:        "Security schemes a caller signs in with, by their names in `openapi.securitySchemes`. Args: variadic scheme idents or a single array literal. Within one decorator the schemes AND-combine; multiple `@security(...)` decorators at one place OR-combine. With `security.enforce: true` in craftgo.design.yaml the generated server checks them, and a request must pass the service's, the extend block's and the method's, each of them. Without it they only document the route in OpenAPI and stop nobody, and those of all three places OR-combine.",
 		Args:       ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true},
 		Repeatable: true,
+	},
+	"roles": {
+		Name:   "roles",
+		Levels: LvlService | LvlMethod,
+		Doc:    "Roles the method is for, by their names in the enum `security.roles` of craftgo.design.yaml names. Args: variadic member idents or a single array literal. A function of the project decides whether the caller may pass, once per place: the service's list, the extend block's and the method's are each asked, after every @security has passed. Needs `security.enforce: true` and an @security that applies to the method.",
+		Args:   ArgsRule{Min: 1, Max: -1, Variadic: ArgIdent, AllowArrayShortcut: true},
 	},
 	"hidden": {
 		Name:   "hidden",
@@ -608,7 +614,7 @@ var registry = map[string]Spec{
 	"ignoreSecurity": {
 		Name:   "ignoreSecurity",
 		Levels: LvlMethod,
-		Doc:    "Clear the inherited @security chain on this method. Useful for public endpoints inside an otherwise-authenticated service. On an extend service block, every method of the block drops the primary service's chain.",
+		Doc:    "Clear the inherited @security and @roles on this method. Its own then stand alone; without an @security of its own it is a public endpoint inside an otherwise-authenticated service. On an extend service block, every method of the block drops the primary service's. With `security.enforce: true` in craftgo.design.yaml this opens the route itself; without it, only the OpenAPI document changes.",
 		Args:   ArgsRule{Min: 0, Max: 0},
 	},
 	"ignoreTags": {

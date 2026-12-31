@@ -190,7 +190,7 @@ func (a *analyzer) checkEnumLiteral(decName, fieldName string, ed *ast.EnumDecl,
 		return
 	}
 	want := ident.Name.Parts[0]
-	if enumMember(ed, want) != nil {
+	if EnumMember(ed, want) != nil {
 		return
 	}
 	a.diag(pos, pos, lexer.SeverityError, CodeDecoratorArgValue,

@@ -68,6 +68,7 @@ func TestRegistrySpecLevels(t *testing.T) {
 		{"requiresOneOf", LvlType},
 		{"passthrough", LvlMethod},
 		{"hidden", LvlService | LvlMethod},
+		{"roles", LvlService | LvlMethod},
 		{"rawRequest", LvlMethod},
 		{"rawResponse", LvlMethod},
 		{"path", LvlField},

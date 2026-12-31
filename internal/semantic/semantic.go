@@ -53,6 +53,18 @@ type Options struct {
 	// nil skips the @security reference check.
 	SecuritySchemes []string
 
+	// EnforceSecurity is the manifest's security.enforce: each @security is a
+	// guard on its routes, and must be one the generated code can check.
+	EnforceSecurity bool
+
+	// Schemes holds what the guard reads of each scheme in SecuritySchemes,
+	// by name.
+	Schemes map[string]SecurityScheme
+
+	// RolesEnum is the manifest's security.roles, the `package.Enum` whose
+	// members an @roles lists; empty when the manifest names none.
+	RolesEnum string
+
 	// BasePath is the manifest's openapi.basePath, the prefix of every route of a service.
 	BasePath string
 
@@ -129,7 +141,7 @@ func (a *analyzer) runDecoratorPhase(files []*ast.File) {
 }
 
 // runShapePhase checks the structural rules: field, enum, method, mixin,
-// route, event and mcp member shapes.
+// route, event and mcp member shapes, and what guards each method.
 func (a *analyzer) runShapePhase(files []*ast.File) {
 	a.checkFieldUniqueness()
 	a.checkEnums()
@@ -145,6 +157,7 @@ func (a *analyzer) runShapePhase(files []*ast.File) {
 	a.checkCookiePosition()
 	a.checkEvents()
 	a.checkMCPBlocks()
+	a.checkGuards()
 }
 
 // runRefPhase checks every type reference.

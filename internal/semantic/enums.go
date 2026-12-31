@@ -34,8 +34,8 @@ func EnumMemberWire(v *ast.EnumValue) any {
 	}
 }
 
-// enumMember returns ed's member named name, or nil.
-func enumMember(ed *ast.EnumDecl, name string) *ast.EnumValue {
+// EnumMember returns ed's member named name, or nil.
+func EnumMember(ed *ast.EnumDecl, name string) *ast.EnumValue {
 	for _, ev := range ed.EnumValues() {
 		if ev.Name == name {
 			return ev

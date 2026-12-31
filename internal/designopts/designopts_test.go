@@ -10,6 +10,7 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/config"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 	"github.com/craftgodotdev/craftgo/internal/protodesign"
+	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
 
 // tree writes files, keyed by relative path, under a fresh root and returns it.
@@ -204,6 +205,32 @@ func TestForCarriesTheManifestsAnalysisInputs(t *testing.T) {
 	}
 	if got, want := opts.SecuritySchemes, []string{"bearerAuth"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("SecuritySchemes = %v, want %v", got, want)
+	}
+}
+
+// The security block and what the guard reads of each scheme reach the
+// options, and are zero with no manifest and for one that declares neither.
+func TestForCarriesTheSecurityBlock(t *testing.T) {
+	cfg := &config.Config{Security: config.Security{Enforce: true, Roles: "account.Role"}}
+	cfg.OpenAPI.SecuritySchemes = map[string]config.SecurityScheme{
+		"bearer": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
+		"key":    {Type: "apiKey", In: "header", Name: "X-Key"},
+	}
+	opts := For("/d", cfg)
+	if !opts.EnforceSecurity || opts.RolesEnum != "account.Role" {
+		t.Errorf("EnforceSecurity = %v, RolesEnum = %q", opts.EnforceSecurity, opts.RolesEnum)
+	}
+	want := map[string]semantic.SecurityScheme{
+		"bearer": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
+		"key":    {Type: "apiKey", In: "header", Name: "X-Key"},
+	}
+	if !reflect.DeepEqual(opts.Schemes, want) {
+		t.Errorf("Schemes = %v, want %v", opts.Schemes, want)
+	}
+	for _, cfg := range []*config.Config{nil, {}} {
+		if opts := For("/d", cfg); opts.EnforceSecurity || opts.RolesEnum != "" || opts.Schemes != nil {
+			t.Errorf("options of %+v = %+v, want no security", cfg, opts)
+		}
 	}
 }
 

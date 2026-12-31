@@ -24,7 +24,8 @@ const (
 	CodeDecoratorRange = "decorator/range"
 	// CodeDecoratorTypeMismatch fires when a validator decorates the wrong primitive (`@length` on `int`).
 	CodeDecoratorTypeMismatch = "decorator/typemismatch"
-	// CodeDecoratorRef fires when a decorator argument names no declared error, middleware, field or scheme.
+	// CodeDecoratorRef fires when a decorator argument names no declared error, middleware, field, scheme
+	// or role, and when an enforced `@security` or an `@roles` is one no request can be checked by.
 	CodeDecoratorRef = "decorator/ref"
 	// CodeDecoratorRedundant warns when a decorator repeats what its site says (`@nullable` on `T?`).
 	CodeDecoratorRedundant = "decorator/redundant"
@@ -137,8 +138,9 @@ const (
 	// CodeGroupMethodCollision fires when services or mcp blocks sharing an output directory declare
 	// one member name.
 	CodeGroupMethodCollision = "group/method-collision"
-	// CodeMiddlewareCollision fires when two packages declare a middleware of the same name, or
-	// two middlewares write one scaffold file (`APIKey` beside `ApiKey`).
+	// CodeMiddlewareCollision fires when two packages declare a middleware of the same name, two
+	// middlewares write one scaffold file (`APIKey` beside `ApiKey`), or one is named like the
+	// [SecurityField] of a design that enforces `@security`.
 	CodeMiddlewareCollision = "middleware/collision"
 
 	// CodeQualifiedRef fires when a reference has two qualifiers or qualifies its own package.

@@ -75,6 +75,7 @@ func TestOutputDefaultsPerKind(t *testing.T) {
 		"wiring":     {"./internal/wiring", "./internal/wiring"},
 		"service":    {"./internal/service", "./internal/service"},
 		"middleware": {"./internal/middleware", "./internal/middleware"},
+		"security":   {"./internal/security", "./internal/security"},
 		"config":     {"./config", "./config"},
 		"pb":         {"./internal/pb", "./gen/pb"},
 		"grpc":       {"./internal/grpc", "./internal/grpc"},

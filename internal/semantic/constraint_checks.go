@@ -278,7 +278,7 @@ func (a *analyzer) checkedValue(t *ast.TypeRef, e ast.Expr) ast.Expr {
 	if ed == nil || !ok || ident.Name == nil {
 		return e
 	}
-	ev := enumMember(ed, ident.Name.String())
+	ev := EnumMember(ed, ident.Name.String())
 	if ev == nil {
 		return e
 	}

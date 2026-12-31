@@ -22,15 +22,17 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/craftgodotdev/craftgo/internal/idents"
+	"github.com/craftgodotdev/craftgo/internal/lexer"
 	"github.com/craftgodotdev/craftgo/internal/walk"
 )
 
 // Config is the decoded `craftgo.design.yaml`.
 type Config struct {
-	Output  Output  `yaml:"output"`
-	OpenAPI OpenAPI `yaml:"openapi"`
-	Events  Events  `yaml:"events"`
-	Proto   Proto   `yaml:"proto"`
+	Output   Output   `yaml:"output"`
+	OpenAPI  OpenAPI  `yaml:"openapi"`
+	Security Security `yaml:"security"`
+	Events   Events   `yaml:"events"`
+	Proto    Proto    `yaml:"proto"`
 
 	// Package is the Go import path of the project root. Load leaves it
 	// empty; gen sets it from [ResolveModulePath].
@@ -64,6 +66,9 @@ type Output struct {
 	OpenAPI    string `yaml:"openapi"`
 	// Middleware is the scaffold-once directory of the middleware implementations.
 	Middleware string `yaml:"middleware"`
+	// Security is the scaffold-once directory of the security scheme and role
+	// implementations, which a design with [Security.Enforce] needs.
+	Security string `yaml:"security"`
 	// Wiring is the directory of the generated package whose Register main.go calls.
 	Wiring string `yaml:"wiring"`
 	// Config is the scaffold-once directory of the runtime configuration package.
@@ -120,6 +125,7 @@ var outputKeys = []outputKey{
 	{name: "wiring", field: func(o *Output) *string { return &o.Wiring }, def: "./internal/wiring"},
 	{name: "service", field: func(o *Output) *string { return &o.Service }, def: "./internal/service"},
 	{name: "middleware", field: func(o *Output) *string { return &o.Middleware }, def: "./internal/middleware"},
+	{name: "security", field: func(o *Output) *string { return &o.Security }, def: "./internal/security"},
 	{name: "config", field: func(o *Output) *string { return &o.Config }, def: "./config"},
 	{name: "pb", field: func(o *Output) *string { return &o.PB }, def: "./internal/pb", contractsDef: "./gen/pb", disableable: true},
 	{name: "grpc", field: func(o *Output) *string { return &o.GRPC }, def: "./internal/grpc"},
@@ -269,6 +275,31 @@ func (f *OAuthFlows) flowList() []*OAuthFlow {
 
 // HasFlow reports whether at least one OAuth2 flow is configured.
 func (f *OAuthFlows) HasFlow() bool { return len(f.flowList()) > 0 }
+
+// Security holds the `security:` keys.
+type Security struct {
+	// Enforce makes each `@security` a guard on the routes it covers; without
+	// it an `@security` only documents them.
+	Enforce bool `yaml:"enforce"`
+	// Roles is the enum, as `package.Enum`, whose members an `@roles` lists.
+	Roles string `yaml:"roles"`
+}
+
+// validate checks that Roles is spelled `package.Enum` and set only with
+// Enforce; the analysis checks that the design has the enum.
+func (s Security) validate() error {
+	if s.Roles == "" {
+		return nil
+	}
+	pkg, enum, _ := strings.Cut(s.Roles, ".")
+	if !lexer.IsIdent(pkg) || !lexer.IsIdent(enum) {
+		return fmt.Errorf("security.roles %q does not name an enum - write it as `package.Enum`, such as account.Role", s.Roles)
+	}
+	if !s.Enforce {
+		return errors.New("security.roles is set without `security.enforce: true` - an @roles is checked only when @security is enforced; set it, or drop security.roles")
+	}
+	return nil
+}
 
 // Filename is the project manifest's file name.
 const Filename = "craftgo.design.yaml"
@@ -605,6 +636,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("output.fileCase %q is not supported - use %q, %q, or %q",
 			c.Output.FileCase, idents.FileCaseKebab, idents.FileCaseSnake, idents.FileCaseCamel)
 	}
+	if err := c.Security.validate(); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, t := range c.Events.Targets {
 		if t.Lang == "" {
@@ -762,7 +796,8 @@ func (c *Config) checkOutputUsable() error {
 }
 
 // checkOutputCollisions rejects two outputs holding Go code, output keys or event targets, that
-// resolve to one directory; a key naming a file contributes the file's directory.
+// resolve to one directory; a key naming a file contributes the file's directory. Without
+// [Security.Enforce] nothing is written to output.security, so it claims none.
 func (c *Config) checkOutputCollisions() error {
 	seen := map[string]string{}
 	claim := func(key, dir string) error {
@@ -776,7 +811,7 @@ func (c *Config) checkOutputCollisions() error {
 		return nil
 	}
 	for _, k := range outputKeys {
-		if k.document {
+		if k.document || k.name == "security" && !c.Security.Enforce {
 			continue
 		}
 		if err := claim(k.key(), k.dir(*k.field(&c.Output))); err != nil {

@@ -136,6 +136,7 @@ func TestLoadEveryDeclaredKeyRaisesNoWarning(t *testing.T) {
   svccontext: ./svccontext/svccontext.go
   openapi: ./docs/openapi.yaml
   middleware: ./internal/middleware
+  security: ./internal/security
   wiring: ./internal/wiring
   config: ./config
   pb: ./internal/pb
@@ -177,6 +178,9 @@ openapi:
         authorizationCode:
           <<: [*flow]
           tokenUrl: https://id.example.com/token
+security:
+  enforce: true
+  roles: account.Role
 events:
   targets:
     - lang: go

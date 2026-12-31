@@ -5,12 +5,13 @@ import (
 	"slices"
 
 	"github.com/craftgodotdev/craftgo/internal/ast"
+	"github.com/craftgodotdev/craftgo/internal/config"
 	"github.com/craftgodotdev/craftgo/internal/lexer"
 )
 
 // checkDecoratorRefs resolves the names the decorators at s refer to: the
 // fields a type's @requiresOneOf and @mutuallyExclusive list, and the names
-// @errors, @middlewares and @security take where s allows them. A decorator
+// @errors, @middlewares, @security and @roles take where s allows them. A decorator
 // with an argument the parser could not read is left to that parse error.
 func (a *analyzer) checkDecoratorRefs(s decoratorSite) {
 	if td, ok := s.decl.(*ast.TypeDecl); ok && s.level == LvlType {
@@ -28,6 +29,8 @@ func (a *analyzer) checkDecoratorRefs(s decoratorSite) {
 			a.checkMiddlewareRef(d)
 		case "security":
 			a.checkSecurityRef(d)
+		case "roles":
+			a.checkRolesRef(d)
 		}
 	}
 }
@@ -157,17 +160,53 @@ func (a *analyzer) checkMiddlewareRef(d *ast.Decorator) {
 }
 
 // checkSecurityRef checks every @security scheme name against
-// [Options.SecuritySchemes]; a nil list skips the check.
+// [Options.SecuritySchemes]; a nil list skips the check unless
+// [Options.EnforceSecurity], which also wants a scheme the guard can read.
 func (a *analyzer) checkSecurityRef(d *ast.Decorator) {
-	if a.opts.SecuritySchemes == nil {
+	if a.opts.SecuritySchemes == nil && !a.opts.EnforceSecurity {
 		return
 	}
 	for _, name := range ast.ArgNames(d) {
-		if slices.Contains(a.opts.SecuritySchemes, name.Value) {
-			continue
+		sc := a.opts.Schemes[name.Value]
+		switch {
+		case a.opts.SecuritySchemes == nil:
+			a.diag(name.Pos, name.Pos, lexer.SeverityError, CodeDecoratorRef,
+				"@security: scheme %q is not declared, so security.enforce cannot tell where its credential rides - declare it in openapi.securitySchemes, which %s does not have",
+				name.Value, config.Filename)
+		case !slices.Contains(a.opts.SecuritySchemes, name.Value):
+			a.diag(name.Pos, name.Pos, lexer.SeverityError, CodeDecoratorRef,
+				"@security: scheme %q is not declared in openapi.securitySchemes (known: %s)",
+				name.Value, joinQuoted(a.opts.SecuritySchemes))
+		case a.opts.EnforceSecurity && sc.Kind() == SchemeUnsupported:
+			a.diag(name.Pos, name.Pos, lexer.SeverityError, CodeDecoratorRef,
+				"@security: security.enforce cannot check scheme %q (type %q, scheme %q, in %q, name %q) - declare it as type http with scheme bearer or basic, type apiKey with a name and in header, query or cookie, type oauth2 or type openIdConnect",
+				name.Value, sc.Type, sc.Scheme, sc.In, sc.Name)
 		}
-		a.diag(name.Pos, name.Pos, lexer.SeverityError, CodeDecoratorRef,
-			"@security: scheme %q is not declared in openapi.securitySchemes (known: %s)",
-			name.Value, joinQuoted(a.opts.SecuritySchemes))
+	}
+}
+
+// checkRolesRef checks that the manifest says what an @roles is checked
+// against, then every name of it against the members of [Options.RolesEnum].
+func (a *analyzer) checkRolesRef(d *ast.Decorator) {
+	_, ed := a.proj.RolesEnum(a.opts.RolesEnum)
+	var problem string
+	switch {
+	case !a.opts.EnforceSecurity:
+		problem = "nothing checks it while @security is not enforced - set `security.enforce: true` in " + config.Filename + ", and `security.roles` to the enum of the roles as `package.Enum`"
+	case a.opts.RolesEnum == "":
+		problem = config.Filename + " does not say which enum its names are members of - set `security.roles` to that enum as `package.Enum`"
+	case ed == nil:
+		problem = fmt.Sprintf("security.roles names %q, which is no enum of the design - declare it, or set `security.roles` to the enum of the roles as `package.Enum`", a.opts.RolesEnum)
+	}
+	if problem != "" {
+		a.diag(d.Pos, decoratorEnd(d), lexer.SeverityError, CodeDecoratorRef, "@roles: %s", problem)
+		return
+	}
+	for _, name := range ast.ArgNames(d) {
+		if EnumMember(ed, name.Value) == nil {
+			a.diag(name.Pos, name.Pos, lexer.SeverityError, CodeDecoratorRef,
+				"@roles: %q is not a member of enum %s; expected one of %s",
+				name.Value, a.opts.RolesEnum, enumValueList(ed))
+		}
 	}
 }
