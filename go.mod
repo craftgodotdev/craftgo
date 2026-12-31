@@ -5,6 +5,7 @@ go 1.26.12
 require (
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/getkin/kin-openapi v0.148.0
+	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/prometheus/client_golang v1.24.1
 	go.lsp.dev/jsonrpc2 v0.10.0
