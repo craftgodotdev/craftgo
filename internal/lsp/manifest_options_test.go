@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.lsp.dev/uri"
+
 	"github.com/craftgodotdev/craftgo/internal/designopts"
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
@@ -80,6 +82,35 @@ service S {
 	// The message lists the known schemes sorted.
 	if !strings.Contains(msg, `"apiKeyAuth", "bearerAuth"`) {
 		t.Errorf("known schemes are not sorted: %s", msg)
+	}
+}
+
+// The manifest's security block reaches the analyser: a name in an `@roles` is
+// checked against the enum security.roles names, an `@roles` needs an
+// `@security`, and without the block it is refused.
+func TestTheEditorChecksRolesAgainstTheManifest(t *testing.T) {
+	for _, c := range []struct {
+		manifest, old, new string
+		want               []string
+	}{
+		{rolesManifest, "", "", nil},
+		{rolesManifest, "@roles(Admin, Seller)", "@roles(Admin, Desk)", []string{`"Desk" is not a member of enum account.Role; expected one of Admin, Seller`}},
+		{rolesManifest, "@security(bearer)\n", "", []string{"no @security applies", "no @security applies"}},
+		{layoutOnly, "", "", []string{"nothing checks it", "nothing checks it"}},
+	} {
+		path, src := rolesProject(t, c.manifest)
+		u := uri.File(path)
+		perFile, _ := newTestServer().buildProjectDiagnostics(u, strings.Replace(src, c.old, c.new, 1))
+		diags := perFile[path]
+		if len(diags) != len(c.want) {
+			t.Errorf("%q in place of %q: reported %+v, want %q", c.new, c.old, diags, c.want)
+			continue
+		}
+		for i, d := range diags {
+			if d.Code != semantic.CodeDecoratorRef || !strings.Contains(d.Message, c.want[i]) {
+				t.Errorf("%q in place of %q: reported %v %q, want %q", c.new, c.old, d.Code, d.Message, c.want[i])
+			}
+		}
 	}
 }
 

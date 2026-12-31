@@ -69,3 +69,24 @@ type Req {
 		}
 	}
 }
+
+// Hovering a name in an `@roles` shows the member of the enum security.roles
+// names, as the enum declares it, and its doc.
+func TestHoverOnARole(t *testing.T) {
+	path, src := rolesProject(t, rolesManifest)
+	for at, want := range map[string][]string{
+		"@roles(Ad|min":   {"`Role.Admin`", "Admin = \"admin\"", "Runs the shop."},
+		"@roles([Sel|ler": {"`Role.Seller`", "Seller = \"seller\"", "Sells in the shop."},
+	} {
+		h := hoverAt(t, path, strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1))
+		for _, w := range want {
+			if !strings.Contains(h, w) {
+				t.Errorf("hover at %q = %q, want it to contain %q", at, h, w)
+			}
+		}
+	}
+	path, src = rolesProject(t, layoutOnly)
+	if h := hoverAt(t, path, strings.Replace(src, "@roles(Admin", "@roles(Ad|min", 1)); h != "" {
+		t.Errorf("hover without security.roles = %q, want none", h)
+	}
+}

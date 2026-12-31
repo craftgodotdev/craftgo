@@ -11,6 +11,19 @@ import (
 	"github.com/craftgodotdev/craftgo/internal/semantic"
 )
 
+// symbol is what an identifier can name across the project: an [ast.Decl] or a
+// [role].
+type symbol interface {
+	DeclName() string
+	DeclNamePos() lexer.Position
+}
+
+// role is a member of the enum the manifest's security.roles names.
+type role struct{ *ast.EnumValue }
+
+func (r role) DeclName() string            { return r.Name }
+func (r role) DeclNamePos() lexer.Position { return r.Pos }
+
 // onDefinition answers `textDocument/definition` with the declaration the
 // identifier at the cursor names.
 func (s *server) onDefinition(_ context.Context, params protocol.DefinitionParams) (any, error) {
@@ -24,8 +37,8 @@ func (s *server) onDefinition(_ context.Context, params protocol.DefinitionParam
 	if c.at < 0 || view.tokens[c.at].Kind != lexer.Ident {
 		return []protocol.Location{}, nil
 	}
-	if loc, ok := r.enumValueDefinition(c); ok {
-		return []protocol.Location{loc}, nil
+	if _, val := v.fieldEnumValue(view, c); val != nil {
+		return []protocol.Location{v.locationOf(val.Pos, len(val.Name), r.uri)}, nil
 	}
 	d := v.symbolAt(view, c.at)
 	if d == nil {
@@ -34,29 +47,46 @@ func (s *server) onDefinition(_ context.Context, params protocol.DefinitionParam
 	return []protocol.Location{v.locationOf(d.DeclNamePos(), len(d.DeclName()), r.uri)}, nil
 }
 
-// enumValueDefinition resolves a value named in a field's `@default(...)` or
-// `@example(...)` to its declaration in the field's enum type.
-func (r *request) enumValueDefinition(c cursor) (protocol.Location, bool) {
-	view := r.view()
-	decName, _, ok := decoratorArgContext(view, c)
+// fieldEnumValue returns the value the identifier at c, a cursor of sv, names in
+// a field's `@default(...)` or `@example(...)`, and the field's enum type; both
+// are nil when it names none.
+func (v projectView) fieldEnumValue(sv snapshotView, c cursor) (*ast.EnumDecl, *ast.EnumValue) {
+	decName, _, ok := decoratorArgContext(sv, c)
 	if !ok || (decName != "default" && decName != "example") {
-		return protocol.Location{}, false
+		return nil, nil
 	}
-	f := fieldAtCursor(view, c)
-	if f == nil || f.Type == nil || f.Type.Named == nil || f.Type.Named.Name == nil || typedByTypeParam(view, f) {
-		return protocol.Location{}, false
+	f := fieldAtCursor(sv, c)
+	if f == nil || f.Type == nil || f.Type.Named == nil || f.Type.Named.Name == nil || typedByTypeParam(sv, f) {
+		return nil, nil
 	}
-	v := r.project()
-	e, ok := v.lookup(f.Type.Named.Name.String(), semantic.EnumDecls).(*ast.EnumDecl)
-	if !ok {
-		return protocol.Location{}, false
+	ed, _ := v.proj.Lookup(sv.packageName(), f.Type.Named.Name.String(), semantic.EnumDecls).(*ast.EnumDecl)
+	val := semantic.EnumMember(ed, sv.tokens[c.at].Text)
+	if val == nil {
+		return nil, nil
 	}
-	for _, val := range e.EnumValues() {
-		if val.Name == view.tokens[c.at].Text {
-			return v.locationOf(val.Pos, len(val.Name), r.uri), true
+	return ed, val
+}
+
+// roleAt returns the member of the roles enum the identifier at token idx of sv
+// names: where the enum declares it, in an `@roles`, or as the value of a field
+// of that enum; nil when it names none.
+func (v projectView) roleAt(sv snapshotView, idx int) *ast.EnumValue {
+	if v.roles == nil {
+		return nil
+	}
+	for _, val := range v.roles.EnumValues() {
+		if val.Pos == sv.tokens[idx].Pos {
+			return val
 		}
 	}
-	return protocol.Location{}, false
+	c := sv.cursorOn(idx)
+	if decName, _, ok := decoratorArgContext(sv, c); ok && decName == "roles" {
+		return semantic.EnumMember(v.roles, qualifiedNameAt(sv, idx))
+	}
+	if ed, val := v.fieldEnumValue(sv, c); ed == v.roles {
+		return val
+	}
+	return nil
 }
 
 // enclosingDecl returns the index of the keyword of the declaration holding
@@ -86,14 +116,17 @@ func enclosingDecl(view snapshotView, idx int) (int, int) {
 }
 
 // symbolAt returns the declaration the identifier at token idx of sv names,
-// resolved from sv's package as the analyser resolves it; nil when it names
-// none.
-func (v projectView) symbolAt(sv snapshotView, idx int) ast.Decl {
+// resolved from sv's package as the analyser resolves it, or the [role]; nil
+// when it names neither.
+func (v projectView) symbolAt(sv snapshotView, idx int) symbol {
 	if sv.kind(idx) != lexer.Ident {
 		return nil
 	}
 	kinds := lookupKindAt(sv, idx)
 	if kinds == 0 {
+		if val := v.roleAt(sv, idx); val != nil {
+			return role{val}
+		}
 		return nil
 	}
 	return v.proj.Lookup(sv.packageName(), qualifiedNameAt(sv, idx), kinds)
@@ -234,7 +267,7 @@ func (s *server) onReferences(_ context.Context, params protocol.ReferenceParams
 
 // references returns the location of every identifier in the project that
 // names d; d's own name is left out unless includeDecl.
-func (v projectView) references(d ast.Decl, includeDecl bool, current protocol.DocumentURI) []protocol.Location {
+func (v projectView) references(d symbol, includeDecl bool, current protocol.DocumentURI) []protocol.Location {
 	out := []protocol.Location{}
 	for _, lf := range v.files {
 		u := v.uriOf(lf.path, current)

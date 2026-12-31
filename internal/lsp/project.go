@@ -31,6 +31,8 @@ type projectView struct {
 	files   []loadedFile
 	proj    *semantic.Project
 	diags   []lexer.Diagnostic
+	// roles is the enum the manifest's security.roles names, or nil.
+	roles *ast.EnumDecl
 }
 
 // loadProject parses and analyses the project of the buffer at fsPath (empty
@@ -43,6 +45,9 @@ func (s *server) loadProject(fsPath, src string) projectView {
 	}
 	proj, parsed, diags := designopts.Analyze(srcs, root, cfg)
 	v := projectView{root: root, current: fsPath, files: make([]loadedFile, len(srcs)), proj: proj, diags: diags}
+	if cfg != nil {
+		_, v.roles = proj.RolesEnum(cfg.Security.Roles)
+	}
 	for i, in := range srcs {
 		v.files[i] = loadedFile{path: in.Path, snapshotView: snapshotView{src: in.Text, tokens: parsed[i].Tokens, file: parsed[i].File}}
 	}

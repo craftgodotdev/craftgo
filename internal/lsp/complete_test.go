@@ -863,6 +863,33 @@ func TestCompletionNamesListedAreNotOfferedAgain(t *testing.T) {
 	}
 }
 
+// `@roles(|)` offers the members of the enum security.roles names that its list
+// does not hold yet, and nothing when the manifest names no enum.
+func TestCompletionRolesDecoratorArgs(t *testing.T) {
+	for _, c := range []struct {
+		manifest, args string
+		want           []string
+	}{
+		{rolesManifest, "@roles(|)", []string{"Admin", "Seller"}},
+		{rolesManifest, "@roles(Admin, |)", []string{"Seller"}},
+		{rolesManifest, "@roles([Sel|])", []string{"Admin", "Seller"}},
+		{layoutOnly, "@roles(|)", nil},
+	} {
+		path, src := rolesProject(t, c.manifest)
+		s, u, pos := openMarked(t, path, strings.Replace(src, "@roles(Admin, Seller)", c.args, 1))
+		var got []string
+		for _, it := range completionItems(t, s, u, pos) {
+			got = append(got, it.Label)
+			if it.Kind != protocol.CompletionItemKindEnumMember || it.Detail != "value of enum Role" {
+				t.Errorf("%s offers %+v, want a value of enum Role", c.args, it)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s offers %v, want %v", c.args, got, c.want)
+		}
+	}
+}
+
 // A route's words are the author's: `/` in a route offers nothing.
 func TestCompletionInARouteOffersNothing(t *testing.T) {
 	const head = "package x\n\ntype R { id string @path }\n\nservice S {\n"

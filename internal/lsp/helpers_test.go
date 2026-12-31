@@ -295,3 +295,51 @@ openapi:
   title: T
   version: 1.0.0
 `
+
+// rolesManifest enforces `@security` and names account.Role as the enum of the
+// roles.
+const rolesManifest = layoutOnly + `  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+security:
+  enforce: true
+  roles: account.Role
+`
+
+// rolesDSL holds the files of a project whose `@roles` stand in another package
+// than the enum of the roles, beside an enum with members of the same names.
+var rolesDSL = map[string]string{
+	"account/account.craftgo": `package account
+
+enum Role {
+	// Runs the shop.
+	Admin = "admin"
+	Seller = "seller" @doc("Sells in the shop.")
+}
+
+type Profile { role Role? @default(Seller) }
+`,
+	"orders/orders.craftgo": `package orders
+
+enum Desk { Admin Seller }
+
+type Seller { desk Desk? @default(Seller) role account.Role @example(Seller) }
+
+@security(bearer)
+@roles(Admin, Seller)
+service Orders {
+	@roles([Seller])
+	get Seller /Seller { response Seller }
+}
+`,
+}
+
+// rolesProject writes [rolesDSL] under manifest and returns the path of the file
+// of package orders and its text.
+func rolesProject(t *testing.T, manifest string) (path, src string) {
+	t.Helper()
+	design := designProject(t, rolesDSL)
+	mustWrite(t, filepath.Join(design, "craftgo.design.yaml"), manifest)
+	return filepath.Join(design, "orders", "orders.craftgo"), rolesDSL["orders/orders.craftgo"]
+}

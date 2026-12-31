@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"go.lsp.dev/protocol"
@@ -244,10 +245,34 @@ func (r *request) hover(idx int) *protocol.Hover {
 	if h := hoverForToken(view, idx, tok); h != nil {
 		return h
 	}
-	if d := r.project().symbolAt(view, idx); d != nil {
+	v := r.project()
+	switch d := v.symbolAt(view, idx).(type) {
+	case ast.Decl:
 		return userTypeHover(d, rangeOf(view.src, tok))
+	case role:
+		return roleHover(v.roles, d, rangeOf(view.src, tok))
 	}
 	return nil
+}
+
+// roleHover renders d, a member of the enum roles, as the enum declares it, and
+// its doc.
+func roleHover(roles *ast.EnumDecl, d role, r protocol.Range) *protocol.Hover {
+	line := d.Name
+	switch d.Kind {
+	case ast.EnumInt:
+		line += " = " + strconv.FormatInt(d.IntValue, 10)
+	case ast.EnumString:
+		line += " = " + d.StrText
+	}
+	body := "**enum value `" + roles.Name + "." + d.Name + "`**\n\n```craftgo\n" + line + "\n```"
+	if doc := semantic.DescriptionOrDeprecated(d.Decorators, d.Doc); doc != "" {
+		body += "\n\n" + doc
+	}
+	return &protocol.Hover{
+		Contents: protocol.MarkupContent{Kind: protocol.Markdown, Value: body},
+		Range:    rangePtr(r),
+	}
 }
 
 // decoratorHover renders `@name` from its registry entry, or says the name is

@@ -33,23 +33,28 @@ func (r *request) defaultValueCompletions(c cursor) []protocol.CompletionItem {
 	}
 	switch d := r.project().lookup(name, semantic.EnumDecls|semantic.ScalarDecls).(type) {
 	case *ast.EnumDecl:
-		enumVals := d.EnumValues()
-		out := make([]protocol.CompletionItem, 0, len(enumVals))
-		for _, val := range enumVals {
-			out = append(out, protocol.CompletionItem{
-				Label:      val.Name,
-				Kind:       protocol.CompletionItemKindEnumMember,
-				Detail:     "value of enum " + d.Name,
-				InsertText: val.Name,
-			})
-		}
-		return out
+		return enumValueCompletions(d)
 	case *ast.ScalarDecl:
 		if sp, ok := prims.Lookup(d.Primitive); ok && sp.Kind == prims.Bool {
 			return boolLiteralCompletions()
 		}
 	}
 	return nil
+}
+
+// enumValueCompletions offers the values of ed, none for a nil ed.
+func enumValueCompletions(ed *ast.EnumDecl) []protocol.CompletionItem {
+	enumVals := ed.EnumValues()
+	out := make([]protocol.CompletionItem, 0, len(enumVals))
+	for _, val := range enumVals {
+		out = append(out, protocol.CompletionItem{
+			Label:      val.Name,
+			Kind:       protocol.CompletionItemKindEnumMember,
+			Detail:     "value of enum " + ed.Name,
+			InsertText: val.Name,
+		})
+	}
+	return out
 }
 
 // boolLiteralCompletions offers true and false.

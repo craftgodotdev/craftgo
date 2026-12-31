@@ -29,6 +29,9 @@ func (r *request) decoratorArgItems(c cursor, name string) []protocol.Completion
 	if name == "errors" {
 		return withoutListed(r.view(), c, r.errorNameCompletions())
 	}
+	if name == "roles" {
+		return withoutListed(r.view(), c, enumValueCompletions(r.project().roles))
+	}
 	if name == "status" {
 		return httpStatusCompletions()
 	}

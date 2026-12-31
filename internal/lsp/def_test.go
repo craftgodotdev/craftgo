@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -137,6 +138,59 @@ func TestReferencesAndRenameFollowTheResolver(t *testing.T) {
 		}
 		if got := starts(edits); !slices.Equal(got, want) {
 			t.Errorf("rename from %q edits %v, want %v", at, got, want)
+		}
+	}
+}
+
+// A name in an `@roles` resolves to the member of the enum security.roles names,
+// not to what else is spelt like it, and to nothing when it is no member.
+func TestDefinitionOfARole(t *testing.T) {
+	for _, c := range []struct {
+		manifest, args string
+		line           uint32 // of account.craftgo, 0 for no definition
+	}{
+		{rolesManifest, "@roles(Ad|min, Seller)", 4},
+		{rolesManifest, "@roles(Admin, Sel|ler)", 5},
+		{rolesManifest, "@roles([Sel|ler])", 5},
+		{rolesManifest, "@roles(Desk|)", 0},
+		{rolesManifest, "@roles(account.Ad|min)", 0},
+		{layoutOnly, "@roles(Ad|min, Seller)", 0},
+	} {
+		path, src := rolesProject(t, c.manifest)
+		locs := definitionAt(t, path, strings.Replace(src, "@roles(Admin, Seller)", c.args, 1))
+		switch {
+		case c.line == 0:
+			if len(locs) != 0 {
+				t.Errorf("%s: definition = %+v, want none", c.args, locs)
+			}
+		case len(locs) != 1 || filepath.Base(uriToPath(string(locs[0].URI))) != "account.craftgo" || locs[0].Range.Start.Line != c.line:
+			t.Errorf("%s: definition = %+v, want line %d of account.craftgo", c.args, locs, c.line+1)
+		}
+	}
+}
+
+// References to a role are its declaration, the names in every `@roles` and the
+// values of the fields of its enum; those to a type spelt like it stay apart.
+func TestReferencesToARole(t *testing.T) {
+	path, src := rolesProject(t, rolesManifest)
+	for at, want := range map[string][]string{
+		"@roles(Admin, Sel|ler)": {"account.craftgo:5", "account.craftgo:8", "orders.craftgo:4", "orders.craftgo:7", "orders.craftgo:9"},
+		"response Sel|ler":       {"orders.craftgo:4", "orders.craftgo:10"},
+	} {
+		s, u, pos := openMarked(t, path, strings.Replace(src, strings.Replace(at, cursorMark, "", 1), at, 1))
+		res, err := callHandler(t, s, protocol.MethodTextDocumentReferences, protocol.ReferenceParams{
+			TextDocumentPositionParams: docAt(u, pos),
+			Context:                    protocol.ReferenceContext{IncludeDeclaration: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range res.([]protocol.Location) {
+			got = append(got, fmt.Sprintf("%s:%d", filepath.Base(uriToPath(string(l.URI))), l.Range.Start.Line))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("references from %q = %v, want %v", at, got, want)
 		}
 	}
 }

@@ -63,12 +63,20 @@ func (s *server) onRename(_ context.Context, params protocol.RenameParams) (any,
 	return &protocol.WorkspaceEdit{Changes: changes}, nil
 }
 
-// renameFault says why d cannot take the name name, or returns "": a
+// renameFault says why s cannot take the name name, or returns "": for a
+// [role], one another member of its enum holds; for a declaration d, a
 // built-in's name, a lower-case one for a declaration whose name the analyser
 // wants upper-case, one with a [projectView.schemeFault], or one another
 // declaration holds where d's would clash with it.
-func (v projectView) renameFault(d ast.Decl, name string) string {
-	if name == d.DeclName() {
+func (v projectView) renameFault(s symbol, name string) string {
+	if name == s.DeclName() {
+		return ""
+	}
+	d, ok := s.(ast.Decl)
+	if !ok {
+		if semantic.EnumMember(v.roles, name) != nil {
+			return infoOf(v.roles).summary + " already declares it"
+		}
 		return ""
 	}
 	if prims.Is(name) {
@@ -122,9 +130,9 @@ func (v projectView) packageOf(d ast.Decl) string {
 	return ""
 }
 
-// renameTarget returns the declaration the identifier at c names, or nil on
-// the package half of `pkg.Name`.
-func (r *request) renameTarget(c cursor) ast.Decl {
+// renameTarget returns what the identifier at c names, or nil on the package
+// half of `pkg.Name`.
+func (r *request) renameTarget(c cursor) symbol {
 	if c.at < 0 || isQualifier(r.view(), c.at) {
 		return nil
 	}
