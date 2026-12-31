@@ -22,7 +22,7 @@ import (
 // addPaths adds pkg's operations to doc (which holds pkg's components), each with its basePath-bound
 // fields, but those `@hidden` leaves out, which uses records; shared describes each left out because
 // its path already holds an operation of its method.
-func addPaths(doc *openapi3.T, pkg *semantic.Package, registry *genericRegistry, names *schemaNames) (ops []boundOperation, uses operationUses, shared []string) {
+func addPaths(doc *openapi3.T, pkg *semantic.Package, registry *genericRegistry, names *schemaNames, guards guardDocs) (ops []boundOperation, uses operationUses, shared []string) {
 	aside := &openapi3.T{Components: &openapi3.Components{Schemas: openapi3.Schemas{}}}
 	uses.bodies = aside.Components.Schemas
 	uses.requestBody = map[string]bool{}
@@ -31,7 +31,7 @@ func addPaths(doc *openapi3.T, pkg *semantic.Package, registry *genericRegistry,
 		s := newOpShape(o.svc, o.m, route.Resolve("", o.svc.Primary, o.m), o.id, o.stem, pkg, registry.resolver)
 		if o.svc.Hidden(o.m) {
 			uses.hidden = append(uses.hidden, o)
-			uses.built = append(uses.built, buildOperation(aside, o.svc, s, pkg, registry, &schemaNames{}))
+			uses.built = append(uses.built, buildOperation(aside, o.svc, s, pkg, registry, &schemaNames{}, guards))
 			continue
 		}
 		uses.shown = append(uses.shown, o)
@@ -51,7 +51,7 @@ func addPaths(doc *openapi3.T, pkg *semantic.Package, registry *genericRegistry,
 			item = &openapi3.PathItem{}
 			doc.Paths.Set(path, item)
 		}
-		op := buildOperation(doc, o.svc, s, pkg, registry, names)
+		op := buildOperation(doc, o.svc, s, pkg, registry, names, guards)
 		setOperation(item, o.m.Verb, op)
 		ops = append(ops, boundOperation{op: op, fields: s.server})
 	}

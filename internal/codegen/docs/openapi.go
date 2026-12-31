@@ -15,6 +15,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 
+	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/config"
 	"github.com/craftgodotdev/craftgo/internal/genfile"
 	"github.com/craftgodotdev/craftgo/internal/semantic"
@@ -71,8 +72,9 @@ func buildProjectDocument(proj *semantic.Project, cfg *config.Config) (*openapi3
 	if dups := projectMergeCollisions(proj); len(dups) > 0 {
 		return nil, mergeCollisionError(dups)
 	}
+	_, roles := proj.RolesEnum(cfg.Security.Roles)
 	pkg, members := mergeProjectForOpenAPI(proj)
-	return buildOpenAPIDoc(pkg, members, cfg)
+	return buildOpenAPIDoc(pkg, members, cfg, roles)
 }
 
 // mergeCollisionError is the error for the names [projectMergeCollisions]
@@ -83,8 +85,8 @@ func mergeCollisionError(dups []string) error {
 
 // buildOpenAPIDoc builds pkg's document, without what only members, those of mcp
 // blocks, use; its title, unless the manifest sets one, is the package name, else
-// "design".
-func buildOpenAPIDoc(pkg *semantic.Package, members []operation, cfg *config.Config) (*openapi3.T, error) {
+// "design". roles is the enum of the manifest's security.roles, nil without one.
+func buildOpenAPIDoc(pkg *semantic.Package, members []operation, cfg *config.Config, roles *ast.EnumDecl) (*openapi3.T, error) {
 	if errs := validateSecuritySchemes(cfg, usedSecuritySchemes(pkg)); len(errs) > 0 {
 		return nil, fmt.Errorf("security scheme errors:\n  %s", strings.Join(errs, "\n  "))
 	}
@@ -104,7 +106,7 @@ func buildOpenAPIDoc(pkg *semantic.Package, members []operation, cfg *config.Con
 	registry.resolver = semantic.PackageResolver(pkg)
 	names := &schemaNames{}
 	addSchemas(doc, pkg, registry, names)
-	ops, uses, shared := addPaths(doc, pkg, registry, names)
+	ops, uses, shared := addPaths(doc, pkg, registry, names, guardDocs{cfg, roles})
 	uses.hidden = append(uses.hidden, members...)
 	if base := serverPath(cfg.OpenAPI.BasePath); base != "" {
 		doc.Servers = openapi3.Servers{basePathServer(base, ops, registry.resolver)}

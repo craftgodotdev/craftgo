@@ -3,8 +3,10 @@ package docs
 import (
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -43,6 +45,72 @@ func usedSecuritySchemes(pkg *semantic.Package) map[string]bool {
 		}
 	}
 	return names
+}
+
+// guardDocs documents the guards of a design under security.enforce, from its
+// manifest and the enum of security.roles, nil without one.
+type guardDocs struct {
+	cfg   *config.Config
+	roles *ast.EnumDecl
+}
+
+// document writes on op what places, those that guard its method, ask of a
+// request: their combined requirements, any one of which is enough, each
+// scheme with the names of the roles, and the 401 and 403 that refuse it. The
+// names an oauth2 or openIdConnect scheme lists are scopes in OpenAPI, so an
+// operation with one has its roles in `x-roles`.
+func (g guardDocs) document(op *openapi3.Operation, places []semantic.GuardPlace) {
+	roles := g.roleNames(places)
+	if len(roles) > 0 {
+		addGuardResponse(op, http.StatusForbidden)
+	}
+	requirements := semantic.SecurityRequirements(places)
+	if len(requirements) == 0 {
+		return
+	}
+	addGuardResponse(op, http.StatusUnauthorized)
+	op.Security = openapi3.NewSecurityRequirements()
+	for _, schemes := range requirements {
+		req := openapi3.NewSecurityRequirement()
+		for _, scheme := range schemes {
+			switch securitySchemeFor(scheme.Value, g.cfg).Type {
+			case "oauth2", "openIdConnect":
+				req.Authenticate(scheme.Value)
+				if len(roles) > 0 {
+					op.Extensions = map[string]any{"x-roles": roles}
+				}
+			default:
+				req.Authenticate(scheme.Value, roles...)
+			}
+		}
+		op.Security.With(req)
+	}
+}
+
+// roleNames returns the wire value of each role an `@roles` of places lists,
+// the outermost place's first, each once.
+func (g guardDocs) roleNames(places []semantic.GuardPlace) []string {
+	var out []string
+	for _, p := range places {
+		for _, role := range p.Roles {
+			name := semantic.EnumMemberWireString(semantic.EnumMember(g.roles, role.Value))
+			if !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+// addGuardResponse adds to op the response of status code, without content,
+// unless it has one, such as that of an `@errors`.
+func addGuardResponse(op *openapi3.Operation, code int) {
+	status := strconv.Itoa(code)
+	if op.Responses.Value(status) != nil {
+		return
+	}
+	desc := http.StatusText(code)
+	op.Responses.Set(status, &openapi3.ResponseRef{Value: &openapi3.Response{Description: &desc}})
 }
 
 func addSecuritySchemes(doc *openapi3.T, pkg *semantic.Package, cfg *config.Config) {

@@ -26,7 +26,7 @@ const (
 
 // buildOperation builds the operation of s, adding to doc the body components
 // it refs.
-func buildOperation(doc *openapi3.T, svc *semantic.ServiceInfo, s opShape, pkg *semantic.Package, registry *genericRegistry, names *schemaNames) *openapi3.Operation {
+func buildOperation(doc *openapi3.T, svc *semantic.ServiceInfo, s opShape, pkg *semantic.Package, registry *genericRegistry, names *schemaNames, guards guardDocs) *openapi3.Operation {
 	op := &openapi3.Operation{
 		OperationID: s.id,
 		Tags:        operationTags(svc, s.m),
@@ -34,17 +34,21 @@ func buildOperation(doc *openapi3.T, svc *semantic.ServiceInfo, s opShape, pkg *
 		Responses:   openapi3.NewResponsesWithCapacity(2),
 		Description: semantic.Description(s.decs, s.m.Doc),
 		Summary:     summaryOf(s.decs),
-		Security:    operationSecurity(svc, s.m),
 	}
 	markDeprecated(op, svc, s.decs)
 	requestSide(doc, op, s, pkg, registry, names)
 	successResponse(doc, op, s, registry, names)
 	addErrorResponses(op, s, pkg, registry)
+	if guards.cfg.Security.Enforce {
+		guards.document(op, svc.GuardPlaces(s.m))
+	} else {
+		op.Security = operationSecurity(svc, s.m)
+	}
 	return op
 }
 
-// operationSecurity returns m's security requirements, the service's first,
-// or nil for none; any one requirement is enough.
+// operationSecurity returns the security requirements of m that nothing
+// enforces, the service's first, or nil for none; any one requirement is enough.
 func operationSecurity(svc *semantic.ServiceInfo, m *ast.Method) *openapi3.SecurityRequirements {
 	service, member, _ := svc.InheritedDecorators(m, "security")
 	sec := securityFromDecorators(slices.Concat(service, member))
