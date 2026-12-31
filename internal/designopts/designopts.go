@@ -49,7 +49,14 @@ func SecuritySchemes(cfg *config.Config) map[string]semantic.SecurityScheme {
 	}
 	out := make(map[string]semantic.SecurityScheme, len(cfg.OpenAPI.SecuritySchemes))
 	for name, sc := range cfg.OpenAPI.SecuritySchemes {
-		out[name] = semantic.SecurityScheme{Type: sc.Type, Scheme: sc.Scheme, BearerFormat: sc.BearerFormat, In: sc.In, Name: sc.Name}
+		out[name] = semantic.SecurityScheme{
+			Type:             sc.Type,
+			Scheme:           sc.Scheme,
+			BearerFormat:     sc.BearerFormat,
+			In:               sc.In,
+			Name:             sc.Name,
+			OpenIDConnectURL: sc.OpenIDConnectURL,
+		}
 	}
 	return out
 }

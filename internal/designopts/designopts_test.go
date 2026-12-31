@@ -215,6 +215,7 @@ func TestForCarriesTheSecurityBlock(t *testing.T) {
 	cfg.OpenAPI.SecuritySchemes = map[string]config.SecurityScheme{
 		"bearer": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
 		"key":    {Type: "apiKey", In: "header", Name: "X-Key"},
+		"sso":    {Type: "openIdConnect", OpenIDConnectURL: "https://sso.example.com/.well-known/openid-configuration"},
 	}
 	opts := For("/d", cfg)
 	if !opts.EnforceSecurity || opts.RolesEnum != "account.Role" {
@@ -223,6 +224,7 @@ func TestForCarriesTheSecurityBlock(t *testing.T) {
 	want := map[string]semantic.SecurityScheme{
 		"bearer": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
 		"key":    {Type: "apiKey", In: "header", Name: "X-Key"},
+		"sso":    {Type: "openIdConnect", OpenIDConnectURL: "https://sso.example.com/.well-known/openid-configuration"},
 	}
 	if !reflect.DeepEqual(opts.Schemes, want) {
 		t.Errorf("Schemes = %v, want %v", opts.Schemes, want)

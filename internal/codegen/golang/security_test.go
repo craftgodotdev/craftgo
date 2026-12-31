@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/craftgodotdev/craftgo/internal/ast"
 	"github.com/craftgodotdev/craftgo/internal/config"
 	"github.com/craftgodotdev/craftgo/internal/designopts"
@@ -41,6 +43,9 @@ service Orders {
 	@security(github)
 	get Repos /repos { response Order }
 	@ignoreSecurity
+	@security(sso)
+	get Team /team { response Order }
+	@ignoreSecurity
 	@security(feedKey)
 	get Feed /feed { response Order }
 	@ignoreSecurity
@@ -67,6 +72,9 @@ service Status {
 	get Up /up { response Order }
 }`}
 
+// ssoURL is the discovery document of the issuer of [securedConfig].
+const ssoURL = "https://sso.example.com/.well-known/openid-configuration"
+
 // securedConfig is [scaffoldConfig] with security.enforce and the schemes [securedSrc] names.
 func securedConfig(t *testing.T) *config.Config {
 	t.Helper()
@@ -74,12 +82,13 @@ func securedConfig(t *testing.T) *config.Config {
 	cfg.Security = config.Security{Enforce: true, Roles: "account.Role"}
 	cfg.OpenAPI.SecuritySchemes = map[string]config.SecurityScheme{
 		"bearer":     {Type: "http", Scheme: "bearer", BearerFormat: "JWT"},
-		"github":     {Type: "oauth2"},
+		"github":     {Type: "oauth2", BearerFormat: "JWT"}, // a field of http alone: no JWT scaffold
 		"provider":   {Type: "http", Scheme: "basic"},
 		"partnerKey": {Type: "apiKey", In: "header", Name: "x-partner-key"},
 		"opsToken":   {Type: "apiKey", In: "header", Name: "X-Ops-Token"},
 		"feedKey":    {Type: "apiKey", In: "query", Name: "key"},
 		"session":    {Type: "apiKey", In: "cookie", Name: "sid"},
+		"sso":        {Type: "openIdConnect", OpenIDConnectURL: ssoURL},
 		"unused":     {Type: "http", Scheme: "bearer"},
 	}
 	return cfg
@@ -143,6 +152,7 @@ func TestGuardsArePinned(t *testing.T) {
 		"internal/security/roles.go":                "security-roles.go",
 		"internal/security/bearer_security.go":      "security-jwt.go",
 		"internal/security/github_security.go":      "security-bearer.go",
+		"internal/security/sso_security.go":         "security-openid-connect.go",
 		"internal/security/provider_security.go":    "security-basic.go",
 		"internal/security/partner_key_security.go": "security-header.go",
 		"internal/security/feed_key_security.go":    "security-query.go",
@@ -318,6 +328,79 @@ func TestJWTFieldYieldsToAMiddleware(t *testing.T) {
 	mustContainNone(t, files["svccontext/svccontext.go"], "auth")
 	mustContainNone(t, files["main.go"], "svc.JWT = jwt")
 	mustContainAll(t, files["main.go"], "svc.JWT = middleware.NewJWTMiddleware()", "security.NewBearerSecurity(jwt)")
+}
+
+// The JWT of the `auth:` block and those of the openIdConnect schemes are generated each for the
+// schemes that take it alone.
+func TestEachKindOfJWTIsGeneratedForItsSchemes(t *testing.T) {
+	design := func(scheme string) string {
+		return "package shop\ntype Order { id string }\n@security(" + scheme + ")\nservice Orders { get Mine /mine { response Order } }"
+	}
+	shared := map[string][]string{
+		"main.go":                    {"jwt, err := auth.NewJWT(cfg.Auth)", "svc.JWT = jwt"},
+		"svccontext/svccontext.go":   {"JWT *auth.JWT"},
+		"config/config.go":           {`yaml:"auth"`},
+		"config/config.yaml":         {"\nauth:\n"},
+		"config/example.config.yaml": {"\nauth:\n", "\n  jwksUrl: ", "\n  openIdConnectUrl: "},
+	}
+	own := map[string][]string{
+		"main.go":                    {"ssoJWT, err := auth.NewJWT(cfg.Security.Sso)", "security.NewSsoSecurity(ssoJWT)"},
+		"config/config.go":           {"type SecurityConfig struct", "Sso auth.JWTConfig `yaml:\"sso\"`"},
+		"config/config.yaml":         {"\nsecurity:\n  sso:\n    openIdConnectUrl: \"" + ssoURL + "\"\n"},
+		"config/example.config.yaml": {"\nsecurity:\n  sso:\n", "\n    jwksUrl: "},
+	}
+	for _, c := range []struct {
+		scheme     string
+		want, none map[string][]string
+	}{
+		{"bearer", shared, own},
+		{"sso", own, shared},
+		{"github", nil, map[string][]string{"main.go": {"NewJWT"}, "config/config.go": {"auth"}, "config/config.yaml": {"auth:", "security:"}}},
+	} {
+		t.Run(c.scheme, func(t *testing.T) {
+			cfg := securedConfig(t)
+			cfg.Security.Roles = ""
+			files := generated(t, cfg, design(c.scheme))
+			for rel, wants := range c.want {
+				mustContainAll(t, files[rel], wants...)
+			}
+			for rel, bans := range c.none {
+				mustContainNone(t, files[rel], bans...)
+			}
+		})
+	}
+}
+
+// Two openIdConnect schemes whose names differ in an underscore alone have a JWT each, and a URL with
+// a quote in it is still YAML.
+func TestOpenIDConnectSchemesOfOneCamelName(t *testing.T) {
+	cfg := securedConfig(t)
+	const quoted = `https://sso.example.com/"a" #b`
+	cfg.OpenAPI.SecuritySchemes["utf8"] = config.SecurityScheme{Type: "openIdConnect", OpenIDConnectURL: ssoURL}
+	cfg.OpenAPI.SecuritySchemes["utf_8"] = config.SecurityScheme{Type: "openIdConnect", OpenIDConnectURL: quoted}
+	cfg.Security.Roles = ""
+	files := generated(t, cfg, `package shop
+type Order { id string }
+@security(utf8)
+@security(utf_8)
+service Orders { get Mine /mine { response Order } }`)
+	mustContainAll(t, files["main.go"],
+		"utf8JWT, err := auth.NewJWT(cfg.Security.UTF8)", "utf8JWT2, err := auth.NewJWT(cfg.Security.Utf8)",
+		"svc.Security.UTF8 = security.NewUTF8Security(utf8JWT)", "svc.Security.Utf8 = security.NewUtf8Security(utf8JWT2)",
+	)
+	for _, rel := range []string{"config/config.yaml", "config/example.config.yaml"} {
+		var got struct {
+			Security map[string]struct {
+				OpenIDConnectURL string `yaml:"openIdConnectUrl"`
+			} `yaml:"security"`
+		}
+		if err := yaml.Unmarshal([]byte(files[rel]), &got); err != nil {
+			t.Fatalf("%s: %v", rel, err)
+		}
+		if a, b := got.Security["utf8"].OpenIDConnectURL, got.Security["utf_8"].OpenIDConnectURL; a != ssoURL || b != quoted {
+			t.Errorf("%s: openIdConnectUrl = %q and %q, want %q and %q", rel, a, b, ssoURL, quoted)
+		}
+	}
 }
 
 // The security scaffolds are written once and no part of the plan, and their directory is an output

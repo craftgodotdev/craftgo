@@ -14,13 +14,15 @@ import (
 const SecurityField = "Security"
 
 // SecurityScheme is the part of an openapi.securitySchemes entry that tells
-// the guard of an `@security` what to read. Its fields are the OpenAPI ones.
+// the guard of an `@security` what to read and whose tokens to take. Its fields
+// are the OpenAPI ones.
 type SecurityScheme struct {
-	Type         string
-	Scheme       string
-	BearerFormat string
-	In           string
-	Name         string
+	Type             string
+	Scheme           string
+	BearerFormat     string
+	In               string
+	Name             string
+	OpenIDConnectURL string
 }
 
 // SchemeKind is how the guard of an `@security` reads a scheme's credential.
@@ -64,10 +66,16 @@ func (s SecurityScheme) Kind() SchemeKind {
 	return SchemeUnsupported
 }
 
-// IsJWT reports whether s is a [SchemeBearer] whose tokens are JWTs.
+// IsJWT reports whether the tokens of s are JWTs: those of an openIdConnect
+// scheme, and of `http` with `bearer` when its BearerFormat says so. OpenAPI
+// defines that field for `http` alone, so it says nothing of an `oauth2` one.
 func (s SecurityScheme) IsJWT() bool {
-	return s.Kind() == SchemeBearer && strings.EqualFold(s.BearerFormat, "JWT")
+	return s.IsOpenIDConnect() || s.Type == "http" && s.Kind() == SchemeBearer && strings.EqualFold(s.BearerFormat, "JWT")
 }
+
+// IsOpenIDConnect reports whether s takes the JWTs of an issuer of its own, the
+// one OpenIDConnectURL describes.
+func (s SecurityScheme) IsOpenIDConnect() bool { return s.Type == "openIdConnect" }
 
 // CredentialPlace is where a request carries a credential. Two schemes with
 // equal places read the same one.

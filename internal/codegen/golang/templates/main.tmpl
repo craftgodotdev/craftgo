@@ -16,7 +16,7 @@ import (
 {{- end}}
 	"syscall"
 	"time"
-{{if .Security.HasJWT}}
+{{if or .Security.HasJWT .Security.OpenIDConnect}}
 	"github.com/craftgodotdev/craftgo/pkg/auth"
 {{- end}}
 	"github.com/craftgodotdev/craftgo/pkg/log"
@@ -96,13 +96,23 @@ func main() {
 	svc.JWT = jwt
 {{- end}}
 {{- end}}
+{{- range .Security.OpenIDConnect}}
+
+	// The `{{.Name}}` scheme takes the tokens of another issuer. Its keys are read here, and an issuer
+	// that does not answer stops the boot.
+	{{.JWT}}, err := auth.NewJWT(cfg.Security.{{.Field}})
+	if err != nil {
+		log.Default().Error("read the keys of the {{.Name}} scheme from security.{{.Name}} of the config file", log.Err(err))
+		os.Exit(1)
+	}
+{{- end}}
 {{- if .Security.Schemes}}
 
 	// Each scheme an @security names is a field of svc.Security, assigned once here
 	{{- if .Security.Roles}}, as is what
 	// answers every @roles{{end}}.
 {{- range .Security.Schemes}}
-	svc.Security.{{.Field}} = security.New{{.Field}}Security({{if .IsJWT}}jwt{{end}})
+	svc.Security.{{.Field}} = security.New{{.Field}}Security({{.JWT}})
 {{- end}}
 {{- if .Security.Roles}}
 	svc.Security.Roles = security.NewRoles()

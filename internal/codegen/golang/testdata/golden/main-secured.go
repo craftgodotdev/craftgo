@@ -67,6 +67,14 @@ func main() {
 	}
 	svc.JWT = jwt
 
+	// The `sso` scheme takes the tokens of another issuer. Its keys are read here, and an issuer
+	// that does not answer stops the boot.
+	ssoJWT, err := auth.NewJWT(cfg.Security.Sso)
+	if err != nil {
+		log.Default().Error("read the keys of the sso scheme from security.sso of the config file", log.Err(err))
+		os.Exit(1)
+	}
+
 	// Each scheme an @security names is a field of svc.Security, assigned once here, as is what
 	// answers every @roles.
 	svc.Security.Bearer = security.NewBearerSecurity(jwt)
@@ -76,6 +84,7 @@ func main() {
 	svc.Security.PartnerKey = security.NewPartnerKeySecurity()
 	svc.Security.Provider = security.NewProviderSecurity()
 	svc.Security.Session = security.NewSessionSecurity()
+	svc.Security.Sso = security.NewSsoSecurity(ssoJWT)
 	svc.Security.Roles = security.NewRoles()
 
 	// The telemetry wrapper opens each request's span outside Recovery and every Use

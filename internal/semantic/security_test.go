@@ -18,7 +18,10 @@ func TestSecuritySchemeClassification(t *testing.T) {
 		{SecurityScheme{Type: "http", Scheme: "Bearer", BearerFormat: "jwt"}, SchemeBearer, true, "header Authorization"},
 		{SecurityScheme{Type: "http", Scheme: "bearer", BearerFormat: "opaque"}, SchemeBearer, false, "header Authorization"},
 		{SecurityScheme{Type: "oauth2"}, SchemeBearer, false, "header Authorization"},
-		{SecurityScheme{Type: "openIdConnect"}, SchemeBearer, false, "header Authorization"},
+		{SecurityScheme{Type: "oauth2", BearerFormat: "JWT"}, SchemeBearer, false, "header Authorization"},
+		{SecurityScheme{Type: "oauth2", Scheme: "bearer", BearerFormat: "JWT"}, SchemeBearer, false, "header Authorization"},
+		{SecurityScheme{Type: "openIdConnect"}, SchemeBearer, true, "header Authorization"},
+		{SecurityScheme{Type: "openIdConnect", BearerFormat: "opaque"}, SchemeBearer, true, "header Authorization"},
 		{SecurityScheme{Type: "http", Scheme: "basic", BearerFormat: "JWT"}, SchemeBasic, false, "header Authorization"},
 		{SecurityScheme{Type: "apiKey", In: "header", Name: "x-ops-token"}, SchemeAPIKey, false, "header X-Ops-Token"},
 		{SecurityScheme{Type: "apiKey", In: "header", Name: "authorization"}, SchemeAPIKey, false, "header Authorization"},
@@ -41,6 +44,20 @@ func TestSecuritySchemeClassification(t *testing.T) {
 		place, ok := c.scheme.Credential()
 		if ok != (c.place != "") || ok && place.String() != c.place {
 			t.Errorf("%+v: Credential = %q, %v, want %q", c.scheme, place, ok, c.place)
+		}
+	}
+}
+
+// Only an openIdConnect scheme names an issuer of its own; the bearerFormat of an http one says that
+// its tokens are JWTs, not whose.
+func TestIsOpenIDConnect(t *testing.T) {
+	for scheme, want := range map[SecurityScheme]bool{
+		{Type: "openIdConnect"}:                               true,
+		{Type: "http", Scheme: "bearer", BearerFormat: "JWT"}: false,
+		{Type: "oauth2", BearerFormat: "JWT"}:                 false,
+	} {
+		if got := scheme.IsOpenIDConnect(); got != want {
+			t.Errorf("%+v: IsOpenIDConnect = %v, want %v", scheme, got, want)
 		}
 	}
 }

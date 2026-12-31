@@ -6,6 +6,9 @@ package security
 // {{.CredentialDoc}}.
 {{- if .IsJWT}}
 //
+{{- if .IsOpenIDConnect}}
+// jwt verifies the tokens of the scheme's issuer: auth.NewJWT with its OpenIDConnectURL.
+{{- end}}
 // auth.JWTVerifier has checked the signature, the algorithm, the expiry, the issuer and the
 // audience before the function below gets the claims.
 func New{{.Field}}Security(jwt *auth.JWT) auth.{{.Verifier}} {

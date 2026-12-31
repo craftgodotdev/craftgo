@@ -26,8 +26,8 @@ type projectSecurity struct {
 	Schemes []securityScheme
 	// Roles is the first use of an @roles, nil without one.
 	Roles *guardUse
-	// JWTField gives a new ServiceContext a JWT field for the auth.JWT of main.go: a scheme takes
-	// JWTs and no middleware has the name.
+	// JWTField gives a new ServiceContext a JWT field for the auth.JWT of the `auth:` block: a scheme
+	// takes it and no middleware has the name.
 	JWTField bool
 }
 
@@ -39,9 +39,15 @@ type securityScheme struct {
 	Name string
 	// Field is the scheme's field in the Security struct; its constructor is New<Field>Security.
 	Field string
+	// JWT is the variable of main.go that holds the auth.JWT the constructor takes: one of its own
+	// for an openIdConnect scheme, the one of the `auth:` block for another JWT scheme, "" for none.
+	JWT string
 	// Use is the first use of an @security that names the scheme.
 	Use guardUse
 }
+
+// sharedJWT is the variable of main.go that holds the auth.JWT of the `auth:` block.
+const sharedJWT = "jwt"
 
 // guardUse is a guarded method, as `Orders.Mine`, and a decorator that guards it, as
 // `@security(bearer)`.
@@ -82,11 +88,25 @@ func securityOf(proj *semantic.Project, cfg *config.Config) projectSecurity {
 			SecurityScheme: declared[name],
 			Name:           name,
 			Field:          idents.GoFieldName(name),
+			JWT:            sec.jwtOf(declared[name], name),
 			Use:            uses[name],
 		})
 	}
 	sec.JWTField = sec.HasJWT() && !slices.ContainsFunc(projectMiddlewares(proj), func(mw middlewareData) bool { return mw.Name == "JWT" })
 	return sec
+}
+
+// jwtOf returns the [securityScheme.JWT] of sc, called name, which no scheme of sec has as its own.
+func (sec projectSecurity) jwtOf(sc semantic.SecurityScheme, name string) string {
+	switch {
+	case sc.IsOpenIDConnect():
+		return numbered(idents.FileName(name, idents.FileCaseCamel)+"JWT", func(local string) bool {
+			return slices.ContainsFunc(sec.Schemes, func(have securityScheme) bool { return have.JWT == local })
+		})
+	case sc.IsJWT():
+		return sharedJWT
+	}
+	return ""
 }
 
 // joinNames renders args as a decorator lists them.
@@ -98,9 +118,14 @@ func joinNames(args []ast.ArgName) string {
 	return strings.Join(names, ", ")
 }
 
-// HasJWT reports whether a scheme takes the JWTs that main.go's auth.JWT verifies.
+// HasJWT reports whether a scheme takes the JWTs that the auth.JWT of the `auth:` block verifies.
 func (sec projectSecurity) HasJWT() bool {
-	return slices.ContainsFunc(sec.Schemes, func(sc securityScheme) bool { return sc.IsJWT() })
+	return slices.ContainsFunc(sec.Schemes, func(sc securityScheme) bool { return sc.JWT == sharedJWT })
+}
+
+// OpenIDConnect returns the openIdConnect schemes, whose issuers the `security:` block holds.
+func (sec projectSecurity) OpenIDConnect() []securityScheme {
+	return slices.DeleteFunc(slices.Clone(sec.Schemes), func(sc securityScheme) bool { return !sc.IsOpenIDConnect() })
 }
 
 // checkNames rejects a scheme whose name makes no Go name, or one that another scheme, or the field

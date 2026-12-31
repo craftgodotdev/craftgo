@@ -41,6 +41,9 @@ func Register(ctx context.Context, srv *server.Server, svcCtx *svccontext.Servic
 	if svcCtx.Security.Session == nil {
 		return nil, errors.New("wiring: Orders.Page has `@security(session)`, but svcCtx.Security.Session is nil - assign `svc.Security.Session = security.NewSessionSecurity(/* args */)` in main.go")
 	}
+	if svcCtx.Security.Sso == nil {
+		return nil, errors.New("wiring: Orders.Team has `@security(sso)`, but svcCtx.Security.Sso is nil - assign `svc.Security.Sso = security.NewSsoSecurity(/* args */)` in main.go")
+	}
 	if svcCtx.Security.Roles == nil {
 		return nil, errors.New("wiring: Orders.All has `@roles(Admin, Seller)`, but svcCtx.Security.Roles is nil - assign `svc.Security.Roles = security.NewRoles(/* args */)` in main.go")
 	}

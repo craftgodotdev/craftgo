@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 	"time"
-{{if .Security.HasJWT}}
+{{if or .Security.HasJWT .Security.OpenIDConnect}}
 	"github.com/craftgodotdev/craftgo/pkg/auth"
 {{- end}}
 	"github.com/craftgodotdev/craftgo/pkg/log"
@@ -28,12 +28,25 @@ type Config struct {
 {{- if .Security.HasJWT}}
 	Auth              auth.JWTConfig `yaml:"auth"`
 {{- end}}
+{{- if .Security.OpenIDConnect}}
+	Security          SecurityConfig `yaml:"security"`
+{{- end}}
 	Logging           LogConfig    `yaml:"logging"`
 	telemetry.Config  `yaml:",inline"`
 {{- if .HasHTTP}}
 	Docs              DocsConfig `yaml:"docs"`
 {{- end}}
 }
+{{- if .Security.OpenIDConnect}}
+
+// SecurityConfig holds, for each openIdConnect scheme an @security names, the issuer whose tokens
+// it takes; main.go passes each to auth.NewJWT.
+type SecurityConfig struct {
+{{- range .Security.OpenIDConnect}}
+	{{.Field}} auth.JWTConfig `yaml:"{{.Name}}"`
+{{- end}}
+}
+{{- end}}
 
 // LogConfig configures the process-wide logger.
 type LogConfig struct {

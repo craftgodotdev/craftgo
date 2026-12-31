@@ -18,7 +18,7 @@ type runtimeData struct {
 	HasGRPC bool
 	// HasHTTP keeps the `server:` and `docs:` blocks; it is false only for gRPC services without a route.
 	HasHTTP bool
-	// Security adds the `auth:` config block and the ServiceContext's JWT field.
+	// Security adds the `auth:` and `security:` config blocks and the ServiceContext's JWT field.
 	Security projectSecurity
 }
 

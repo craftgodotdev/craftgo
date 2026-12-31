@@ -389,8 +389,8 @@ func TestScaffoldsCompile(t *testing.T) {
 	}
 }
 
-// configRoundTripTest decodes the generated config.yaml into the generated
-// Config and fails on any key the struct lacks.
+// configRoundTripTest decodes the generated config.yaml and example.config.yaml
+// into the generated Config and fails on any key the struct lacks.
 const configRoundTripTest = `package config
 
 import (
@@ -402,15 +402,17 @@ import (
 )
 
 func TestGeneratedConfigRoundTrips(t *testing.T) {
-	body, err := os.ReadFile("config.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(body))
-	dec.KnownFields(true)
-	var c Config
-	if err := dec.Decode(&c); err != nil {
-		t.Fatalf("config.yaml does not fit the Config config.go declares: %v", err)
+	for _, name := range []string{"config.yaml", "example.config.yaml"} {
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(body))
+		dec.KnownFields(true)
+		var c Config
+		if err := dec.Decode(&c); err != nil {
+			t.Errorf("%s does not fit the Config config.go declares: %v", name, err)
+		}
 	}
 }
 `
@@ -518,7 +520,7 @@ func assertConfigRoundTrips(t *testing.T, dir string) {
 		mustWrite(t, filepath.Join(dir, "config"), "defaults_test.go", configDefaultsTest)
 	}
 	if out, err := goIn(dir, "test", "./config/"); err != nil {
-		t.Errorf("config.yaml.tmpl and config.go.tmpl disagree: %v\n%s", err, out)
+		t.Errorf("the config YAML templates and config.go.tmpl disagree: %v\n%s", err, out)
 	}
 }
 
@@ -583,7 +585,8 @@ import (
 	"craftgo.test/scaffoldgate/svccontext"
 )
 
-// scaffolded is the ServiceContext main.go builds, with a Guard that answers 204.
+// scaffolded is the ServiceContext main.go builds, with a Guard that answers 204. The github scheme
+// takes the tokens of svc.JWT in place of those of its issuer.
 func scaffolded(t *testing.T) *svccontext.ServiceContext {
 	t.Helper()
 	jwt, err := auth.NewJWT(auth.JWTConfig{Secret: strings.Repeat("k", 32)})
@@ -596,7 +599,7 @@ func scaffolded(t *testing.T) *svccontext.ServiceContext {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	}
 	svc.Security.Bearer = security.NewBearerSecurity(jwt)
-	svc.Security.Github = security.NewGithubSecurity()
+	svc.Security.Github = security.NewGithubSecurity(jwt)
 	svc.Security.Provider = security.NewProviderSecurity()
 	svc.Security.PartnerKey = security.NewPartnerKeySecurity()
 	svc.Security.OpsToken = security.NewOpsTokenSecurity()
@@ -659,7 +662,8 @@ func TestGuards(t *testing.T) {
 		{scaffolds, "DELETE /purge?ops=ops", as("Admin"), 501},
 		{scaffolds, "POST /things?ops=ops", header("X-Partner-Key", "partner"), 501},
 		{scaffolds, "POST /hook", func(r *http.Request) { r.SetBasicAuth("u", "p") }, 501},
-		{scaffolds, "GET /repos", header("Authorization", "Bearer token"), 501},
+		{scaffolds, "GET /repos", header("Authorization", "Bearer token"), 401},
+		{scaffolds, "GET /repos", as("Admin"), 501},
 		{scaffolds, "GET /page", header("Cookie", "sid=page"), 501},
 
 		{project, "GET /mine", as("Seller"), 204},

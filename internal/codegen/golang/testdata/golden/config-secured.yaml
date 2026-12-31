@@ -19,6 +19,11 @@ auth:
   audience: ""
   ttl: 15m
 
+security:
+  sso:
+    openIdConnectUrl: "https://sso.example.com/.well-known/openid-configuration"
+    audience: ""
+
 logging:
   level: info
 

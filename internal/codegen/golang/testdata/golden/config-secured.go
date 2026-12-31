@@ -21,9 +21,16 @@ import (
 type Config struct {
 	Server           ServerConfig   `yaml:"server"`
 	Auth             auth.JWTConfig `yaml:"auth"`
+	Security         SecurityConfig `yaml:"security"`
 	Logging          LogConfig      `yaml:"logging"`
 	telemetry.Config `yaml:",inline"`
 	Docs             DocsConfig `yaml:"docs"`
+}
+
+// SecurityConfig holds, for each openIdConnect scheme an @security names, the issuer whose tokens
+// it takes; main.go passes each to auth.NewJWT.
+type SecurityConfig struct {
+	Sso auth.JWTConfig `yaml:"sso"`
 }
 
 // LogConfig configures the process-wide logger.

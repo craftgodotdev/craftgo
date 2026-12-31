@@ -23,6 +23,7 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 	partnerKey := auth.Header("X-Partner-Key", svcCtx.Security.PartnerKey)
 	provider := auth.Basic(svcCtx.Security.Provider)
 	session := auth.Cookie("sid", svcCtx.Security.Session)
+	sso := auth.Bearer(svcCtx.Security.Sso)
 	roles := svcCtx.Security.Roles
 
 	srv.Handle("GET /orders/mine", transport.Mine(svcCtx), auth.Require(bearer), svcCtx.Audit)
@@ -30,6 +31,7 @@ func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
 	srv.Handle("DELETE /orders/{id}", server.WithLimits(transport.Purge(svcCtx), server.Limits{Timeout: 5 * time.Second}), auth.Require(bearer, opsToken), svcCtx.Audit)
 	srv.Handle("POST /orders", transport.Create(svcCtx), auth.Require(auth.Any(bearer, auth.All(partnerKey, opsToken)), roles.Of(account.RoleSeller)), svcCtx.Audit)
 	srv.Handle("GET /orders/repos", transport.Repos(svcCtx), auth.Require(github), svcCtx.Audit)
+	srv.Handle("GET /orders/team", transport.Team(svcCtx), auth.Require(sso), svcCtx.Audit)
 	srv.Handle("GET /orders/feed", transport.Feed(svcCtx), auth.Require(feedKey), svcCtx.Audit)
 	srv.Handle("GET /orders/page", transport.Page(svcCtx), auth.Require(session), svcCtx.Audit)
 	srv.Handle("POST /orders/paid", transport.Paid(svcCtx), auth.Require(provider), svcCtx.Audit)

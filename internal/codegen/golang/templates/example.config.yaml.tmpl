@@ -55,8 +55,9 @@ grpc:
 {{- if .Security.HasJWT}}
 
 # The JWT a bearer scheme takes: main.go builds it with auth.NewJWT, and
-# svc.JWT signs the tokens a login hands out. It has one kind of key, a
-# secret or a PEM key; a key that is missing or too weak stops the boot.
+# svc.JWT signs the tokens a login hands out. It has one kind of key: a
+# secret, a PEM key or the URL of another issuer's keys. A key that is
+# missing or too weak stops the boot.
 auth:
   secret: ""                  # signs and verifies with HS256; 32 bytes or more
   privateKey: ""              # PEM key that signs, for RS256, ES256 or EdDSA
@@ -64,11 +65,35 @@ auth:
                               # alone → tokens are verified and never signed
   algorithm: ""               # HS512, PS256, ...; empty → the key's own default, one of the above
   # Written into every token and required of every token; audience only
-  # when it is set.
+  # when it is set. issuer starts as the name of this project: for the keys
+  # of another issuer, put its own here with jwksUrl, and empty it with
+  # openIdConnectUrl, whose document names the issuer.
   issuer: {{.OperationName}}
   audience: ""
   ttl: 15m                    # life of a token without an expiry of its own; 0 → 15m
   leeway: 0s                  # clock difference allowed between signer and verifier
+  # In place of a secret or a PEM key, one of these makes the JWT verify the
+  # tokens of another issuer and sign none.
+  jwksUrl: ""                 # that issuer's key set
+  openIdConnectUrl: ""        # its discovery document; leave issuer empty to require the
+                              # one the document names
+{{- end}}
+{{- if .Security.OpenIDConnect}}
+
+# The issuer of each openIdConnect scheme: main.go builds a JWT per scheme
+# with auth.NewJWT, which reads the issuer's keys over HTTP and verifies the
+# tokens it signs. An issuer that does not answer stops the boot.
+security:
+{{- range .Security.OpenIDConnect}}
+  {{.Name}}:
+    # The issuer's discovery document, which names its key set.
+    openIdConnectUrl: {{printf "%q" .OpenIDConnectURL}}
+    jwksUrl: ""               # the key set itself, in place of openIdConnectUrl
+    audience: ""              # required of every token; empty → takes every token the issuer
+                              # signs, also one meant for another API
+    issuer: ""                # required of every token; empty → the document's, or none with jwksUrl
+    leeway: 0s                # clock difference allowed between the issuer and this server
+{{- end}}
 {{- end}}
 
 # Process-wide logger: main.go passes level to log.SetLevel, for the

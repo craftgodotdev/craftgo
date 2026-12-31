@@ -29,6 +29,7 @@ type Security struct {
 	PartnerKey auth.Verifier      // apiKey in header X-Partner-Key
 	Provider   auth.BasicVerifier // http basic
 	Session    auth.Verifier      // apiKey in cookie sid
+	Sso        auth.Verifier      // openIdConnect
 
 	// Roles decides whether a caller may call a method whose @roles lists some roles.
 	Roles auth.Roles[account.Role]

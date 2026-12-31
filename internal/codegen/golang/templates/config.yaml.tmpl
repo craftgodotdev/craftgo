@@ -29,6 +29,15 @@ auth:
   audience: ""
   ttl: 15m
 {{- end}}
+{{- if .Security.OpenIDConnect}}
+
+security:
+{{- range .Security.OpenIDConnect}}
+  {{.Name}}:
+    openIdConnectUrl: {{printf "%q" .OpenIDConnectURL}}
+    audience: ""
+{{- end}}
+{{- end}}
 
 logging:
   level: info
