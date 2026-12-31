@@ -86,11 +86,19 @@ func enumLiteral(v *ast.EnumValue) string {
 
 // enumMember is one enum member as the Go target renders it.
 type enumMember struct {
-	DSLName   string
 	ConstName string // enum name + member name, deduped across the enum (`EActive_2`)
 	Literal   string // Go const right-hand side
 	Wire      string // the value on the wire, an int in decimal
 	Doc       []string
+}
+
+// enumConst returns the Go constant of ed's member called name, "" when it has none.
+func enumConst(ed *ast.EnumDecl, name string) string {
+	ev := semantic.EnumMember(ed, name)
+	if ev == nil {
+		return ""
+	}
+	return enumMembers(ed)[slices.Index(ed.EnumValues(), ev)].ConstName
 }
 
 // enumMembers returns ed's members in source order.
@@ -104,7 +112,6 @@ func enumMembers(ed *ast.EnumDecl) []enumMember {
 	out := make([]enumMember, len(vals))
 	for i, v := range vals {
 		out[i] = enumMember{
-			DSLName:   v.Name,
 			ConstName: consts[i],
 			Literal:   enumLiteral(v),
 			Wire:      semantic.EnumMemberWireString(v),

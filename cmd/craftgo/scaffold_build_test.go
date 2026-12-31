@@ -159,6 +159,99 @@ extend mcp Desk {
 }
 `
 
+// guardedDesign guards its routes with each kind of scheme, in one place and in two, together and as
+// alternatives, and asks for a role. The scheme `transport` has the name a routes.go gives its
+// transport package.
+const guardedDesign = `package gate
+
+middleware Guard
+
+enum Role {
+	Admin
+	Seller
+}
+
+type Thing {
+	id string
+}
+
+@security(bearer)
+@middlewares(Guard)
+service ThingService {
+	get Mine /mine {
+		response Thing
+	}
+
+	@roles(Admin)
+	get All /all {
+		response Thing
+	}
+
+	@security(opsToken)
+	delete Purge /purge {
+	}
+
+	@ignoreSecurity
+	@security(bearer)
+	@security(partnerKey, opsToken)
+	post Create /things {
+		response Thing
+	}
+
+	@ignoreSecurity
+	@security(provider)
+	post Hook /hook {
+	}
+
+	@ignoreSecurity
+	@security(github)
+	get Repos /repos {
+		response Thing
+	}
+
+	@ignoreSecurity
+	@security(transport)
+	get Page /page {
+		response Thing
+	}
+
+	@ignoreSecurity
+	get Open /open {
+		response Thing
+	}
+}
+`
+
+// guardedManifest enforces the @security of guardedDesign.
+const guardedManifest = routesOnlyManifest + `openapi:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    github:
+      type: openIdConnect
+      openIdConnectUrl: https://github.example.com/.well-known/openid-configuration
+    provider:
+      type: http
+      scheme: basic
+    partnerKey:
+      type: apiKey
+      in: header
+      name: X-Partner-Key
+    opsToken:
+      type: apiKey
+      in: query
+      name: ops
+    transport:
+      type: apiKey
+      in: cookie
+      name: sid
+security:
+  enforce: true
+  roles: gate.Role
+`
+
 // scaffoldShape is one generated project: the design that produces it,
 // the gen-once files it must contain, and whether the compiler links it
 // or only type-checks it.
@@ -175,6 +268,8 @@ type scaffoldShape struct {
 	link bool
 	// typesRoundTrip runs a JSON round trip against the generated types package.
 	typesRoundTrip bool
+	// guarded sends requests to the routes of guardedDesign.
+	guarded bool
 }
 
 var scaffoldShapes = []scaffoldShape{
@@ -217,6 +312,30 @@ var scaffoldShapes = []scaffoldShape{
 			"internal/service/desk/v2/ping.go":       "service.tmpl",
 		},
 		link: true,
+	},
+	{
+		name:     "guarded routes",
+		manifest: guardedManifest,
+		design:   guardedDesign,
+		goScaffolds: map[string]string{
+			"main.go":                                   "main.tmpl",
+			"config/config.go":                          "config.go.tmpl",
+			"svccontext/svccontext.go":                  "svccontext.go.tmpl",
+			"internal/security/principal.go":            "security_principal.tmpl",
+			"internal/security/roles.go":                "security_roles.tmpl",
+			"internal/security/bearer_security.go":      "security_scheme.tmpl",
+			"internal/security/github_security.go":      "security_scheme.tmpl",
+			"internal/security/provider_security.go":    "security_scheme.tmpl",
+			"internal/security/partner_key_security.go": "security_scheme.tmpl",
+			"internal/security/ops_token_security.go":   "security_scheme.tmpl",
+			"internal/security/transport_security.go":   "security_scheme.tmpl",
+		},
+		yamlScaffolds: map[string]string{
+			"config/config.yaml":         "config.yaml.tmpl",
+			"config/example.config.yaml": "example.config.yaml.tmpl",
+		},
+		link:    true,
+		guarded: true,
 	},
 	{
 		// With no HTTP method no main.go is written; the rest must still compile.
@@ -262,6 +381,9 @@ func TestScaffoldsCompile(t *testing.T) {
 			}
 			if shape.typesRoundTrip {
 				assertRawFieldRoundTrips(t, dir)
+			}
+			if shape.guarded {
+				assertGuardsRefuse(t, dir)
 			}
 		})
 	}
@@ -437,6 +559,159 @@ func assertRawFieldRoundTrips(t *testing.T, dir string) {
 	mustWrite(t, filepath.Join(dir, pkg), "roundtrip_test.go", rawRoundTripTest)
 	if out, err := goIn(dir, "test", "./"+filepath.ToSlash(pkg)+"/"); err != nil {
 		t.Errorf("a raw field does not carry its bytes through unchanged: %v\n%s", err, out)
+	}
+}
+
+// guardTest sends requests to the routes of guardedDesign: over the scaffolds as generated, which
+// let none in, over checks a project wrote, and with a check left unassigned, which stops the boot.
+// A request got past the guard when it reaches the Guard middleware.
+const guardTest = `package wiring
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/craftgodotdev/craftgo/pkg/auth"
+	"github.com/craftgodotdev/craftgo/pkg/server"
+
+	"craftgo.test/scaffoldgate/config"
+	"craftgo.test/scaffoldgate/internal/security"
+	"craftgo.test/scaffoldgate/internal/types/gate"
+	"craftgo.test/scaffoldgate/svccontext"
+)
+
+// scaffolded is the ServiceContext main.go builds, with a Guard that answers 204.
+func scaffolded(t *testing.T) *svccontext.ServiceContext {
+	t.Helper()
+	jwt, err := auth.NewJWT(auth.JWTConfig{Secret: strings.Repeat("k", 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := svccontext.NewServiceContext(&config.Config{})
+	svc.JWT = jwt
+	svc.Guard = func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	}
+	svc.Security.Bearer = security.NewBearerSecurity(jwt)
+	svc.Security.Github = security.NewGithubSecurity()
+	svc.Security.Provider = security.NewProviderSecurity()
+	svc.Security.PartnerKey = security.NewPartnerKeySecurity()
+	svc.Security.OpsToken = security.NewOpsTokenSecurity()
+	svc.Security.Transport = security.NewTransportSecurity()
+	svc.Security.Roles = security.NewRoles()
+	return svc
+}
+
+// written is scaffolded with checks a project wrote: a token's subject is the caller's role.
+func written(t *testing.T) *svccontext.ServiceContext {
+	t.Helper()
+	svc := scaffolded(t)
+	svc.Security.Bearer = auth.JWTVerifier(svc.JWT, func(_ *http.Request, c *auth.Claims) (*security.Principal, error) {
+		return &security.Principal{Role: gate.Role(c.Subject)}, nil
+	})
+	svc.Security.Github = auth.StaticKey("token")
+	svc.Security.PartnerKey = auth.StaticKey("partner")
+	svc.Security.OpsToken = auth.StaticKey("ops")
+	svc.Security.Transport = auth.StaticKey("page")
+	svc.Security.Provider = func(_ *http.Request, username, password string) (any, error) {
+		if username != "u" || password != "p" {
+			return nil, auth.ErrInvalid
+		}
+		return nil, nil
+	}
+	svc.Security.Roles = auth.RoleCheck(func(_ *http.Request, p *security.Principal, roles []gate.Role) error {
+		for _, role := range roles {
+			if p.Role == role {
+				return nil
+			}
+		}
+		return auth.ErrForbidden
+	})
+	return svc
+}
+
+func TestGuards(t *testing.T) {
+	scaffolds, project := scaffolded(t), written(t)
+	as := func(role string) func(*http.Request) {
+		token, _, err := project.JWT.Sign(auth.Claims{Subject: role})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }
+	}
+	header := func(name, value string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(name, value) }
+	}
+	none := func(*http.Request) {}
+	for _, c := range []struct {
+		svc    *svccontext.ServiceContext
+		route  string
+		sign   func(*http.Request)
+		status int
+	}{
+		{scaffolds, "GET /open", none, 204},
+		{scaffolds, "GET /mine", none, 401},
+		{scaffolds, "GET /mine", as("Admin"), 501},
+		{scaffolds, "GET /all", as("Admin"), 501},
+		{scaffolds, "DELETE /purge?ops=ops", as("Admin"), 501},
+		{scaffolds, "POST /things?ops=ops", header("X-Partner-Key", "partner"), 501},
+		{scaffolds, "POST /hook", func(r *http.Request) { r.SetBasicAuth("u", "p") }, 501},
+		{scaffolds, "GET /repos", header("Authorization", "Bearer token"), 501},
+		{scaffolds, "GET /page", header("Cookie", "sid=page"), 501},
+
+		{project, "GET /mine", as("Seller"), 204},
+		{project, "GET /all", none, 401},
+		{project, "GET /all", as("Seller"), 403},
+		{project, "GET /all", as("Admin"), 204},
+		{project, "DELETE /purge", as("Admin"), 401},
+		{project, "DELETE /purge?ops=ops", none, 401},
+		{project, "DELETE /purge?ops=ops", as("Admin"), 204},
+		{project, "POST /things", as("Seller"), 204},
+		{project, "POST /things", header("X-Partner-Key", "partner"), 401},
+		{project, "POST /things?ops=ops", header("X-Partner-Key", "partner"), 204},
+		{project, "POST /hook", func(r *http.Request) { r.SetBasicAuth("u", "p") }, 204},
+		{project, "POST /hook", func(r *http.Request) { r.SetBasicAuth("u", "x") }, 401},
+		{project, "GET /repos", header("Authorization", "Bearer token"), 204},
+		{project, "GET /page", header("Cookie", "sid=page"), 204},
+	} {
+		srv := server.New(c.svc)
+		if _, err := Register(context.Background(), srv, c.svc); err != nil {
+			t.Fatal(err)
+		}
+		method, target, _ := strings.Cut(c.route, " ")
+		r, w := httptest.NewRequest(method, target, nil), httptest.NewRecorder()
+		c.sign(r)
+		srv.Handler().ServeHTTP(w, r)
+		if w.Code != c.status {
+			t.Errorf("%s (project-written %v) = %d %s, want %d", c.route, c.svc == project, w.Code, w.Body, c.status)
+		}
+	}
+}
+
+func TestUnassignedChecksStopTheBoot(t *testing.T) {
+	for want, unassign := range map[string]func(*svccontext.Security){
+		"svc.Security.Provider = security.NewProviderSecurity(": func(s *svccontext.Security) { s.Provider = nil },
+		"svc.Security.OpsToken = security.NewOpsTokenSecurity(": func(s *svccontext.Security) { s.OpsToken = nil },
+		"svc.Security.Roles = security.NewRoles(":               func(s *svccontext.Security) { s.Roles = nil },
+	} {
+		svc := scaffolded(t)
+		unassign(&svc.Security)
+		if _, err := Register(context.Background(), server.New(svc), svc); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Register = %v, want an error naming %s", err, want)
+		}
+	}
+}
+`
+
+// assertGuardsRefuse runs guardTest in the generated wiring package.
+func assertGuardsRefuse(t *testing.T, dir string) {
+	t.Helper()
+	mustWrite(t, filepath.Join(dir, "internal", "wiring"), "guard_test.go", guardTest)
+	if out, err := goIn(dir, "test", "./internal/wiring/"); err != nil {
+		t.Errorf("the generated guards let a request in or keep one out: %v\n%s", err, out)
 	}
 }
 

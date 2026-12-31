@@ -21,6 +21,14 @@ grpc:
   handlerTimeout: 0s
   reflection: true
 {{- end}}
+{{- if .Security.HasJWT}}
+
+auth:
+  secret: ""
+  issuer: {{.OperationName}}
+  audience: ""
+  ttl: 15m
+{{- end}}
 
 logging:
   level: info

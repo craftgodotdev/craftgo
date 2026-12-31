@@ -3,8 +3,14 @@ package {{.Package}}
 {{.ImportDecl}}
 // RegisterRoutes registers the {{.Service}} routes{{if and .Group .Routes}} of group {{.Group}}{{end}} on srv.
 func RegisterRoutes(srv *server.Server, svcCtx *svccontext.ServiceContext) {
+{{- if .Guards.Locals}}
+	// Where each credential rides comes from openapi.securitySchemes.
+{{- range .Guards.Locals}}
+	{{.Name}} := {{.Expr}}
+{{- end}}
+{{end}}
 {{- range .Routes}}
-	srv.Handle({{printf "%q" .Pattern}}, {{.HandlerCall}}{{if .Middlewares}}, {{.Middlewares}}{{end}})
+	srv.Handle({{printf "%q" .Pattern}}, {{.HandlerCall}}{{if .Guard}}, {{.Guard}}{{end}}{{if .Middlewares}}, {{.Middlewares}}{{end}})
 {{- end}}
 {{- range .Blocks}}
 	srv.Handle({{printf "%q" .Pattern}}, mcp.Handler(srv, mcp.Info{

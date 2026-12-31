@@ -286,6 +286,13 @@ func MiddlewareFileName(name, style string) string {
 	return FileNameWords(style, append(SplitFieldName(name), "middleware"))
 }
 
+// SecurityFileName returns the name, without `.go`, of the scaffold file a
+// security scheme's name writes in the given `output.fileCase`:
+// `partner_key_security`.
+func SecurityFileName(name, style string) string {
+	return FileNameWords(style, append(SplitFieldName(name), "security"))
+}
+
 // GoFileProblem says why the go command treats a Go file named base, without
 // `.go`, apart from the rest of its package, or returns "": it ignores a
 // name opening with `_` or `.`, and builds one ending in `_test` only for

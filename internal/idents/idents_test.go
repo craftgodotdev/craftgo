@@ -189,6 +189,18 @@ func TestToolTitleOfAField(t *testing.T) {
 	}
 }
 
+func TestSecurityFileName(t *testing.T) {
+	for style, want := range map[string]string{
+		"":            "partner_key_security",
+		FileCaseKebab: "partner-key-security",
+		FileCaseCamel: "partnerKeySecurity",
+	} {
+		if got := SecurityFileName("partnerKey", style); got != want {
+			t.Errorf("SecurityFileName(partnerKey, %q) = %q, want %q", style, got, want)
+		}
+	}
+}
+
 func TestFileNameWordsSuffix(t *testing.T) {
 	// An appended literal word takes the case's separator.
 	words := append(SplitFieldName("AuthRequired"), "middleware")

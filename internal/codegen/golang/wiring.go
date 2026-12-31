@@ -14,12 +14,14 @@ import (
 type wiringData struct {
 	ImportDecl string
 	HasRoutes  bool
-	// Guards has one startup check per middleware a method or a member of an mcp block runs.
-	Guards []middlewareGuard
+	// Middlewares has one startup check per middleware a method or a member of an mcp block runs.
+	Middlewares []slotCheck
+	// Security has one startup check per field of the Security struct.
+	Security []slotCheck
 }
 
-// middlewareGuard is one nil check in Register and the error naming the assignment to add.
-type middlewareGuard struct {
+// slotCheck is one nil check in Register and the error naming the assignment to add.
+type slotCheck struct {
 	Field     string
 	QuotedMsg string
 }
@@ -29,12 +31,13 @@ type middlewareGuard struct {
 func generateWiring(proj *semantic.Project, cfg *config.Config, projectRoot string) error {
 	out := outputsOf(cfg)
 	data := wiringData{
-		HasRoutes: projectHasRoutes(proj),
-		Guards:    middlewareGuards(proj, cfg.Output.RuntimeDisabled()),
+		HasRoutes:   projectHasRoutes(proj),
+		Middlewares: middlewareChecks(proj, assignedWhere(cfg)),
+		Security:    securityChecks(securityOf(proj, cfg), assignedWhere(cfg)),
 	}
 	imports := newImportSet(cfg.Package, nil, goImport{}, nil)
 	imports.use("context")
-	if len(data.Guards) > 0 {
+	if len(data.Middlewares)+len(data.Security) > 0 {
 		imports.use("errors")
 	}
 	imports.use(serverImport)
@@ -46,13 +49,17 @@ func generateWiring(proj *semantic.Project, cfg *config.Config, projectRoot stri
 	return writeGo(out.wiring.at(projectRoot, wiringFile), tmpl("wiring.tmpl"), data)
 }
 
-// middlewareGuards returns a nil check for every middleware a method runs; the chain silently
-// skips a nil middleware.
-func middlewareGuards(proj *semantic.Project, handWired bool) []middlewareGuard {
-	where := "in main.go"
-	if handWired {
-		where = "where you build the ServiceContext"
+// assignedWhere says where a project assigns the fields of its ServiceContext.
+func assignedWhere(cfg *config.Config) string {
+	if cfg.Output.RuntimeDisabled() {
+		return "where you build the ServiceContext"
 	}
+	return "in main.go"
+}
+
+// middlewareChecks returns a nil check for every middleware a method runs; the chain silently
+// skips a nil middleware.
+func middlewareChecks(proj *semantic.Project, where string) []slotCheck {
 	type applied struct {
 		decl, member, ctor string
 	}
@@ -80,15 +87,36 @@ func middlewareGuards(proj *semantic.Project, handWired bool) []middlewareGuard 
 			}
 		}
 	}
-	var guards []middlewareGuard
+	var checks []slotCheck
 	for _, n := range slices.Sorted(maps.Keys(seen)) {
 		a := seen[n]
-		guards = append(guards, middlewareGuard{
+		checks = append(checks, slotCheck{
 			Field: "svcCtx." + n,
 			QuotedMsg: strconv.Quote(fmt.Sprintf(
 				"wiring: the design declares `%s` and %s runs it, but svcCtx.%s is nil - assign `%s` %s",
 				a.decl, a.member, n, a.ctor, where)),
 		})
 	}
-	return guards
+	return checks
+}
+
+// securityChecks returns a nil check for every field of the Security struct of sec.
+func securityChecks(sec projectSecurity, where string) []slotCheck {
+	check := func(use guardUse, field, ctor string) slotCheck {
+		slot := securitySlot("svcCtx", field)
+		return slotCheck{
+			Field: slot,
+			QuotedMsg: strconv.Quote(fmt.Sprintf(
+				"wiring: %s has `%s`, but %s is nil - assign `%s = security.%s(/* args */)` %s",
+				use.Method, use.Decorator, slot, securitySlot("svc", field), ctor, where)),
+		}
+	}
+	var checks []slotCheck
+	for _, sc := range sec.Schemes {
+		checks = append(checks, check(sc.Use, sc.Field, "New"+sc.Field+"Security"))
+	}
+	if sec.Roles != nil {
+		checks = append(checks, check(*sec.Roles, rolesField, "NewRoles"))
+	}
+	return checks
 }

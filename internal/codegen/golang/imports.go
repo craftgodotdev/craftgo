@@ -2,6 +2,8 @@ package golang
 
 import (
 	"fmt"
+	"go/token"
+	"go/types"
 	"maps"
 	"path"
 	"slices"
@@ -35,6 +37,7 @@ const localAlias = "types"
 // The runtime packages generated files import.
 const (
 	serverImport        = "github.com/craftgodotdev/craftgo/pkg/server"
+	authImport          = "github.com/craftgodotdev/craftgo/pkg/auth"
 	mcpImport           = "github.com/craftgodotdev/craftgo/pkg/mcp"
 	rpcImport           = "github.com/craftgodotdev/craftgo/pkg/rpc"
 	logImport           = "github.com/craftgodotdev/craftgo/pkg/log"
@@ -51,7 +54,9 @@ var (
 	eventsNames     = []string{"craftevents", "fmt"}
 	grpcMethodNames = []string{"context", "rpc", "grpc", "service"}
 	wiringGRPCNames = []string{"context", "rpc", "svccontext", "ctx", "srv", "svcCtx"}
-	routesNames     = []string{"time", "server", "mcp", "svccontext", "srv", "svcCtx"}
+	routesNames     = []string{"time", "auth", "server", "mcp", "svccontext", "srv", "svcCtx"}
+	svccontextNames = []string{"auth", "server", "Middlewares", "Security"}
+	securityNames   = []string{"context", "http", "auth", "server", "Principal", "From", "ctx", "r", "p", "roles"}
 	typesNames      = []string{"wire"}
 	errorsNames     = []string{"json", "http", "strconv", "wire", "e", "w", "body", "cs", "_d", "_c"}
 	validateNames   = append([]string{"fmt", "regexp", "utf8", "reflect", "mime", "strings", "v", "item", "seen", "_mt", "multipart"}, formatPackages()...)
@@ -109,12 +114,30 @@ func (s *importSet) add(alias, path string) string {
 	if a, ok := s.byPath[path]; ok {
 		return a
 	}
-	candidate := alias
-	for i := 2; s.reserved[candidate] || (s.taken[candidate] != "" && s.taken[candidate] != path); i++ {
-		candidate = fmt.Sprintf("%s%d", alias, i)
+	alias = numbered(alias, func(name string) bool {
+		return s.reserved[name] || (s.taken[name] != "" && s.taken[name] != path)
+	})
+	s.taken[alias] = path
+	s.byPath[path] = alias
+	return alias
+}
+
+// local returns the name of a variable the file declares: name itself, or name2, name3, ... when
+// name is bound or means something in Go. No import added later takes it.
+func (s *importSet) local(name string) string {
+	name = numbered(name, func(name string) bool {
+		return s.reserved[name] || s.taken[name] != "" || token.IsKeyword(name) || types.Universe.Lookup(name) != nil
+	})
+	s.reserved[name] = true
+	return name
+}
+
+// numbered returns name, or the first of name2, name3, ... that is not bound.
+func numbered(name string, bound func(string) bool) string {
+	candidate := name
+	for i := 2; bound(candidate); i++ {
+		candidate = fmt.Sprintf("%s%d", name, i)
 	}
-	s.taken[candidate] = path
-	s.byPath[path] = candidate
 	return candidate
 }
 

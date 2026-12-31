@@ -18,6 +18,8 @@ type runtimeData struct {
 	HasGRPC bool
 	// HasHTTP keeps the `server:` and `docs:` blocks; it is false only for gRPC services without a route.
 	HasHTTP bool
+	// Security adds the `auth:` config block and the ServiceContext's JWT field.
+	Security projectSecurity
 }
 
 // generateRuntimeConfig writes the gen-once config.go, config.yaml and example.config.yaml
@@ -37,7 +39,7 @@ func generateRuntimeConfig(proj *semantic.Project, protos *protodesign.Set, cfg 
 	return writeTextOnce(dir.at(projectRoot, "example.config.yaml"), tmpl("example.config.yaml.tmpl"), data)
 }
 
-// buildRuntimeData is the input of the config scaffolds.
+// buildRuntimeData is the input of the config and svccontext scaffolds.
 func buildRuntimeData(proj *semantic.Project, protos *protodesign.Set, cfg *config.Config) runtimeData {
 	dir := outputsOf(cfg).config
 	return runtimeData{
@@ -46,18 +48,15 @@ func buildRuntimeData(proj *semantic.Project, protos *protodesign.Set, cfg *conf
 		ConfigDir:     displayDir(dir.rel),
 		HasGRPC:       protos.HasServices(),
 		HasHTTP:       projectHasRoutes(proj) || !protos.HasServices(),
+		Security:      securityOf(proj, cfg),
 	}
 }
 
 // generateSvccontext writes the gen-once output.svccontext file, whose ServiceContext embeds the
 // Middlewares struct regenerated beside it.
-func generateSvccontext(cfg *config.Config, projectRoot string) error {
+func generateSvccontext(proj *semantic.Project, protos *protodesign.Set, cfg *config.Config, projectRoot string) error {
 	if cfg.Output.RuntimeDisabled() {
 		return nil
 	}
-	data := runtimeData{
-		OperationName: operationNameFor(cfg.Package),
-		ConfigImport:  outputsOf(cfg).config.pkg,
-	}
-	return writeGoOnce(filepath.Join(projectRoot, cfg.Output.Svccontext), tmpl("svccontext.go.tmpl"), data)
+	return writeGoOnce(filepath.Join(projectRoot, cfg.Output.Svccontext), tmpl("svccontext.go.tmpl"), buildRuntimeData(proj, protos, cfg))
 }

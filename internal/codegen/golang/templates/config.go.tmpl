@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"time"
-
+{{if .Security.HasJWT}}
+	"github.com/craftgodotdev/craftgo/pkg/auth"
+{{- end}}
 	"github.com/craftgodotdev/craftgo/pkg/log"
 	"github.com/craftgodotdev/craftgo/pkg/telemetry"
 	"gopkg.in/yaml.v3"
@@ -22,6 +24,9 @@ type Config struct {
 {{- end}}
 {{- if .HasGRPC}}
 	GRPC              GRPCConfig   `yaml:"grpc"`
+{{- end}}
+{{- if .Security.HasJWT}}
+	Auth              auth.JWTConfig `yaml:"auth"`
 {{- end}}
 	Logging           LogConfig    `yaml:"logging"`
 	telemetry.Config  `yaml:",inline"`

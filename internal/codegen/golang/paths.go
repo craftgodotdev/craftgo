@@ -67,14 +67,16 @@ func (d outputDir) sub(seg string) outputDir {
 }
 
 // outputs are the Go target's output keys; svccontext is the directory of output.svccontext's file.
+// security is zero without security.enforce, as nothing is written there then and another key may
+// name the directory.
 type outputs struct {
-	types, transport, routes, service, grpc, wiring, svccontext, config, middleware outputDir
+	types, transport, routes, service, grpc, wiring, svccontext, config, middleware, security outputDir
 }
 
 // outputsOf reads cfg's output keys.
 func outputsOf(cfg *config.Config) outputs {
 	dir := func(rel string) outputDir { return outputDir{rel: rel, pkg: goImportFromRel(cfg.Package, rel)} }
-	return outputs{
+	out := outputs{
 		types:      dir(cfg.Output.Types),
 		transport:  dir(cfg.Output.Transport),
 		routes:     dir(cfg.Output.Routes),
@@ -85,6 +87,10 @@ func outputsOf(cfg *config.Config) outputs {
 		config:     dir(cfg.Output.Config),
 		middleware: dir(cfg.Output.Middleware),
 	}
+	if cfg.Security.Enforce {
+		out.security = dir(cfg.Output.Security)
+	}
+	return out
 }
 
 // outputKey is one output key of the Go target.
@@ -116,6 +122,7 @@ func (o outputs) keys() []outputKey {
 		{dir: o.grpc, regenerated: true, application: true},
 		{dir: o.wiring, regenerated: true, application: true, files: []string{wiringFile, wiringGRPCFile}},
 		{dir: o.middleware, application: true},
+		{dir: o.security, application: true},
 		{dir: o.config, application: true},
 		{dir: o.svccontext, regenerated: true, application: true, files: []string{middlewaresFile}},
 	}

@@ -52,6 +52,24 @@ grpc:
   handlerTimeout: 0s          # default deadline for unary RPCs; 0 = no cap
   reflection: true            # serve grpc.reflection for grpcurl/grpcui; off on public listeners
 {{- end}}
+{{- if .Security.HasJWT}}
+
+# The JWT a bearer scheme takes: main.go builds it with auth.NewJWT, and
+# svc.JWT signs the tokens a login hands out. It has one kind of key, a
+# secret or a PEM key; a key that is missing or too weak stops the boot.
+auth:
+  secret: ""                  # signs and verifies with HS256; 32 bytes or more
+  privateKey: ""              # PEM key that signs, for RS256, ES256 or EdDSA
+  publicKey: ""               # PEM key that verifies; empty → the public half of privateKey,
+                              # alone → tokens are verified and never signed
+  algorithm: ""               # HS512, PS256, ...; empty → the key's own default, one of the above
+  # Written into every token and required of every token; audience only
+  # when it is set.
+  issuer: {{.OperationName}}
+  audience: ""
+  ttl: 15m                    # life of a token without an expiry of its own; 0 → 15m
+  leeway: 0s                  # clock difference allowed between signer and verifier
+{{- end}}
 
 # Process-wide logger: main.go passes level to log.SetLevel, for the
 # server and the generated logic alike. The default logger writes JSON

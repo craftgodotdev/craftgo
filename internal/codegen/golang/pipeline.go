@@ -41,6 +41,9 @@ func Generate(proj *semantic.Project, protos *protodesign.Set, cfg *config.Confi
 	if cfg.Output.ContractsOnly() {
 		return nil
 	}
+	if err := generateSecurity(proj, cfg, projectRoot); err != nil {
+		return fmt.Errorf("security: %w", err)
+	}
 	if err := generateProjectMiddlewares(proj, cfg, projectRoot); err != nil {
 		return fmt.Errorf("middlewares: %w", err)
 	}
@@ -70,7 +73,7 @@ func Generate(proj *semantic.Project, protos *protodesign.Set, cfg *config.Confi
 		{"wiring", func() error { return generateWiring(proj, cfg, projectRoot) }},
 		{"wiring-grpc", func() error { return generateWiringGRPC(protos, cfg, projectRoot) }},
 		{"config", func() error { return generateRuntimeConfig(proj, protos, cfg, projectRoot) }},
-		{"svccontext", func() error { return generateSvccontext(cfg, projectRoot) }},
+		{"svccontext", func() error { return generateSvccontext(proj, protos, cfg, projectRoot) }},
 		{"main", func() error { return generateProjectMain(proj, protos, cfg, projectRoot) }},
 	})
 }

@@ -19,8 +19,10 @@ type mainData struct {
 	ConfigDir        string
 	WiringImport     string
 	MiddlewareImport string
+	SecurityImport   string
 	SvccontextImport string
 	Middlewares      []string
+	Security         projectSecurity
 	// HasDocs embeds and serves the OpenAPI document of a design with routes; go:embed takes it
 	// only from disk and under main.go's directory.
 	HasDocs bool
@@ -73,7 +75,9 @@ func buildProjectMainData(proj *semantic.Project, protos *protodesign.Set, cfg *
 		ConfigDir:        displayDir(out.config.rel),
 		WiringImport:     out.wiring.pkg,
 		MiddlewareImport: out.middleware.pkg,
+		SecurityImport:   out.security.pkg,
 		SvccontextImport: out.svccontext.pkg,
+		Security:         securityOf(proj, cfg),
 		HasRoutes:        projectHasRoutes(proj),
 		HasGRPC:          protos.HasServices(),
 	}

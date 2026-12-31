@@ -1,16 +1,40 @@
 package svccontext
-{{if .Middlewares}}
+{{if .ImportDecl}}
+{{.ImportDecl}}
+{{- else if .Middlewares}}
 import "github.com/craftgodotdev/craftgo/pkg/server"
-
+{{end}}
+{{- if .Middlewares}}
 {{range .Middlewares}}
 {{range .Doc}}// {{.}}
 {{end}}// {{.Name}}Middleware is the {{.Name}} middleware.
 type {{.Name}}Middleware = server.Middleware
 {{end}}
 {{end}}
-// Middlewares holds one field per middleware the design declares.
+// Middlewares holds one field per middleware the design declares{{if .Security.Schemes}}, and Security{{end}}.
 type Middlewares struct {
 {{- range .Middlewares}}
 	{{.Name}} {{.Name}}Middleware
 {{- end}}
+{{- if .Security.Schemes}}
+{{- if .Middlewares}}
+{{end}}
+	Security Security
+{{- end}}
 }
+{{- if .Security.Schemes}}
+
+// Security holds, for each scheme an @security names, what checks its credential
+{{- if .RoleType}}, and what
+// answers an @roles{{end}}.
+type Security struct {
+{{- range .Security.Schemes}}
+	{{.Field}} auth.{{.Verifier}} // {{.Summary}}
+{{- end}}
+{{- if .RoleType}}
+
+	// Roles decides whether a caller may call a method whose @roles lists some roles.
+	Roles auth.Roles[{{.RoleType}}]
+{{- end}}
+}
+{{- end}}

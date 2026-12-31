@@ -104,10 +104,12 @@ func formatSizeGo(n int64) string {
 	return fmt.Sprintf("%d", n)
 }
 
-// routeEntry is one `srv.Handle(Pattern, HandlerCall, Middlewares)` line of routes.tmpl.
+// routeEntry is one `srv.Handle(Pattern, HandlerCall, Guard, Middlewares)` line of routes.tmpl; Guard
+// and Middlewares are "" for none.
 type routeEntry struct {
 	Pattern     string
 	HandlerCall string
+	Guard       string
 	Middlewares string
 }
 
@@ -118,6 +120,7 @@ type routesData struct {
 	// Group is the segment's @group, "" for none.
 	Group      string
 	ImportDecl string
+	Guards     routeGuards
 	Routes     []routeEntry
 	Blocks     []mcpEntry
 }
@@ -189,6 +192,7 @@ func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoo
 		Package: lead.pkg.Name,
 		Service: contributorLabel(contribs),
 		Group:   lead.group,
+		Guards:  newRouteGuards(contribs, cfg, r, imports),
 	}
 	for _, c := range contribs {
 		if c.svc.MCP() {
@@ -205,6 +209,7 @@ func generateRoutesForSegment(contribs []segment, cfg *config.Config, projectRoo
 			data.Routes = append(data.Routes, routeEntry{
 				Pattern:     strings.ToUpper(m.Verb) + " " + full,
 				HandlerCall: call,
+				Guard:       data.Guards.middleware(c.svc, m),
 				Middlewares: buildMiddlewareArgs(mws),
 			})
 		}

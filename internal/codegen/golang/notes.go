@@ -2,6 +2,7 @@ package golang
 
 import (
 	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -79,6 +80,7 @@ func OutputNotes(proj *semantic.Project, protos *protodesign.Set, cfg *config.Co
 	out = append(out, scaffoldGapNotes(proj, protos, cfg, projectRoot)...)
 	out = append(out, orphanedStubNotes(proj, protos, cfg, projectRoot)...)
 	out = append(out, recasedMiddlewareNotes(proj, cfg, projectRoot)...)
+	out = append(out, recasedSecurityNotes(proj, cfg, projectRoot)...)
 	return append(out, protoWarnings(protos)...)
 }
 
@@ -107,19 +109,47 @@ func recasedMiddlewareNotes(proj *semantic.Project, cfg *config.Config, projectR
 	dir := outputsOf(cfg).middleware
 	var out []string
 	for _, mw := range projectMiddlewares(proj) {
-		now := idents.MiddlewareFileName(mw.Name, cfg.Output.FileCase) + ".go"
-		seen := map[string]bool{now: true}
-		for _, fileCase := range fileCases {
-			old := idents.MiddlewareFileName(mw.Name, fileCase) + ".go"
-			if seen[old] || !fileHasPrefix(dir.at(projectRoot, old), scaffoldHeader) {
-				continue
-			}
-			seen[old] = true
+		for old, now := range recasedFiles(dir, projectRoot, mw.Name, cfg.Output.FileCase, idents.MiddlewareFileName) {
 			out = append(out, cfg.Output.Middleware+"/"+old+" holds the "+mw.Name+" middleware scaffold under the name output.fileCase used to give it, beside "+
 				now+" - move your code over and delete it, as the package declares New"+mw.Name+"Middleware twice until then")
 		}
 	}
 	return out
+}
+
+// recasedSecurityNotes is [recasedMiddlewareNotes] for the scaffolds of the security schemes.
+func recasedSecurityNotes(proj *semantic.Project, cfg *config.Config, projectRoot string) []string {
+	if proj == nil || cfg.Output.ContractsOnly() {
+		return nil
+	}
+	dir := outputsOf(cfg).security
+	var out []string
+	for _, sc := range securityOf(proj, cfg).Schemes {
+		for old, now := range recasedFiles(dir, projectRoot, sc.Name, cfg.Output.FileCase, idents.SecurityFileName) {
+			out = append(out, cfg.Output.Security+"/"+old+" holds the "+sc.Name+" security scheme scaffold under the name output.fileCase used to give it, beside "+
+				now+" - move your code over and delete it, as the package declares New"+sc.Field+"Security twice until then")
+		}
+	}
+	return out
+}
+
+// recasedFiles yields each scaffold of dir that fileName gives name under a case other than
+// fileCase, with the file it has under fileCase.
+func recasedFiles(dir outputDir, projectRoot, name, fileCase string, fileName func(name, style string) string) iter.Seq2[string, string] {
+	return func(yield func(old, now string) bool) {
+		now := fileName(name, fileCase) + ".go"
+		seen := map[string]bool{now: true}
+		for _, other := range fileCases {
+			old := fileName(name, other) + ".go"
+			if seen[old] || !fileHasPrefix(dir.at(projectRoot, old), scaffoldHeader) {
+				continue
+			}
+			seen[old] = true
+			if !yield(old, now) {
+				return
+			}
+		}
+	}
 }
 
 // orphanedStubNotes names the output.service directories whose HTTP or gRPC service or mcp block the

@@ -16,7 +16,9 @@ import (
 {{- end}}
 	"syscall"
 	"time"
-
+{{if .Security.HasJWT}}
+	"github.com/craftgodotdev/craftgo/pkg/auth"
+{{- end}}
 	"github.com/craftgodotdev/craftgo/pkg/log"
 {{- if .HasGRPC}}
 	"github.com/craftgodotdev/craftgo/pkg/rpc"
@@ -30,6 +32,9 @@ import (
 	"{{.WiringImport}}"
 {{- if .Middlewares}}
 	"{{.MiddlewareImport}}"
+{{- end}}
+{{- if .Security.Schemes}}
+	"{{.SecurityImport}}"
 {{- end}}
 	"{{.SvccontextImport}}"
 )
@@ -76,6 +81,31 @@ func main() {
 	// Each middleware the design declares is a field of svc, assigned once here.
 {{- range .Middlewares}}
 	svc.{{.}} = middleware.New{{.}}Middleware()
+{{- end}}
+{{- end}}
+{{- if .Security.HasJWT}}
+
+	// The JWT signs the tokens a login hands out and checks those a request carries. A missing key,
+	// or a secret too short for its algorithm, stops the boot.
+	jwt, err := auth.NewJWT(cfg.Auth)
+	if err != nil {
+		log.Default().Error("auth", log.Err(err))
+		os.Exit(1)
+	}
+{{- if .Security.JWTField}}
+	svc.JWT = jwt
+{{- end}}
+{{- end}}
+{{- if .Security.Schemes}}
+
+	// Each scheme an @security names is a field of svc.Security, assigned once here
+	{{- if .Security.Roles}}, as is what
+	// answers every @roles{{end}}.
+{{- range .Security.Schemes}}
+	svc.Security.{{.Field}} = security.New{{.Field}}Security({{if .IsJWT}}jwt{{end}})
+{{- end}}
+{{- if .Security.Roles}}
+	svc.Security.Roles = security.NewRoles()
 {{- end}}
 {{- end}}
 {{- if .HasRoutes}}

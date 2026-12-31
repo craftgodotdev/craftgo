@@ -3,6 +3,9 @@
 package svccontext
 
 import (
+{{- if .Security.JWTField}}
+	"github.com/craftgodotdev/craftgo/pkg/auth"
+{{end}}
 	"{{.ConfigImport}}"
 )
 
@@ -10,6 +13,11 @@ import (
 type ServiceContext struct {
 	// Config is the loaded runtime configuration.
 	Config *config.Config
+{{- if .Security.JWTField}}
+
+	// JWT signs and verifies tokens with the key of Config.Auth; main.go sets it.
+	JWT *auth.JWT
+{{- end}}
 
 	// Middlewares, regenerated on each craftgo gen, holds one field per middleware the design
 	// declares.

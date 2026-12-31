@@ -1,0 +1,43 @@
+# Local runtime configuration. See example.config.yaml for the full
+# field documentation. This file typically belongs in .gitignore - commit
+# example.config.yaml as the documented reference instead.
+
+server:
+  addr: ":8080"
+  readTimeout: 30s
+  handlerTimeout: 0s
+  maxBodySize: 10485760
+  strictJSON: true
+  compression:
+    enabled: false
+    minSize: 0
+    level: 0
+
+auth:
+  secret: ""
+  issuer: app
+  audience: ""
+  ttl: 15m
+
+logging:
+  level: info
+
+serviceName: app
+
+otel:
+  enabled: true
+  exporter: none
+  endpoint: ""
+
+metrics:
+  enabled: true
+  exporter: prometheus
+  endpoint: ""
+  adminAddr: ":9090"
+  path: /metrics
+
+docs:
+  enabled: true
+  ui: redoc
+  path: /docs
+  specPath: /openapi.yaml

@@ -1,0 +1,25 @@
+
+package security
+
+{{.ImportDecl}}
+// New{{.Field}}Security returns what checks the credential of the `{{.Name}}` scheme:
+// {{.CredentialDoc}}.
+{{- if .IsJWT}}
+//
+// auth.JWTVerifier has checked the signature, the algorithm, the expiry, the issuer and the
+// audience before the function below gets the claims.
+func New{{.Field}}Security(jwt *auth.JWT) auth.{{.Verifier}} {
+	return auth.JWTVerifier(jwt, func(r *http.Request, c *auth.Claims) (*Principal, error) {
+		// TODO: return the caller these claims name; an error refuses the request.
+		return nil, server.ErrNotImplemented
+	})
+}
+{{- else}}
+func New{{.Field}}Security() auth.{{.Verifier}} {
+	return func(r *http.Request, {{.Params}} string) (any, error) {
+		// TODO: return the *Principal the credential names, nil for none; an error, such as
+		// auth.ErrInvalid, refuses the request.
+		return nil, server.ErrNotImplemented
+	}
+}
+{{- end}}

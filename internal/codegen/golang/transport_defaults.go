@@ -143,15 +143,13 @@ func enumDefaultConst(t *ast.TypeRef, r *projectResolver, v *ast.IdentExpr, impo
 	if ed == nil {
 		return ""
 	}
-	valueName := v.Name.Parts[0]
-	for _, m := range enumMembers(ed) {
-		if m.DSLName == valueName {
-			// A cross-package enum's constants live in its own package.
-			if parts := t.Named.Name.Parts; len(parts) == 2 {
-				return imports.qualify(parts[0] + "." + m.ConstName)
-			}
-			return imports.qualify(m.ConstName)
-		}
+	name := enumConst(ed, v.Name.Parts[0])
+	if name == "" {
+		return ""
 	}
-	return ""
+	// A cross-package enum's constants live in its own package.
+	if parts := t.Named.Name.Parts; len(parts) == 2 {
+		return imports.qualify(parts[0] + "." + name)
+	}
+	return imports.qualify(name)
 }

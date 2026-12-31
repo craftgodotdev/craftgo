@@ -14,7 +14,7 @@ import (
 // Plan lists what [Generate] regenerates under projectRoot: each path the sweep covers, a
 // directory it regenerates into or a single file, with the headers of the files written there,
 // and the files a run writes. A gen-once output (output.service, output.middleware,
-// output.config, main.go) is in neither, so the sweep keeps it.
+// output.security, output.config, main.go) is in neither, so the sweep keeps it.
 func Plan(proj *semantic.Project, protos *protodesign.Set, cfg *config.Config, projectRoot string) (paths map[string][]string, files []string) {
 	paths = map[string][]string{}
 	contracts := cfg.Output.ContractsOnly()
