@@ -124,6 +124,53 @@ extend service S {
 	expectReport(t, src, securityReport(t, enforced(), src), "10 decorator/duplicate duplicate decorator @roles on method S.C")
 }
 
+// A method of an extend block that replaces the service's guard may be public,
+// or state a guard of its own, with an @ignoreSecurity beside the block's.
+func TestMethodIgnoresTheGuardOfABlockThatIgnores(t *testing.T) {
+	opts := enforced()
+	opts.RolesEnum = "roles.Role"
+	pkg, diags := analyzeWith(parseFiles(t, `package app
+@security(bearer)
+@roles(Admin)
+service S {}
+@ignoreSecurity
+@security(ops)
+@roles(Seller)
+extend service S {
+	get Block /block {}
+
+	@ignoreSecurity
+	get Public /public {}
+
+	@ignoreSecurity
+	@security(basic)
+	get Own /own {}
+}`, "package roles\nenum Role { Admin Seller }"), opts)
+	expectNoDiags(t, diags)
+	want := map[string]string{"Block": "[ops; Seller] => ops", "Public": "=> ", "Own": "[basic; ] => basic"}
+	svc := pkg.Services["S"]
+	for _, m := range svc.Methods {
+		if got := guard(svc.GuardPlaces(m)); got != want[m.Name] {
+			t.Errorf("%s: %q, want %q", m.Name, got, want[m.Name])
+		}
+	}
+}
+
+// One method, or one extend block, writes an ignore decorator once.
+func TestIgnoreTwiceAtOnePlace(t *testing.T) {
+	for _, name := range []string{"ignoreSecurity", "ignoreMiddleware", "ignoreTags"} {
+		twice := "@" + name + "\n@" + name + "\n"
+		for src, label := range map[string]string{
+			"service S {\n" + twice + "get A /a {}\n}":                                     "method S.A",
+			"service S {}\n" + twice + "extend service S { get A /a {} }":                  "extend service S",
+			"service S {}\n@" + name + "\nextend service S {\n" + twice + "get A /a {}\n}": "method S.A",
+		} {
+			expectCodeCount(t, src, CodeDecoratorDuplicate, 1)
+			expectMsg(t, "duplicate decorator @"+name+" on "+label, src)
+		}
+	}
+}
+
 // An @roles needs an @security on every method it applies to; it is reported
 // once, naming the methods without one.
 func TestRolesNeedAnAppliedSecurity(t *testing.T) {

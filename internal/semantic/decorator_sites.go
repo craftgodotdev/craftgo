@@ -148,11 +148,11 @@ func (a *analyzer) checkPlacement(s decoratorSite) {
 
 // checkDecoratorDuplicates rejects a non-repeatable decorator written twice
 // at s; one an extend block gives a method counts as written first there,
-// unless it is of a chain, to which each place adds its own.
+// unless it is one [eachPlaceWrites].
 func (a *analyzer) checkDecoratorDuplicates(s decoratorSite) {
 	seen := map[string]lexer.Position{}
 	for _, d := range s.inherited {
-		if _, chained := chainIgnores[d.Name]; chained {
+		if eachPlaceWrites(d.Name) {
 			continue
 		}
 		if _, dup := seen[d.Name]; !dup {

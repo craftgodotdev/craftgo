@@ -13,6 +13,19 @@ var chainIgnores = map[string]string{
 	"tags":        "ignoreTags",
 }
 
+// eachPlaceWrites reports whether an extend block and a method of it may each
+// write decorator name: one of a chain, to which each adds its own, or one that
+// drops a chain, the block's dropping the primary service's part and the
+// method's the block's too.
+func eachPlaceWrites(name string) bool {
+	for chained, ignore := range chainIgnores {
+		if name == chained || name == ignore {
+			return true
+		}
+	}
+	return false
+}
+
 // ExtendAllows reports whether decorator name may sit on an `extend` block
 // whose members are at the levels of member: @group, or a decorator the members
 // at one of them inherit, which excludes one naming a single operation.

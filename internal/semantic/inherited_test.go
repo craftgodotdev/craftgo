@@ -66,6 +66,46 @@ extend service S {
 	}
 }
 
+// A method of an extend block that drops the primary's part of a chain may drop
+// the block's too, with the same decorator.
+func TestMethodIgnoresTheChainOfABlockThatIgnores(t *testing.T) {
+	for chained, ignore := range chainIgnores {
+		if chained == "roles" {
+			continue // [TestMethodIgnoresTheGuardOfABlockThatIgnores]
+		}
+		pkg := mustClean(t, strings.NewReplacer("@chained", "@"+chained, "@ignore", "@"+ignore).Replace(`package app
+middleware A
+middleware B
+middleware C
+@chained(A)
+service S {}
+@ignore
+@chained(B)
+extend service S {
+    get One /one {}
+
+    @ignore
+    get Two /two {}
+
+    @ignore
+    @chained(C)
+    get Three /three {}
+}`))
+		svc := pkg.Services["S"]
+		want := map[string]string{"One": "B", "Two": "", "Three": "C"}
+		for _, m := range svc.Methods {
+			service, member, ignored := svc.InheritedDecorators(m, chained)
+			var got []string
+			for _, d := range member {
+				got = append(got, names(ast.ArgNames(d)))
+			}
+			if len(service) > 0 || strings.Join(got, ",") != want[m.Name] || !ignored {
+				t.Errorf("%s of @%s: service = %v, member = %q, ignored = %v, want only %q", m.Name, chained, service, got, ignored, want[m.Name])
+			}
+		}
+	}
+}
+
 // A method is hidden by its own @hidden, its extend block's or its primary
 // service's.
 func TestServiceInfoHidden(t *testing.T) {
