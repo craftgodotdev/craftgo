@@ -1,0 +1,53 @@
+output:
+  types:      ./internal/types
+  transport:  ./internal/transport
+  routes:     ./internal/routes
+  service:    ./internal/service
+  middleware: ./internal/middleware
+  security:   ./internal/security
+  svccontext: ./svccontext/svccontext.go
+  openapi:    ./docs/openapi.yaml
+  main:       "-"
+openapi:
+  title:    Auth API
+  version:  1.0.0
+  basePath: /api
+  securitySchemes:
+    jwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    opaque:
+      type: http
+      scheme: bearer
+    github:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://github.example.com/authorize
+          tokenUrl: https://github.example.com/token
+    sso:
+      type: openIdConnect
+      openIdConnectUrl: https://sso.example.com/.well-known/openid-configuration
+    basic:
+      type: http
+      scheme: basic
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+    feed_key:
+      type: apiKey
+      in: query
+      name: key
+    session:
+      type: apiKey
+      in: cookie
+      name: sid
+    ops:
+      type: apiKey
+      in: header
+      name: X-Ops-Token
+security:
+  enforce: true
+  roles: auth.Role

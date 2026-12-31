@@ -1,0 +1,17 @@
+// Package `bodies` guards a route that reads, limits and validates a body.
+package bodies
+
+type Note {
+	text string @minLength(3)
+}
+
+@prefix("/bodies")
+@security(jwt)
+service Bodies {
+	@maxBodySize(64)
+	@timeout(5s)
+	post Create / {
+		request  Note
+		response Note
+	}
+}

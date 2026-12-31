@@ -17,7 +17,7 @@ adapters require `pkg/events`, and a generated contract package with a `bytes
 both are tagged in phase 1 alongside everything else - by the time a consumer
 resolves an adapter or a contract, every module it can reach is published.
 
-`example/*`, `tests/e2e/matrix` and `pkg/events/nats/internal/integration`
+`example/*`, `tests/e2e/*` and `pkg/events/nats/internal/integration`
 are modules too, but they are never published. The first two exist so the
 generated code is compiled and tested; the third holds the nats adapter's
 tests against an embedded nats-server, which keeps the server out of the
@@ -195,7 +195,7 @@ GOFLAGS=-mod=mod GOPROXY=direct go mod tidy
 `GOPROXY=direct` reads the tag straight from GitHub rather than waiting for
 `proxy.golang.org` to notice it. It then runs the same in every other module
 whose `go.mod` requires `pkg/events` - the brokers and taskflow examples, the
-e2e fixture, the nats integration tests - which moves that requirement to the
+e2e matrix fixture, the nats integration tests - which moves that requirement to the
 version the adapters pin. If a `go.mod` or `go.sum` changed it commits
 `release: vX.Y.Z checksums`. It does not push and it does not move any tag:
 the published versions already point at the release commit, and a consumer
@@ -211,7 +211,7 @@ what makes local development work now that the adapters have no `replace`:
 inside the workspace, `github.com/craftgodotdev/craftgo/pkg/events` resolves
 to `pkg/events/` on disk (and `pkg/wire` likewise), so a change there is
 visible to the adapters, the
-examples and the e2e fixture before it is tagged or pushed.
+examples and the e2e fixtures before it is tagged or pushed.
 
 The modules that are never published keep their `replace` lines even though
 the workspace would cover them. `go mod tidy` ignores workspaces, so those

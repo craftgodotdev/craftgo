@@ -1,0 +1,52 @@
+# Local runtime configuration. See example.config.yaml for the full
+# field documentation. This file typically belongs in .gitignore - commit
+# example.config.yaml as the documented reference instead.
+
+server:
+  addr: ":8080"
+  readTimeout: 30s
+  handlerTimeout: 0s
+  maxBodySize: 10485760
+  strictJSON: true
+  compression:
+    enabled: false
+    minSize: 0
+    level: 0
+
+# Example values, public with this repository: replace every one before you
+# deploy. `openssl rand -base64 32` makes a secret.
+auth:
+  secret: example-secret-replace-me-before-you-deploy
+  issuer: shop
+  audience: ""
+  ttl: 15m
+
+ops:
+  token: example-ops-token
+
+provider:
+  username: provider
+  password: example-provider-password
+
+logging:
+  level: info
+
+serviceName: shop
+
+otel:
+  enabled: true
+  exporter: none
+  endpoint: ""
+
+metrics:
+  enabled: true
+  exporter: prometheus
+  endpoint: ""
+  adminAddr: ":9090"
+  path: /metrics
+
+docs:
+  enabled: true
+  ui: redoc
+  path: /docs
+  specPath: /openapi.yaml

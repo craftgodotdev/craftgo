@@ -1,0 +1,7 @@
+package shared
+
+scalar ID string @minLength(1) @maxLength(64)
+
+type OkResp {
+	ok bool
+}

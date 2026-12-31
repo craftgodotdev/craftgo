@@ -1,0 +1,34 @@
+// Package `auth` holds what the guarded services share. It has the name of the
+// runtime package the generated guards import, and the enum of security.roles.
+package auth
+
+enum Role {
+	Reader = "reader"
+	Writer = "writer"
+	Admin  = "admin"
+	Owner  = "owner" @doc("The caller the path names.")
+}
+
+// Caller is who a handler finds on its context.
+type Caller {
+	id  string
+	via string @doc("The scheme that named the caller, `none` for no caller.")
+}
+
+// TokenRevoked refuses a token with the body of a designed 401.
+error Unauthorized TokenRevoked
+
+// Throttled refuses a key with a status that is neither 401 nor 403, and a
+// header.
+error TooManyRequests Throttled {
+	retryAfter int    @header("Retry-After")
+	key        string
+}
+
+// NotOwner refuses a caller with the body of a designed 403.
+error Forbidden NotOwner {
+	owner string
+}
+
+// Trace answers the caller it finds in the X-Trace-Caller header.
+middleware Trace

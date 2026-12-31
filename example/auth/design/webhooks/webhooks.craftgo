@@ -1,0 +1,19 @@
+package webhooks
+
+type PaymentEvent {
+	orderId shared.ID
+	paid    bool
+}
+
+@doc("Calls from the payment provider.")
+@prefix("/webhooks")
+@tags(webhooks)
+@security(provider)
+service Webhooks {
+	@doc("The payment provider reports a payment.")
+	@errors(orders.OrderNotFound)
+	post Payment /payment {
+		request  PaymentEvent
+		response shared.OkResp
+	}
+}

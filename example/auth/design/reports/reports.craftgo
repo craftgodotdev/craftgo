@@ -1,0 +1,20 @@
+package reports
+
+type Sales {
+	orders int @gte(0)
+	items  int @gte(0)
+}
+
+// The @roles of a service is asked for every method. One on a method would be
+// asked too, not instead.
+@doc("What the shop sold, for its admins.")
+@prefix("/reports")
+@tags(reports)
+@security(bearer)
+@roles(Admin)
+service Reports {
+	@doc("The orders placed and the items in them.")
+	get GetSales /sales {
+		response Sales
+	}
+}

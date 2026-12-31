@@ -1,0 +1,38 @@
+output:
+  types:      ./internal/types
+  transport:  ./internal/transport
+  routes:     ./internal/routes
+  service:    ./internal/service
+  middleware: ./internal/middleware
+  security:   ./internal/security
+  svccontext: ./svccontext/svccontext.go
+  openapi:    ./docs/openapi.yaml
+  config:     ./config
+  main:       ./main.go
+
+openapi:
+  title:    Shop API
+  version:  1.0.0
+  basePath: /api
+  # Where each credential rides. The document and the guard both read it here.
+  securitySchemes:
+    bearer:                 # a signed-in user: Authorization: Bearer <JWT>
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    partnerKey:             # a partner's system: X-Partner-Key: <key>
+      type: apiKey
+      in: header
+      name: X-Partner-Key
+    opsToken:               # operations: X-Ops-Token: <token>
+      type: apiKey
+      in: header
+      name: X-Ops-Token
+    provider:               # the payment provider: Authorization: Basic <user:password>
+      type: http
+      scheme: basic
+
+# Without `enforce`, an @security is a line in openapi.yaml that stops nobody.
+security:
+  enforce: true
+  roles: account.Role       # the enum whose members an @roles may list

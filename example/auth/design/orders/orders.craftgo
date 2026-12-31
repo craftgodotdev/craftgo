@@ -1,0 +1,87 @@
+package orders
+
+type Order {
+	id       shared.ID
+	sku      string
+	quantity int       @gte(1)
+	status   string
+	placedBy string    @doc("The user or the partner who placed it.")
+}
+
+type OrderList {
+	items Order[]
+}
+
+type OrderRef {
+	id shared.ID @path
+}
+
+type Tracking {
+	id     shared.ID
+	status string
+}
+
+type CreateOrderReq {
+	sku      string @minLength(1) @maxLength(64)
+	quantity int    @gte(1) @lte(1000)
+}
+
+error NotFound OrderNotFound
+
+// @security says how a caller proves who it is, and @roles which callers may
+// call. A method inherits both from its service, and a request must pass the
+// service's and the method's own.
+//
+// No credential, or a bad one, is 401. What the role logic in
+// internal/security/roles.go refuses is 403.
+@doc("The orders of the shop.")
+@prefix("/orders")
+@tags(orders)
+@security(bearer)
+@middlewares(shared.Audit)
+service Orders {
+	// The service's @security alone: anyone signed in.
+	@doc("The orders of the user who calls.")
+	get Mine /mine {
+		response OrderList
+	}
+
+	@doc("Refund an order.")
+	@roles(Admin, Seller)
+	@errors(OrderNotFound)
+	post Refund /{id}/refund {
+		request  OrderRef
+		response Order
+	}
+
+	// The service's @security and the method's: an admin's token and the
+	// operations token, both.
+	@doc("Delete an order for good.")
+	@security(opsToken)
+	@roles(Admin)
+	@errors(OrderNotFound)
+	delete Purge /{id} {
+		request  OrderRef
+	}
+
+	// Two @security lines are two ways in: a user's token or a partner's key.
+	// @ignoreSecurity drops the service's line, which only a token passes.
+	@doc("Place an order.")
+	@ignoreSecurity
+	@security(bearer)
+	@security(partnerKey)
+	@roles(Seller, Partner)
+	post Create / {
+		request  CreateOrderReq
+		response Order
+	}
+
+	// Public: @ignoreSecurity, and no @security of its own.
+	@doc("Where an order is.")
+	@ignoreSecurity
+	@errors(OrderNotFound)
+	get Track /{id}/track {
+		request  OrderRef
+		response Tracking
+	}
+}

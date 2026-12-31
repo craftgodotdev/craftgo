@@ -1,0 +1,5 @@
+package shared
+
+// Audit logs who called what. A route's middlewares run after its guard, so it
+// can read the caller.
+middleware Audit

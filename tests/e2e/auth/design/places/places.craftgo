@@ -1,0 +1,71 @@
+// Package `places` guards a method from each of its three places: the service,
+// the extend block and the method.
+package places
+
+@prefix("/places")
+@security(jwt)
+@middlewares(auth.Trace)
+service Places {
+	get Service /service {
+		response auth.Caller
+	}
+
+	@security(apiKey)
+	get ServiceMethod /service-method {
+		response auth.Caller
+	}
+
+	// The scheme of the service again, which is checked once.
+	@security(jwt)
+	get Repeated /repeated {
+		response auth.Caller
+	}
+
+	@ignoreSecurity
+	get Public /public {
+		response auth.Caller
+	}
+
+	@ignoreSecurity
+	@security(basic)
+	get Replaced /replaced {
+		response auth.Caller
+	}
+}
+
+@security(apiKey)
+extend service Places {
+	get Block /block {
+		response auth.Caller
+	}
+
+	@security(feed_key)
+	get BlockMethod /block-method {
+		response auth.Caller
+	}
+
+	@ignoreSecurity
+	get BlockPublic /block-public {
+		response auth.Caller
+	}
+}
+
+// The block's own guard in place of the service's, in a routes.go of its own.
+@group("places/own")
+@ignoreSecurity
+@security(basic)
+extend service Places {
+	get OwnBlock /own-block {
+		response auth.Caller
+	}
+
+	@security(apiKey)
+	get OwnBlockMethod /own-block-method {
+		response auth.Caller
+	}
+
+	@ignoreSecurity
+	get OwnBlockPublic /own-block-public {
+		response auth.Caller
+	}
+}

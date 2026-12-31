@@ -1,0 +1,78 @@
+// Package `schemes` guards one route with each kind of scheme, and routes with
+// two schemes of one @security.
+package schemes
+
+@prefix("/schemes")
+@middlewares(auth.Trace)
+service Schemes {
+	@security(jwt)
+	get Jwt /jwt {
+		response auth.Caller
+	}
+
+	@security(opaque)
+	@errors(auth.TokenRevoked)
+	get Opaque /opaque {
+		response auth.Caller
+	}
+
+	@security(github)
+	get Github /github {
+		response auth.Caller
+	}
+
+	@security(sso)
+	get Sso /sso {
+		response auth.Caller
+	}
+
+	@security(basic)
+	get Basic /basic {
+		response auth.Caller
+	}
+
+	@security(apiKey)
+	@errors(auth.Throttled)
+	get Header /header {
+		response auth.Caller
+	}
+
+	@security(feed_key)
+	get Query /query {
+		response auth.Caller
+	}
+
+	@security(session)
+	get Cookie /cookie {
+		response auth.Caller
+	}
+
+	// ops names no caller.
+	@security(ops)
+	get Static /static {
+		response auth.Caller
+	}
+
+	// Both name a caller.
+	@security(apiKey, jwt)
+	get Pair /pair {
+		response auth.Caller
+	}
+
+	// Only the second names one.
+	@security([ops, jwt])
+	get StaticPair /static-pair {
+		response auth.Caller
+	}
+
+	get Open /open {
+		response auth.Caller
+	}
+
+	// Left out of the document, and guarded all the same.
+	@hidden
+	@security(jwt)
+	get Hidden /hidden {
+		response auth.Caller
+	}
+}

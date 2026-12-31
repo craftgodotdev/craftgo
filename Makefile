@@ -14,8 +14,8 @@ GO_PKGS      := ./internal/... ./pkg/... ./cmd/...
 CRAFTGO      ?= $(GO) run ./cmd/craftgo
 
 # Projects `craftgo gen` regenerates from their design/ folder.
-EXAMPLE_PROJECTS := example/todo example/upload example/raw example/ecommerce example/taskflow example/brokers example/grpc
-E2E_DIRS     := tests/e2e/matrix
+EXAMPLE_PROJECTS := example/todo example/upload example/raw example/ecommerce example/taskflow example/brokers example/grpc example/auth
+E2E_DIRS     := tests/e2e/matrix tests/e2e/auth
 
 # pkg/events and pkg/wire are their own modules so a generated contract package
 # can depend on them without pulling in the rest of craftgo; GO_PKGS does not
@@ -88,8 +88,8 @@ cover: ## Run tests with coverage and write coverage.html.
 	@echo "wrote coverage.html"
 
 .PHONY: e2e test-submodules
-e2e: ## Run the e2e matrix fixture's tests against its committed output.
-test-submodules: ## Run tests inside every sub-module: the examples, the e2e fixture, the published and test-only modules.
+e2e: ## Run the e2e fixtures' tests against their committed output.
+test-submodules: ## Run tests inside every sub-module: the examples, the e2e fixtures, the published and test-only modules.
 
 # One loop serves both: go test ./... inside each module of TEST_DIRS.
 e2e: TEST_DIRS = $(E2E_DIRS)
@@ -100,7 +100,7 @@ e2e test-submodules:
 	done
 
 .PHONY: test-all
-test-all: test test-submodules ## Run every test suite: the root module and each sub-module, the e2e fixture among them.
+test-all: test test-submodules ## Run every test suite: the root module and each sub-module, the e2e fixtures among them.
 
 .PHONY: vet
 vet: ## go vet over all root packages, every published nested module and the test-only modules.
@@ -110,7 +110,7 @@ vet: ## go vet over all root packages, every published nested module and the tes
 	done
 
 .PHONY: vet-32bit
-vet-32bit: ## go vet the e2e fixture for linux/386, where int is 32 bits wide.
+vet-32bit: ## go vet the e2e fixtures for linux/386, where int is 32 bits wide.
 	@for d in $(E2E_DIRS); do \
 		echo "→ vet linux/386 $$d"; (cd "$$d" && GOOS=linux GOARCH=386 $(GO) vet ./...) || exit 1; \
 	done
@@ -142,7 +142,7 @@ golangci: ## golangci-lint (.golangci.yml); skipped when the binary is not insta
 .PHONY: gen gen-go gen-e2e
 gen: build ## Build bin/craftgo, then regenerate every example with it.
 gen-go: ## Regenerate every example through `go run ./cmd/craftgo`.
-gen-e2e: ## Regenerate the e2e matrix fixture.
+gen-e2e: ## Regenerate the e2e fixtures.
 
 # One loop serves every gen target: craftgo gen -f <project>/design -c <project>.
 gen: CRAFTGO = ./$(BIN)
@@ -154,7 +154,7 @@ gen gen-go gen-e2e:
 	done
 
 .PHONY: gen-all
-gen-all: gen-go gen-e2e ## Regenerate every example and the e2e fixture.
+gen-all: gen-go gen-e2e ## Regenerate every example and e2e fixture.
 
 # Extra `go run` arguments for an example's server, keyed by the example's name.
 EXAMPLE_ARGS_brokers := -transport memory
@@ -200,7 +200,7 @@ clean: ## Remove build artefacts and coverage files.
 	@find . -type f \( -name '*.test' -o -name '*.out' -o -name '*.prof' -o -name '*.cov' \) -delete
 
 .PHONY: clean-gen
-clean-gen: ## Delete what gen regenerates in every example and the e2e fixture: the generated folders and svccontext/middlewares.go.
+clean-gen: ## Delete what gen regenerates in every example and e2e fixture: the generated folders and svccontext/middlewares.go.
 	@for d in $(EXAMPLE_PROJECTS) $(E2E_DIRS); do \
 		echo "→ clean $$d"; \
 		rm -rf "$$d/internal/types" "$$d/internal/transport" "$$d/internal/routes" "$$d/internal/grpc" \
@@ -236,7 +236,7 @@ tag-list: ## Show the four latest tags of each published module (five modules).
 .PHONY: ci
 # override keeps -race when TESTFLAGS is given on the command line.
 ci: override TESTFLAGS += -race
-ci: lint tidy-check test test-submodules gen-diff vet-32bit build-all ## Run the CI gates locally: lint, module tidiness, the root and sub-module tests with -race (a TESTFLAGS adds to it), codegen drift, the e2e fixture's 32-bit vet, every module's build.
+ci: lint tidy-check test test-submodules gen-diff vet-32bit build-all ## Run the CI gates locally: lint, module tidiness, the root and sub-module tests with -race (a TESTFLAGS adds to it), codegen drift, the e2e fixtures' 32-bit vet, every module's build.
 
 # ---- docs diagrams --------------------------------------------------------
 # Sources are docs/diagrams/*.excalidraw (edit them on excalidraw.com or with

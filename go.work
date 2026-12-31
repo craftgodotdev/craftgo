@@ -4,6 +4,7 @@ go 1.26.12
 
 use (
 	.
+	./example/auth
 	./example/brokers
 	./example/ecommerce
 	./example/grpc
@@ -16,5 +17,6 @@ use (
 	./pkg/events/nats
 	./pkg/events/nats/internal/integration
 	./pkg/wire
+	./tests/e2e/auth
 	./tests/e2e/matrix
 )

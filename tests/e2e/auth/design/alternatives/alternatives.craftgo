@@ -1,0 +1,57 @@
+// Package `alternatives` guards routes with several @security of one place, any
+// one of which is enough.
+package alternatives
+
+@prefix("/alternatives")
+@middlewares(auth.Trace)
+service Alternatives {
+	@security(jwt)
+	@security(apiKey)
+	get Either /either {
+		response auth.Caller
+	}
+
+	@security(apiKey, feed_key)
+	@security(basic)
+	get PairOrOne /pair-or-one {
+		response auth.Caller
+	}
+
+	// Both read the token of one header.
+	@security(jwt)
+	@security(opaque)
+	get TwoBearers /two-bearers {
+		response auth.Caller
+	}
+
+	// Both read one header, each a credential of its own kind.
+	@security(jwt)
+	@security(basic)
+	get BearerOrBasic /bearer-or-basic {
+		response auth.Caller
+	}
+}
+
+@prefix("/both-places")
+@security(jwt)
+@security(apiKey)
+service BothPlaces {
+	@security(feed_key)
+	@security(session)
+	get EitherOfEach /either-of-each {
+		response auth.Caller
+	}
+}
+
+// Two ways in that read the token of one header, of which a method keeps one.
+@prefix("/narrowing")
+@security(jwt)
+@security(opaque)
+@middlewares(auth.Trace)
+service Narrowing {
+	// A token of opaque passes the service's second line and this one.
+	@security(opaque)
+	get Narrowed /narrowed {
+		response auth.Caller
+	}
+}

@@ -1,0 +1,87 @@
+// Package `roles` asks for roles at one, two and three places.
+package roles
+
+type OwnedReq {
+	owner string @path
+}
+
+@prefix("/roles")
+@security(jwt)
+@roles(Reader)
+@middlewares(auth.Trace)
+service Roles {
+	get One /one {
+		response auth.Caller
+	}
+
+	@roles(Writer, Admin)
+	get Two /two {
+		response auth.Caller
+	}
+
+	// The answer depends on the path.
+	@ignoreSecurity
+	@security(jwt)
+	@roles(Owner)
+	@errors(auth.NotOwner)
+	get Owned /owned/{owner} {
+		request  OwnedReq
+		response auth.Caller
+	}
+
+	@ignoreSecurity
+	@security(jwt)
+	@security(apiKey)
+	@roles(Writer)
+	get EitherScheme /either-scheme {
+		response auth.Caller
+	}
+
+	// @ignoreSecurity drops the service's @roles too.
+	@ignoreSecurity
+	@security(jwt)
+	get NoRoles /no-roles {
+		response auth.Caller
+	}
+
+	// An oauth2 scheme lists scopes in the document, which has the roles beside.
+	@ignoreSecurity
+	@security(github)
+	@roles(Reader)
+	get Scoped /scoped {
+		response auth.Caller
+	}
+
+	// ops names no caller to have a role.
+	@ignoreSecurity
+	@security(ops)
+	@roles(Reader)
+	get NoCaller /no-caller {
+		response auth.Caller
+	}
+}
+
+@security(apiKey)
+@roles([Writer])
+extend service Roles {
+	@security(feed_key)
+	@roles(Admin)
+	get Three /three {
+		response auth.Caller
+	}
+}
+
+// The block's roles in place of the service's.
+@ignoreSecurity
+@security(apiKey)
+@roles(Writer)
+extend service Roles {
+	get OwnBlock /own-block {
+		response auth.Caller
+	}
+
+	@roles(Reader)
+	get OwnBlockMethod /own-block-method {
+		response auth.Caller
+	}
+}

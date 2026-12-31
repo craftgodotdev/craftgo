@@ -104,14 +104,14 @@ jobs:
       - name: build root + submodules
         run: make build-all
 
-      # Regenerate every example and the e2e fixture from current source; any
+      # Regenerate every example and e2e fixture from current source; any
       # difference from the committed output is a codegen regression. The
       # checkout is LF on every OS (.gitattributes), as the generated side is.
       - name: drift gate (gen output must match committed)
         run: make gen-diff
 
       # The vet cross-compiles for linux/386, so one runner covers every OS.
-      - name: vet the e2e matrix for 32-bit
+      - name: vet the e2e fixtures for 32-bit
         if: runner.os == 'Linux'
         run: make vet-32bit
 

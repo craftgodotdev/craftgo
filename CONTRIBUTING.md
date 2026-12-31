@@ -10,7 +10,7 @@ Be respectful and assume good faith - we follow the [Contributor Covenant](https
 
 1. Fork the repo, then branch off `main`.
 2. Make your change.
-3. Run `make ci` - lint, the module tidy check, every test suite with `-race`, the codegen drift check, a 32-bit vet of the e2e matrix, and a build of every module in one shot.
+3. Run `make ci` - lint, the module tidy check, every test suite with `-race`, the codegen drift check, a 32-bit vet of the e2e fixtures, and a build of every module in one shot.
 4. Open a pull request against [`craftgodotdev/craftgo`](https://github.com/craftgodotdev/craftgo).
 
 New here? Issues tagged [good first issue](https://github.com/craftgodotdev/craftgo/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) and [help wanted](https://github.com/craftgodotdev/craftgo/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22) are the easy on-ramps - comment to claim one. Found a bug or have an idea? [Open an issue](https://github.com/craftgodotdev/craftgo/issues/new/choose); a clear report is worth as much as a patch.
@@ -23,7 +23,7 @@ The generated output - handlers, types, OpenAPI specs under `example/` and `test
 make gen-all && git add -A
 ```
 
-CI runs `make gen-diff` and fails if the committed output doesn't match what your code produces. It's the project's best review signal: a behavior change shows up as a diff in the generated files. And every fix should add a small case that exercises exactly what you changed, in the matching topic package under `tests/e2e/matrix/design/` (`numbers/`, `bindings/`, `events/`, ...). The matrix has to generate, so a design your fix rejects gets a test in `internal/semantic` instead. Committed design files stay in canonical form: run `go run ./cmd/craftgo fmt` on the design folder you edit, or `make test` fails.
+CI runs `make gen-diff` and fails if the committed output doesn't match what your code produces. It's the project's best review signal: a behavior change shows up as a diff in the generated files. And every fix should add a small case that exercises exactly what you changed, in the matching topic package under `tests/e2e/matrix/design/` (`numbers/`, `bindings/`, `events/`, ...), or under `tests/e2e/auth/design/` when it needs `security.enforce`. Both fixtures have to generate, so a design your fix rejects gets a test in `internal/semantic` instead. Committed design files stay in canonical form: run `go run ./cmd/craftgo fmt` on the design folder you edit, or `make test` fails.
 
 ## Opening a PR
 

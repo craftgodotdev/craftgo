@@ -9,7 +9,7 @@ import (
 )
 
 // TestFormatDesignCorpus pins that every committed design file, in the examples
-// and the e2e matrix, is in canonical form: it formats to itself without
+// and the e2e fixtures, is in canonical form: it formats to itself without
 // diagnostics.
 func TestFormatDesignCorpus(t *testing.T) {
 	repo, files := designCorpus(t)
@@ -46,12 +46,13 @@ func firstDifference(a, b string) (string, string) {
 }
 
 // designCorpus returns the repository and the path of every .craftgo file under
-// example/ and tests/e2e/matrix/design in it; a missing or empty root is fatal.
+// example/ and the design of each e2e fixture in it; a missing or empty root is
+// fatal.
 func designCorpus(t *testing.T) (fs.FS, []string) {
 	t.Helper()
 	repo := os.DirFS(filepath.Join("..", ".."))
 	var files []string
-	for _, root := range []string{"example", "tests/e2e/matrix/design"} {
+	for _, root := range []string{"example", "tests/e2e/matrix/design", "tests/e2e/auth/design"} {
 		n := len(files)
 		err := fs.WalkDir(repo, root, func(name string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() && strings.HasSuffix(name, ".craftgo") {

@@ -1,0 +1,48 @@
+package account
+
+// `security.roles` in the manifest names this enum, so these are the names an
+// @roles may list.
+@doc("What a caller may do.")
+enum Role {
+	Admin   = "admin"
+	Seller  = "seller"
+	Partner = "partner" @doc("A partner's system, which signs in with a key.")
+}
+
+type LoginReq {
+	email    string @format(email)
+	password string @minLength(8) @maxLength(200)
+}
+
+type Tokens {
+	accessToken string
+	expiresIn   int    @doc("Seconds until the access token expires.")
+}
+
+type Profile {
+	id    shared.ID
+	email string    @format(email)
+	role  Role
+}
+
+error Unauthorized InvalidCredentials
+
+// The service has no @security, so a method is public unless it has one.
+@doc("Signing in.")
+@prefix("/account")
+@tags(account)
+service Account {
+	@doc("Sign in with a password.")
+	@errors(InvalidCredentials)
+	post Login /login {
+		request  LoginReq
+		response Tokens
+	}
+
+	// Anyone signed in, whatever the role.
+	@doc("The signed-in user.")
+	@security(bearer)
+	get Me /me {
+		response Profile
+	}
+}
